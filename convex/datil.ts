@@ -1,6 +1,7 @@
 import { action, internalMutation, internalQuery } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
+import * as money from "./lib/money";
 
 async function sleep(ms: number) {
   await new Promise((resolve) => setTimeout(resolve, ms));
@@ -83,9 +84,8 @@ export const issueInvoice = action({
     const items: Array<{ description: string; quantity: number; unitPrice: number; total: number }> = entity.items ?? [];
     const payments: Array<{ id: string; amount: number; method: string }> = entity.payments ?? [];
 
-    const subtotal = items.reduce((acc, item) => acc + item.total, 0);
-    const iva = subtotal * (taxRate / 100);
-    const total = subtotal + iva;
+    // Mismos totales que ve el usuario en la app (aritmética en centavos, sin residuos de coma flotante)
+    const { subtotal, tax: iva, total } = money.withTax(money.sum(items.map((item) => item.total)), taxRate);
 
     const payload = {
       ambiente: orgSettings.datilAmbiente ?? 1,
@@ -114,7 +114,7 @@ export const issueInvoice = action({
       },
       detalles: items.map((item) => {
         const subtotalItem = item.total;
-        const ivaItem = subtotalItem * (taxRate / 100);
+        const ivaItem = money.percent(subtotalItem, taxRate);
         return {
           descripcion: item.description,
           cantidad: item.quantity,
@@ -149,7 +149,7 @@ export const issueInvoice = action({
       },
       pagos: payments.map((p) => ({
         medio: mapPaymentMethod(p.method),
-        total: p.amount,
+        total: money.round(p.amount),
         plazo: 0,
         unidad_tiempo: "dias",
       })),

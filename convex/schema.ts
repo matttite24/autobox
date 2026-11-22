@@ -60,6 +60,20 @@ export default defineSchema({
     datilPuntoEmision: v.optional(v.string()),
     datilObligadoContabilidad: v.optional(v.union(v.literal("SI"), v.literal("NO"))),
     allowNegativeStock: v.optional(v.boolean()),
+    assetConfig: v.optional(v.object({
+      assetLabel: v.string(),
+      assetLabelPlural: v.string(),
+      assetIcon: v.optional(v.string()),
+      identifierLabel: v.string(),
+      useIdentifier: v.boolean(),
+      useYear: v.boolean(),
+      useColor: v.boolean(),
+      useVIN: v.boolean(),
+      useSerial: v.boolean(),
+      useMileage: v.boolean(),
+      useEngineSize: v.boolean(),
+      useTireSize: v.boolean(),
+    })),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -168,9 +182,11 @@ export default defineSchema({
     ))),
     name: v.string(),
     documentId: v.optional(v.string()), // RUC/CI
-    email: v.string(),
+    email: v.optional(v.string()),
     phone: v.optional(v.string()),
     company: v.optional(v.string()),
+    address: v.optional(v.string()),
+    notes: v.optional(v.string()),
     baseSalary: v.optional(v.number()),
     employmentStatus: v.optional(v.union(v.literal("Activo"), v.literal("Inactivo"))),
     hireDate: v.optional(v.number()),
@@ -288,6 +304,9 @@ export default defineSchema({
     year: v.optional(v.number()),
     color: v.optional(v.string()),
     vin: v.optional(v.string()),
+    serialNumber: v.optional(v.string()),
+    engineSize: v.optional(v.string()),
+    tireSize: v.optional(v.string()),
     mileage: v.optional(v.number()),
     nextMileage: v.optional(v.number()),
   })
@@ -305,6 +324,7 @@ export default defineSchema({
     vehicle: v.optional(v.string()), // Legacy field
     assignedWorkerId: v.optional(v.id("clients")), // Técnico asignado (type=Trabajador)
     estimatedDeliveryDate: v.optional(v.number()), // Timestamp de fecha estimada de entrega
+    statusChangedAt: v.optional(v.number()), // Cuándo entró al estado actual (para la antigüedad en el tablero)
     issue: v.optional(v.string()), // Legacy field
     symptoms: v.optional(v.string()),
     symptomsChecked: v.optional(v.array(v.number())),
@@ -373,6 +393,8 @@ export default defineSchema({
     .index("by_org_and_status", ["orgId", "status"])
     .index("by_org_number", ["orgId", "number"])
     .index("by_org_and_kind", ["orgId", "kind"])
+    .index("by_org_and_vehicle", ["orgId", "vehicleId"])
+    .index("by_org_status_updated", ["orgId", "status", "updatedAt"])
     .searchIndex("search_symptoms", { searchField: "symptoms", filterFields: ["orgId"] })
     .searchIndex("search_inspection", { searchField: "inspection", filterFields: ["orgId"] }),
 
@@ -437,6 +459,7 @@ export default defineSchema({
     .index("by_org", ["orgId"])
     .index("by_client", ["clientId"])
     .index("by_org_number", ["orgId", "number"])
+    .index("by_org_status_updated", ["orgId", "status", "updatedAt"])
     .searchIndex("search_client_name", {
       searchField: "clientName",
       filterFields: ["orgId"],
@@ -463,6 +486,7 @@ export default defineSchema({
     salePrice: v.number(), // Precio de venta al público
     supplier: v.optional(v.string()), // Proveedor (texto libre legado)
     supplierIds: v.optional(v.array(v.id("clients"))), // Proveedores vinculados
+    searchText: v.optional(v.string()), // Texto normalizado (sin acentos) para el índice de búsqueda
     location: v.optional(v.string()), // Ubicación física (Ej: Estante A1)
     status: v.union(v.literal("Activo"), v.literal("Inactivo")),
     createdAt: v.number(),
@@ -470,10 +494,79 @@ export default defineSchema({
   })
     .index("by_org", ["orgId"])
     .index("by_category", ["orgId", "categoryId"])
-    .searchIndex("search_name", {
-      searchField: "name",
+    .searchIndex("search_text", {
+      searchField: "searchText",
       filterFields: ["orgId"],
     }),
+
+  // Kardex: cada cambio de existencias de un producto, con su origen. Es un registro inmutable: solo se inserta.
+  inventory_movements: defineTable({
+    orgId: v.id("organizations"),
+    inventoryId: v.id("inventory"),
+    // Unidades que entran (+) o salen (-)
+    delta: v.number(),
+    quantityAfter: v.number(),
+    source: v.union(
+      v.literal("alta"),
+      v.literal("importacion"),
+      v.literal("orden"),
+      v.literal("venta"),
+      v.literal("compra"),
+      v.literal("ajuste"),
+    ),
+    // Documento que originó el movimiento (id) y cómo se le llama a las personas (ORD-0010, VTA-0003, AJ-0004…)
+    sourceId: v.optional(v.string()),
+    sourceLabel: v.optional(v.string()),
+    note: v.optional(v.string()),
+    createdAt: v.number(),
+  })
+    .index("by_inventory", ["inventoryId", "createdAt"])
+    .index("by_org", ["orgId", "createdAt"]),
+
+  // Plantillas de documentos (una fila por plantilla; antes vivían todas juntas
+  // en organization_settings.blockTemplates como un solo string JSON).
+  document_templates: defineTable({
+    orgId: v.id("organizations"),
+    name: v.string(),
+    kind: v.union(
+      v.literal("orden"),
+      v.literal("cotizacion"),
+      v.literal("venta"),
+      v.literal("etiqueta"),
+      v.literal("ticket"),
+      v.literal("custom")
+    ),
+    blocks: v.string(), // JSON de bloques (configs heterogéneas por tipo de bloque)
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_org", ["orgId"]),
+
+  // Ajustes de inventario: registro inmutable (solo insert) para auditoría.
+  inventory_adjustments: defineTable({
+    orgId: v.id("organizations"),
+    number: v.number(), // secuencial por organización
+    reason: v.string(),
+    note: v.optional(v.string()),
+    userId: v.id("users"),
+    userName: v.string(),
+    items: v.array(
+      v.object({
+        inventoryId: v.id("inventory"),
+        name: v.string(),
+        sku: v.optional(v.string()),
+        code: v.string(),
+        previousQuantity: v.number(),
+        newQuantity: v.number(),
+        delta: v.number(),
+        costPrice: v.optional(v.number()),
+      })
+    ),
+    totalDelta: v.number(),
+    totalCostImpact: v.number(), // suma de delta * costPrice (valorización del ajuste)
+    createdAt: v.number(),
+  })
+    .index("by_org", ["orgId"])
+    .index("by_org_number", ["orgId", "number"]),
 
   services: defineTable({
     orgId: v.id("organizations"),
@@ -482,6 +575,7 @@ export default defineSchema({
     billingType: v.union(v.literal("unit"), v.literal("hour")),
     salePrice: v.number(),
     costPrice: v.number(),
+    searchText: v.optional(v.string()), // Texto normalizado (sin acentos) para el índice de búsqueda
     status: v.union(v.literal("Activo"), v.literal("Inactivo")),
     createdAt: v.number(),
     updatedAt: v.number(),
@@ -492,18 +586,38 @@ export default defineSchema({
     .searchIndex("search_name", {
       searchField: "name",
       filterFields: ["orgId"],
+    })
+    .searchIndex("search_text", {
+      searchField: "searchText",
+      filterFields: ["orgId"],
     }),
   
   purchases: defineTable({
     orgId: v.id("organizations"),
-    number: v.optional(v.string()), // Supplier invoice number
+    number: v.optional(v.string()), // Número del documento del proveedor
+    documentType: v.optional(
+      v.union(v.literal("Factura"), v.literal("Nota de venta"), v.literal("Liquidación de compra"), v.literal("Otro")),
+    ), // Sin valor = factura
     supplierId: v.id("clients"), // Client type="Proveedor"
     supplierName: v.string(),
     status: v.union(v.literal("Borrador"), v.literal("Recibida"), v.literal("Cancelada")),
     paymentStatus: v.union(v.literal("Pendiente"), v.literal("Parcial"), v.literal("Pagado")),
     receivedAt: v.optional(v.number()),
     issueDate: v.number(),
-    dueDate: v.optional(v.number()), // For credit purchases
+    dueDate: v.optional(v.number()), // Vencimiento: con plan de crédito, el de la próxima cuota sin pagar
+    paymentTerms: v.optional(v.union(v.literal("Contado"), v.literal("Credito"))), // Sin valor = contado
+    installments: v.optional(
+      v.array(
+        v.object({
+          id: v.string(),
+          dueDate: v.number(),
+          amount: v.number(),
+          method: v.union(v.literal("Efectivo"), v.literal("Tarjeta"), v.literal("Transferencia"), v.literal("Cheque")),
+          bankId: v.optional(v.id("banks")),
+          networkId: v.optional(v.id("payment_networks")),
+        }),
+      ),
+    ),
     items: v.array(
       v.object({
         id: v.string(),

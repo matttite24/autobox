@@ -1,5 +1,5 @@
 import { query, mutation } from "./_generated/server";
-import { v } from "convex/values";
+import { v, ConvexError } from "convex/values";
 import { requireOrgAccess, requireDocAccess } from "./access";
 
 export const list = query({
@@ -21,7 +21,14 @@ export const create = mutation({
   },
   handler: async (ctx, args) => {
     await requireOrgAccess(ctx, args.orgId);
-    return await ctx.db.insert("categories", args);
+    const name = args.name.trim();
+    if (!name) throw new ConvexError("El nombre de la categoría es obligatorio.");
+    if (args.parentId) {
+      const parent = await ctx.db.get(args.parentId);
+      if (!parent || parent.orgId !== args.orgId) throw new ConvexError("La categoría padre no pertenece a esta organización.");
+      if (parent.parentId) throw new ConvexError("Solo se admiten dos niveles de categorías.");
+    }
+    return await ctx.db.insert("categories", { ...args, name });
   },
 });
 
@@ -32,9 +39,20 @@ export const update = mutation({
     parentId: v.optional(v.id("categories")),
   },
   handler: async (ctx, args) => {
-    await requireDocAccess(ctx, "categories", args.id);
+    const { doc: current } = await requireDocAccess(ctx, "categories", args.id);
+    const name = args.name.trim();
+    if (!name) throw new ConvexError("El nombre de la categoría es obligatorio.");
+    if (args.parentId) {
+      if (args.parentId === args.id) throw new ConvexError("Una categoría no puede ser su propia subcategoría.");
+      const parent = await ctx.db.get(args.parentId);
+      if (!parent || parent.orgId !== current.orgId) throw new ConvexError("La categoría padre no pertenece a esta organización.");
+      if (parent.parentId) throw new ConvexError("Solo se admiten dos niveles de categorías.");
+      // Una categoría que ya tiene subcategorías no puede pasar a ser hija de otra (serían tres niveles)
+      const child = await ctx.db.query("categories").withIndex("by_parent", (q) => q.eq("orgId", current.orgId).eq("parentId", args.id)).first();
+      if (child) throw new ConvexError("Esta categoría tiene subcategorías: no puede ser subcategoría de otra.");
+    }
     const { id, ...updates } = args;
-    return await ctx.db.patch(id, updates);
+    return await ctx.db.patch(id, { ...updates, name });
   },
 });
 
@@ -45,7 +63,7 @@ export const remove = mutation({
   handler: async (ctx, args) => {
     const { doc: category } = await requireDocAccess(ctx, "categories", args.id);
     if (!category) {
-      throw new Error("Category not found");
+      throw new ConvexError("Categoría no encontrada.");
     }
 
     // Check if there are inventory items using this category
@@ -55,8 +73,10 @@ export const remove = mutation({
       .first();
 
     if (items) {
-      throw new Error("No puedes eliminar una categoría en uso por el inventario.");
+      throw new ConvexError("No puedes eliminar una categoría en uso por el inventario.");
     }
+    const child = await ctx.db.query("categories").withIndex("by_parent", (q) => q.eq("orgId", category.orgId).eq("parentId", args.id)).first();
+    if (child) throw new ConvexError("No puedes eliminar una categoría que tiene subcategorías.");
 
     return await ctx.db.delete(args.id);
   },

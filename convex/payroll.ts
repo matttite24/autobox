@@ -1,7 +1,8 @@
 import { mutation, query, type MutationCtx } from "./_generated/server";
-import { v } from "convex/values";
+import { v, ConvexError } from "convex/values";
 import { Id } from "./_generated/dataModel";
 import { requireOrgAccess, requireDocAccess } from "./access";
+import * as money from "./lib/money";
 
 const MONTHS = [
   "Enero",
@@ -18,9 +19,7 @@ const MONTHS = [
   "Diciembre",
 ];
 
-function roundMoney(value: number) {
-  return Math.round((value + Number.EPSILON) * 100) / 100;
-}
+const roundMoney = money.round;
 
 function periodEnd(year: number, month: number) {
   return new Date(year, month, 0, 23, 59, 59, 999).getTime();
@@ -36,7 +35,7 @@ async function getOpenSessionId(ctx: MutationCtx, orgId: Id<"organizations">) {
 
 async function adjustBankBalance(ctx: MutationCtx, bankId: Id<"banks">, delta: number) {
   const bank = await ctx.db.get(bankId);
-  if (!bank) throw new Error("La cuenta bancaria no existe.");
+  if (!bank) throw new ConvexError("La cuenta bancaria no existe.");
   await ctx.db.patch(bankId, {
     currentBalance: (bank.currentBalance ?? bank.initialBalance ?? 0) + delta,
     updatedAt: Date.now(),
@@ -45,39 +44,28 @@ async function adjustBankBalance(ctx: MutationCtx, bankId: Id<"banks">, delta: n
 
 async function recalcRun(ctx: MutationCtx, runId: Id<"payroll_runs">) {
   const payments = await ctx.db.query("payroll_payments").withIndex("by_runId", (q) => q.eq("runId", runId)).collect();
-  const totals = payments.reduce(
-    (acc, payment) => {
-      acc.totalSalary += payment.salaryAmount;
-      acc.totalIncome += payment.incomeAmount;
-      acc.totalManualDeductions += payment.manualDeductionAmount;
-      acc.totalAdvances += payment.advanceAmount;
-      acc.totalNet += payment.netAmount;
-      return acc;
-    },
-    { totalSalary: 0, totalIncome: 0, totalManualDeductions: 0, totalAdvances: 0, totalNet: 0 },
-  );
   await ctx.db.patch(runId, {
-    totalSalary: roundMoney(totals.totalSalary),
-    totalIncome: roundMoney(totals.totalIncome),
-    totalManualDeductions: roundMoney(totals.totalManualDeductions),
-    totalAdvances: roundMoney(totals.totalAdvances),
-    totalNet: roundMoney(totals.totalNet),
+    totalSalary: money.sum(payments.map((payment) => payment.salaryAmount)),
+    totalIncome: money.sum(payments.map((payment) => payment.incomeAmount)),
+    totalManualDeductions: money.sum(payments.map((payment) => payment.manualDeductionAmount)),
+    totalAdvances: money.sum(payments.map((payment) => payment.advanceAmount)),
+    totalNet: money.sum(payments.map((payment) => payment.netAmount)),
     updatedAt: Date.now(),
   });
 }
 
 async function recalcPayment(ctx: MutationCtx, paymentId: Id<"payroll_payments">) {
   const payment = await ctx.db.get(paymentId);
-  if (!payment) throw new Error("Pago no encontrado.");
+  if (!payment) throw new ConvexError("Pago no encontrado.");
   const advanceLinks = await ctx.db
     .query("payroll_payment_advances")
     .withIndex("by_paymentId", (q) => q.eq("paymentId", paymentId))
     .collect();
   const adjustments = await ctx.db.query("payroll_adjustments").withIndex("by_paymentId", (q) => q.eq("paymentId", paymentId)).collect();
-  const incomeAmount = roundMoney(adjustments.filter((a) => a.kind === "Ingreso").reduce((sum, a) => sum + a.amount, 0));
-  const manualDeductionAmount = roundMoney(adjustments.filter((a) => a.kind === "Descuento").reduce((sum, a) => sum + a.amount, 0));
-  const advanceAmount = roundMoney(advanceLinks.reduce((sum, link) => sum + link.amount, 0));
-  const netAmount = roundMoney(payment.salaryAmount + incomeAmount - manualDeductionAmount - advanceAmount);
+  const incomeAmount = money.sum(adjustments.filter((a) => a.kind === "Ingreso").map((a) => a.amount));
+  const manualDeductionAmount = money.sum(adjustments.filter((a) => a.kind === "Descuento").map((a) => a.amount));
+  const advanceAmount = money.sum(advanceLinks.map((link) => link.amount));
+  const netAmount = money.sub(money.add(payment.salaryAmount, incomeAmount), money.add(manualDeductionAmount, advanceAmount));
   await ctx.db.patch(paymentId, {
     incomeAmount,
     manualDeductionAmount,
@@ -95,13 +83,13 @@ async function createPaymentForWorker(
 ) {
   const worker = await ctx.db.get(workerId);
   if (!worker || worker.orgId !== run.orgId || worker.type !== "Trabajador" || worker.employmentStatus !== "Activo") {
-    throw new Error("Solo trabajadores activos pueden agregarse a nómina.");
+    throw new ConvexError("Solo trabajadores activos pueden agregarse a nómina.");
   }
   const existing = await ctx.db
     .query("payroll_payments")
     .withIndex("by_runId_and_workerId", (q) => q.eq("runId", run._id).eq("workerId", workerId))
     .first();
-  if (existing) throw new Error("El trabajador ya está en este lote.");
+  if (existing) throw new ConvexError("El trabajador ya está en este lote.");
   const now = Date.now();
   const salaryAmount = roundMoney(worker.baseSalary ?? 0);
   return await ctx.db.insert("payroll_payments", {
@@ -190,7 +178,7 @@ export const createRun = mutation({
       .query("payroll_runs")
       .withIndex("by_org_and_periodYear_and_periodMonth", (q) => q.eq("orgId", args.orgId).eq("periodYear", args.periodYear).eq("periodMonth", args.periodMonth))
       .collect();
-    if (existing.some((run) => run.status !== "Anulado")) throw new Error("Ya existe una nómina para este período.");
+    if (existing.some((run) => run.status !== "Anulado")) throw new ConvexError("Ya existe una nómina para este período.");
     const workers = (await ctx.db.query("clients").withIndex("by_org_and_type", (q) => q.eq("orgId", args.orgId).eq("type", "Trabajador")).collect()).filter(
       (client) => client.employmentStatus === "Activo",
     );
@@ -222,8 +210,8 @@ export const addWorker = mutation({
   args: { runId: v.id("payroll_runs"), workerId: v.id("clients") },
   handler: async (ctx, args) => {
     const { doc: run } = await requireDocAccess(ctx, "payroll_runs", args.runId);
-    if (!run) throw new Error("Lote no encontrado.");
-    if (run.status !== "Borrador") throw new Error("Solo se puede agregar trabajadores en borrador.");
+    if (!run) throw new ConvexError("Lote no encontrado.");
+    if (run.status !== "Borrador") throw new ConvexError("Solo se puede agregar trabajadores en borrador.");
     const id = await createPaymentForWorker(ctx, { _id: run._id, orgId: run.orgId }, args.workerId);
     await recalcRun(ctx, run._id);
     return id;
@@ -238,15 +226,15 @@ export const toggleAdvanceSelection = mutation({
   },
   handler: async (ctx, args) => {
     const { doc: payment } = await requireDocAccess(ctx, "payroll_payments", args.paymentId);
-    if (!payment) throw new Error("Pago no encontrado.");
+    if (!payment) throw new ConvexError("Pago no encontrado.");
     const run = await ctx.db.get(payment.runId);
-    if (!run || run.status !== "Borrador") throw new Error("Solo se puede editar en borrador.");
+    if (!run || run.status !== "Borrador") throw new ConvexError("Solo se puede editar en borrador.");
     const advance = await ctx.db.get(args.advanceId);
     if (!advance || String(advance.orgId) !== String(payment.orgId) || String(advance.workerId) !== String(payment.workerId)) {
-      throw new Error("Anticipo no válido para este trabajador.");
+      throw new ConvexError("Anticipo no válido para este trabajador.");
     }
-    if (advance.status === "Anulado") throw new Error("El anticipo está anulado.");
-    if (args.selected && advance.status !== "Pendiente") throw new Error("Solo se pueden cargar anticipos pendientes.");
+    if (advance.status === "Anulado") throw new ConvexError("El anticipo está anulado.");
+    if (args.selected && advance.status !== "Pendiente") throw new ConvexError("Solo se pueden cargar anticipos pendientes.");
     const existing = await ctx.db
       .query("payroll_payment_advances")
       .withIndex("by_paymentId_and_advanceId", (q) => q.eq("paymentId", payment._id).eq("advanceId", advance._id))
@@ -276,9 +264,9 @@ export const removePayment = mutation({
   args: { paymentId: v.id("payroll_payments") },
   handler: async (ctx, args) => {
     const { doc: payment } = await requireDocAccess(ctx, "payroll_payments", args.paymentId);
-    if (!payment) throw new Error("Pago no encontrado.");
+    if (!payment) throw new ConvexError("Pago no encontrado.");
     const run = await ctx.db.get(payment.runId);
-    if (!run || run.status !== "Borrador") throw new Error("Solo se puede quitar trabajadores en borrador.");
+    if (!run || run.status !== "Borrador") throw new ConvexError("Solo se puede quitar trabajadores en borrador.");
     const adjustments = await ctx.db.query("payroll_adjustments").withIndex("by_paymentId", (q) => q.eq("paymentId", payment._id)).collect();
     for (const adjustment of adjustments) await ctx.db.delete(adjustment._id);
     await ctx.db.delete(payment._id);
@@ -290,9 +278,9 @@ export const updatePayment = mutation({
   args: { paymentId: v.id("payroll_payments"), salaryAmount: v.number(), notes: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const { doc: payment } = await requireDocAccess(ctx, "payroll_payments", args.paymentId);
-    if (!payment) throw new Error("Pago no encontrado.");
+    if (!payment) throw new ConvexError("Pago no encontrado.");
     const run = await ctx.db.get(payment.runId);
-    if (!run || run.status !== "Borrador") throw new Error("Solo se puede editar en borrador.");
+    if (!run || run.status !== "Borrador") throw new ConvexError("Solo se puede editar en borrador.");
     await ctx.db.patch(payment._id, { salaryAmount: roundMoney(args.salaryAmount), notes: args.notes, updatedAt: Date.now() });
     await recalcPayment(ctx, payment._id);
   },
@@ -301,11 +289,11 @@ export const updatePayment = mutation({
 export const addAdjustment = mutation({
   args: { paymentId: v.id("payroll_payments"), kind: v.union(v.literal("Ingreso"), v.literal("Descuento")), concept: v.string(), amount: v.number(), notes: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    if (args.amount <= 0) throw new Error("El monto debe ser mayor a cero.");
+    if (args.amount <= 0) throw new ConvexError("El monto debe ser mayor a cero.");
     const { doc: payment } = await requireDocAccess(ctx, "payroll_payments", args.paymentId);
-    if (!payment) throw new Error("Pago no encontrado.");
+    if (!payment) throw new ConvexError("Pago no encontrado.");
     const run = await ctx.db.get(payment.runId);
-    if (!run || run.status !== "Borrador") throw new Error("Solo se puede editar en borrador.");
+    if (!run || run.status !== "Borrador") throw new ConvexError("Solo se puede editar en borrador.");
     await ctx.db.insert("payroll_adjustments", {
       orgId: payment.orgId,
       runId: payment.runId,
@@ -327,7 +315,7 @@ export const deleteAdjustment = mutation({
     const { doc: adjustment } = await requireDocAccess(ctx, "payroll_adjustments", args.adjustmentId);
     if (!adjustment) return;
     const run = await ctx.db.get(adjustment.runId);
-    if (!run || run.status !== "Borrador") throw new Error("Solo se puede editar en borrador.");
+    if (!run || run.status !== "Borrador") throw new ConvexError("Solo se puede editar en borrador.");
     await ctx.db.delete(adjustment._id);
     await recalcPayment(ctx, adjustment.paymentId);
   },
@@ -337,23 +325,23 @@ export const confirmRun = mutation({
   args: { runId: v.id("payroll_runs") },
   handler: async (ctx, args) => {
     const { doc: run } = await requireDocAccess(ctx, "payroll_runs", args.runId);
-    if (!run) throw new Error("Lote no encontrado.");
-    if (run.status !== "Borrador") throw new Error("Solo se puede confirmar un borrador.");
+    if (!run) throw new ConvexError("Lote no encontrado.");
+    if (run.status !== "Borrador") throw new ConvexError("Solo se puede confirmar un borrador.");
     const payments = await ctx.db.query("payroll_payments").withIndex("by_runId", (q) => q.eq("runId", run._id)).collect();
-    if (!payments.length) throw new Error("La nómina no tiene trabajadores.");
+    if (!payments.length) throw new ConvexError("La nómina no tiene trabajadores.");
     for (const payment of payments) {
       const selectedAdvances = await ctx.db
         .query("payroll_payment_advances")
         .withIndex("by_paymentId", (q) => q.eq("paymentId", payment._id))
         .collect();
-      const advanceAmount = roundMoney(selectedAdvances.reduce((sum, item) => sum + item.amount, 0));
-      const netAmount = roundMoney(payment.salaryAmount + payment.incomeAmount - payment.manualDeductionAmount - advanceAmount);
-      if (payment.salaryAmount + payment.incomeAmount <= 0) throw new Error(`${payment.workerName} no tiene sueldo ni ingresos.`);
+      const advanceAmount = money.sum(selectedAdvances.map((item) => item.amount));
+      const netAmount = money.sub(money.add(payment.salaryAmount, payment.incomeAmount), money.add(payment.manualDeductionAmount, advanceAmount));
+      if (money.compare(money.add(payment.salaryAmount, payment.incomeAmount), 0) <= 0) throw new Error(`${payment.workerName} no tiene sueldo ni ingresos.`);
       if (netAmount < 0) throw new Error(`Anticipos superan neto disponible para ${payment.workerName}.`);
       await ctx.db.patch(payment._id, { advanceAmount, netAmount, status: "Confirmado", updatedAt: Date.now() });
       for (const advanceLink of selectedAdvances) {
         const advance = await ctx.db.get(advanceLink.advanceId);
-        if (!advance || advance.status === "Anulado") throw new Error("Anticipo inválido.");
+        if (!advance || advance.status === "Anulado") throw new ConvexError("Anticipo inválido.");
         await ctx.db.patch(advance._id, {
           status: "Reservado",
           reservedPayrollRunId: run._id,
@@ -377,16 +365,16 @@ export const payPayment = mutation({
   },
   handler: async (ctx, args) => {
     const { doc: payment } = await requireDocAccess(ctx, "payroll_payments", args.paymentId);
-    if (!payment) throw new Error("Pago no encontrado.");
+    if (!payment) throw new ConvexError("Pago no encontrado.");
     const run = await ctx.db.get(payment.runId);
-    if (!run || run.status !== "Confirmado") throw new Error("Solo se puede pagar un lote confirmado.");
-    if (payment.status !== "Confirmado") throw new Error("Este pago no está pendiente.");
+    if (!run || run.status !== "Confirmado") throw new ConvexError("Solo se puede pagar un lote confirmado.");
+    if (payment.status !== "Confirmado") throw new ConvexError("Este pago no está pendiente.");
     let financeTransactionId: Id<"finance_transactions"> | undefined;
     if (payment.netAmount > 0) {
-      if (!args.method) throw new Error("Selecciona método de pago.");
+      if (!args.method) throw new ConvexError("Selecciona método de pago.");
       const sessionId = await getOpenSessionId(ctx, payment.orgId);
-      if (args.method === "Efectivo" && !sessionId) throw new Error("No hay una caja diaria abierta para registrar pagos en efectivo.");
-      if ((args.method === "Banco" || args.method === "Transferencia") && !args.bankId) throw new Error("Selecciona una cuenta bancaria.");
+      if (args.method === "Efectivo" && !sessionId) throw new ConvexError("No hay una caja diaria abierta para registrar pagos en efectivo.");
+      if ((args.method === "Banco" || args.method === "Transferencia") && !args.bankId) throw new ConvexError("Selecciona una cuenta bancaria.");
       financeTransactionId = await ctx.db.insert("finance_transactions", {
         orgId: payment.orgId,
         sessionId: sessionId ?? undefined,
@@ -442,10 +430,10 @@ export const undoPaidPayment = mutation({
   args: { paymentId: v.id("payroll_payments") },
   handler: async (ctx, args) => {
     const { doc: payment } = await requireDocAccess(ctx, "payroll_payments", args.paymentId);
-    if (!payment) throw new Error("Pago no encontrado.");
+    if (!payment) throw new ConvexError("Pago no encontrado.");
     const run = await ctx.db.get(payment.runId);
-    if (!run || run.status !== "Confirmado") throw new Error("No se puede anular pagos de un lote cerrado.");
-    if (payment.status !== "Pagado") throw new Error("El pago no está pagado.");
+    if (!run || run.status !== "Confirmado") throw new ConvexError("No se puede anular pagos de un lote cerrado.");
+    if (payment.status !== "Pagado") throw new ConvexError("El pago no está pagado.");
     if (payment.financeTransactionId) {
       const tx = await ctx.db.get(payment.financeTransactionId);
       if (tx && tx.status === "Confirmada") {
@@ -481,11 +469,11 @@ export const annulRun = mutation({
   args: { runId: v.id("payroll_runs"), reason: v.string() },
   handler: async (ctx, args) => {
     const { doc: run } = await requireDocAccess(ctx, "payroll_runs", args.runId);
-    if (!run) throw new Error("Lote no encontrado.");
-    if (run.status === "Pagado") throw new Error("No se puede anular un lote pagado.");
-    if (!args.reason.trim()) throw new Error("El motivo es obligatorio.");
+    if (!run) throw new ConvexError("Lote no encontrado.");
+    if (run.status === "Pagado") throw new ConvexError("No se puede anular un lote pagado.");
+    if (!args.reason.trim()) throw new ConvexError("El motivo es obligatorio.");
     const payments = await ctx.db.query("payroll_payments").withIndex("by_runId", (q) => q.eq("runId", run._id)).collect();
-    if (payments.some((payment) => payment.status === "Pagado")) throw new Error("Anula pagos individuales antes de anular el lote.");
+    if (payments.some((payment) => payment.status === "Pagado")) throw new ConvexError("Anula pagos individuales antes de anular el lote.");
     const advanceLinks = await ctx.db.query("payroll_payment_advances").withIndex("by_runId", (q) => q.eq("runId", run._id)).collect();
     const advances = await ctx.db.query("salary_advances").withIndex("by_org_and_status", (q) => q.eq("orgId", run.orgId).eq("status", "Reservado")).collect();
     for (const advance of advances.filter((advance) => String(advance.reservedPayrollRunId) === String(run._id))) {

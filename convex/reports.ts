@@ -1,67 +1,56 @@
+import type { Doc } from "./_generated/dataModel";
 import { query } from "./_generated/server";
 import { v } from "convex/values";
 import { requireOrgAccess } from "./access";
+import * as money from "./lib/money";
 
 // Returns daily revenue buckets for the given [from, to) range.
 // Each bucket: { date: "YYYY-MM-DD", ventas: number, ordenes: number, total: number }
 export const dailyRevenue = query({
   args: {
     orgId: v.id("organizations"),
-    from: v.number(), // start of range (ms timestamp, start of day UTC)
-    to: v.number(),   // end of range (ms timestamp, exclusive)
+    from: v.number(), // inicio del rango (ms): medianoche local del primer día
+    to: v.number(),   // fin del rango (ms, exclusivo)
+    // Desfase del navegador con UTC en minutos (`new Date().getTimezoneOffset()`): los días se cuentan en hora local
+    tzOffset: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     await requireOrgAccess(ctx, args.orgId);
+    const offsetMs = (args.tzOffset ?? 0) * 60_000;
 
-    const [rawSales, rawOrders] = await Promise.all([
-      ctx.db
-        .query("sales")
-        .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
-        .collect(),
+    // Solo lo cerrado dentro del rango, por índice (antes se leían todas las ventas y órdenes de la organización)
+    const salesDone = ctx.db
+      .query("sales")
+      .withIndex("by_org_status_updated", (q) => q.eq("orgId", args.orgId).eq("status", "Completada").gte("updatedAt", args.from).lt("updatedAt", args.to))
+      .collect();
+    const ordersDone = ["Completada", "Entregado"].map((status) =>
       ctx.db
         .query("work_orders")
-        .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
+        .withIndex("by_org_status_updated", (q) => q.eq("orgId", args.orgId).eq("status", status as "Completada" | "Entregado").gte("updatedAt", args.from).lt("updatedAt", args.to))
         .collect(),
-    ]);
+    );
+    const [rawSales, ...rawOrderGroups] = await Promise.all([salesDone, ...ordersDone]);
+    const rawOrders = (rawOrderGroups as Doc<"work_orders">[][]).flat().filter((order) => order.kind !== "cotizacion");
 
-    // Build a map of date string -> { ventas, ordenes }
-    const buckets = new Map<string, { ventas: number; ordenes: number }>();
-
+    // Fecha local (AAAA-MM-DD) de una marca de tiempo
     const dateKey = (ts: number) => {
-      const d = new Date(ts);
+      const d = new Date(ts - offsetMs);
       return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
     };
 
-    const fromKey = dateKey(args.from);
-    const toKey = dateKey(args.to - 1);
+    const buckets = new Map<string, { ventas: number; ordenes: number }>();
+    // Todos los días del rango, aunque no tengan movimiento
+    for (let ts = args.from; ts < args.to; ts += 86_400_000) buckets.set(dateKey(ts), { ventas: 0, ordenes: 0 });
 
-    // Pre-fill all days in range
-    const cursor = new Date(args.from);
-    const end = new Date(args.to);
-    while (cursor < end) {
-      buckets.set(dateKey(cursor.getTime()), { ventas: 0, ordenes: 0 });
-      cursor.setUTCDate(cursor.getUTCDate() + 1);
+    for (const sale of rawSales as Doc<"sales">[]) {
+      const b = buckets.get(dateKey(sale.updatedAt));
+      if (!b) continue;
+      b.ventas = money.add(b.ventas, money.sum((sale.items ?? []).map((i) => i.total)));
     }
-
-    for (const sale of rawSales) {
-      if (sale.status !== "Completada") continue;
-      const ts = sale.updatedAt;
-      if (ts < args.from || ts >= args.to) continue;
-      const key = dateKey(ts);
-      const total = (sale.items ?? []).reduce((s, i) => s + i.total, 0);
-      const b = buckets.get(key)!;
-      b.ventas += total;
-    }
-
     for (const order of rawOrders) {
-      if (order.status !== "Completada" && order.status !== "Entregado") continue;
-      const ts = order.updatedAt;
-      if (ts < args.from || ts >= args.to) continue;
-      const key = dateKey(ts);
-      if (!buckets.has(key)) continue;
-      const total = (order.items ?? []).reduce((s, i) => s + i.total, 0);
-      const b = buckets.get(key)!;
-      b.ordenes += total;
+      const b = buckets.get(dateKey(order.updatedAt));
+      if (!b) continue;
+      b.ordenes = money.add(b.ordenes, money.sum((order.items ?? []).map((i) => i.total)));
     }
 
     return Array.from(buckets.entries())
@@ -70,7 +59,7 @@ export const dailyRevenue = query({
         date,
         ventas,
         ordenes,
-        total: ventas + ordenes,
+        total: money.add(ventas, ordenes),
       }));
   },
 });

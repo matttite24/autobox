@@ -1,6 +1,23 @@
-import { mutation, query } from "./_generated/server";
-import { v } from "convex/values";
+import { mutation, query, type QueryCtx } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
+import { v, ConvexError } from "convex/values";
 import { requireOrgAccess, requireDocAccess } from "./access";
+import * as money from "./lib/money";
+
+/** El propietario debe ser un cliente de la misma organización. */
+async function assertClientInOrg(ctx: QueryCtx, orgId: Id<"organizations">, clientId: Id<"clients">) {
+  const client = await ctx.db.get(clientId);
+  if (!client || client.orgId !== orgId) throw new ConvexError("El cliente no pertenece a esta organización.");
+}
+
+function cleanVehicle<T extends { plate: string; make: string; model: string }>(data: T): T {
+  const plate = data.plate.trim().toUpperCase();
+  const make = data.make.trim();
+  const model = data.model.trim();
+  if (!plate) throw new ConvexError("La placa o identificador es obligatorio.");
+  if (!make || !model) throw new ConvexError("Marca y modelo son obligatorios.");
+  return { ...data, plate, make, model };
+}
 
 export const getByClient = query({
   args: { 
@@ -27,12 +44,16 @@ export const create = mutation({
     year: v.optional(v.number()),
     color: v.optional(v.string()),
     vin: v.optional(v.string()),
+    serialNumber: v.optional(v.string()),
+    engineSize: v.optional(v.string()),
+    tireSize: v.optional(v.string()),
     mileage: v.optional(v.number()),
     nextMileage: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     await requireOrgAccess(ctx, args.orgId);
-    return await ctx.db.insert("vehicles", args);
+    await assertClientInOrg(ctx, args.orgId, args.clientId);
+    return await ctx.db.insert("vehicles", cleanVehicle(args));
   },
 });
 
@@ -46,8 +67,8 @@ export const get = query({
       .query("vehicles")
       .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
       .order("desc")
-      .collect();
-    
+      .take(2000);
+
     // Join with clients
     const vehiclesWithClient = await Promise.all(
       vehicles.map(async (v) => {
@@ -64,6 +85,76 @@ export const get = query({
   },
 });
 
+const ACTIVE_STATUSES = new Set(["Pendiente", "En Progreso", "Listo", "Entregado"]);
+const MAX_ORDERS_SCANNED = 3000;
+
+/**
+ * Vehículos con lo que importa en el taller: la orden activa, la última visita y lo que se debe.
+ * Se recorre una sola vez la tabla de órdenes de la organización (acotada) y se agrupa por vehículo.
+ */
+export const listSummary = query({
+  args: { orgId: v.id("organizations") },
+  handler: async (ctx, args) => {
+    await requireOrgAccess(ctx, args.orgId);
+    const settings = await ctx.db
+      .query("organization_settings")
+      .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
+      .first();
+    const taxRate = settings?.taxRate ?? 15;
+
+    const vehicles = await ctx.db.query("vehicles").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).order("desc").take(2000);
+    const orders = await ctx.db
+      .query("work_orders")
+      .withIndex("by_org_number", (q) => q.eq("orgId", args.orgId))
+      .order("desc")
+      .take(MAX_ORDERS_SCANNED);
+
+    type Summary = {
+      active: { _id: Id<"work_orders">; number?: number; status: string; estimatedDeliveryDate?: number } | null;
+      lastVisit: number | null;
+      balance: number;
+      orderCount: number;
+    };
+    const byVehicle = new Map<string, Summary>();
+    for (const order of orders) {
+      if (!order.vehicleId || order.kind === "cotizacion" || order.status === "Cancelada") continue;
+      const entry = byVehicle.get(order.vehicleId) ?? { active: null, lastVisit: null, balance: 0, orderCount: 0 };
+      entry.orderCount += 1;
+      // Las órdenes llegan de la más reciente a la más antigua: la primera activa es la vigente
+      if (!entry.active && ACTIVE_STATUSES.has(order.status)) {
+        entry.active = { _id: order._id, number: order.number, status: order.status, estimatedDeliveryDate: order.estimatedDeliveryDate };
+      }
+      const at = order.statusChangedAt ?? order.updatedAt ?? order._creationTime;
+      if (entry.lastVisit === null || at > entry.lastVisit) entry.lastVisit = at;
+      const total = money.withTax(money.sum((order.items ?? []).map((i) => i.total)), taxRate).total;
+      const paid = money.sum((order.payments ?? []).map((p) => p.amount));
+      if (total > paid) entry.balance = money.add(entry.balance, money.sub(total, paid));
+      byVehicle.set(order.vehicleId, entry);
+    }
+
+    const clientCache = new Map<string, { name: string; phone?: string } | null>();
+    return await Promise.all(
+      vehicles.map(async (vehicle) => {
+        if (!clientCache.has(vehicle.clientId)) {
+          const client = await ctx.db.get(vehicle.clientId);
+          clientCache.set(vehicle.clientId, client ? { name: client.name, phone: client.phone } : null);
+        }
+        const client = clientCache.get(vehicle.clientId);
+        const summary = byVehicle.get(vehicle._id);
+        return {
+          ...vehicle,
+          clientName: client?.name ?? "Cliente desconocido",
+          clientPhone: client?.phone,
+          active: summary?.active ?? null,
+          lastVisit: summary?.lastVisit ?? null,
+          balance: summary?.balance ?? 0,
+          orderCount: summary?.orderCount ?? 0,
+        };
+      }),
+    );
+  },
+});
+
 export const update = mutation({
   args: {
     id: v.id("vehicles"),
@@ -74,13 +165,17 @@ export const update = mutation({
     year: v.optional(v.number()),
     color: v.optional(v.string()),
     vin: v.optional(v.string()),
+    serialNumber: v.optional(v.string()),
+    engineSize: v.optional(v.string()),
+    tireSize: v.optional(v.string()),
     mileage: v.optional(v.number()),
     nextMileage: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    await requireDocAccess(ctx, "vehicles", args.id);
+    const { doc: vehicle } = await requireDocAccess(ctx, "vehicles", args.id);
+    await assertClientInOrg(ctx, vehicle.orgId, args.clientId);
     const { id, ...data } = args;
-    return await ctx.db.patch(id, data);
+    return await ctx.db.patch(id, cleanVehicle(data));
   },
 });
 
@@ -94,10 +189,14 @@ export const getHistoryByVehicle = query({
 
     const orders = await ctx.db
       .query("work_orders")
-      .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
-      .filter((q) => q.eq(q.field("vehicleId"), args.vehicleId))
+      .withIndex("by_org_and_vehicle", (q) => q.eq("orgId", args.orgId).eq("vehicleId", args.vehicleId))
       .order("desc")
-      .collect();
+      .take(200);
+    const settings = await ctx.db
+      .query("organization_settings")
+      .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
+      .first();
+    const taxRate = settings?.taxRate ?? 15;
 
     const enriched = await Promise.all(
       orders.map(async (order) => {
@@ -107,14 +206,9 @@ export const getHistoryByVehicle = query({
           if (w) workerName = w.name;
         }
 
-        const itemsTotal = (order.items ?? []).reduce(
-          (sum, i) => sum + i.total,
-          0
-        );
-        const paymentsTotal = (order.payments ?? []).reduce(
-          (sum, p) => sum + p.amount,
-          0
-        );
+        // Total con IVA, igual que en la orden; así "pagada" compara montos del mismo tipo
+        const itemsTotal = money.withTax(money.sum((order.items ?? []).map((i) => i.total)), taxRate).total;
+        const paymentsTotal = money.sum((order.payments ?? []).map((p) => p.amount));
         const partsCount = (order.items ?? []).filter(
           (i) => i.type === "part"
         ).length;
@@ -129,7 +223,7 @@ export const getHistoryByVehicle = query({
           paymentsTotal,
           partsCount,
           laborCount,
-          isPaid: paymentsTotal >= itemsTotal && itemsTotal > 0,
+          isPaid: money.compare(paymentsTotal, itemsTotal) >= 0 && itemsTotal > 0,
         };
       })
     );
@@ -141,15 +235,15 @@ export const getHistoryByVehicle = query({
 export const remove = mutation({
   args: { id: v.id("vehicles") },
   handler: async (ctx, args) => {
-    await requireDocAccess(ctx, "vehicles", args.id);
-    // Check if vehicle has any associated work orders
-    const orders = await ctx.db
+    const { doc: vehicle } = await requireDocAccess(ctx, "vehicles", args.id);
+    // Con el índice basta mirar si existe una orden, sin recorrer la tabla
+    const order = await ctx.db
       .query("work_orders")
-      .filter((q) => q.eq(q.field("vehicleId"), args.id))
-      .collect();
+      .withIndex("by_org_and_vehicle", (q) => q.eq("orgId", vehicle.orgId).eq("vehicleId", args.id))
+      .first();
 
-    if (orders.length > 0) {
-      throw new Error("No se puede eliminar el vehículo porque tiene órdenes de trabajo asociadas.");
+    if (order) {
+      throw new ConvexError("No se puede eliminar: tiene órdenes de trabajo asociadas. Puedes editarlo en su lugar.");
     }
 
     return await ctx.db.delete(args.id);

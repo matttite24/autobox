@@ -1,55 +1,29 @@
 import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
-import { api, internal } from "./_generated/api";
+import { api } from "./_generated/api";
 import { requireOrgAccess, requireDocAccess } from "./access";
+import * as money from "./lib/money";
+import { applyStockDelta, checkStock, type StockItem } from "./lib/stock";
+import { docLabel } from "./lib/stockMovement";
 
-type StockItem = { inventoryId?: string; quantity: number };
+const saleOrigin = (sale: { _id: string; number?: number }) => ({ source: "venta" as const, sourceId: String(sale._id), sourceLabel: docLabel("VTA", sale.number) });
+import type { Doc } from "./_generated/dataModel";
+import type { QueryCtx } from "./_generated/server";
 
-async function applyStockDelta(
-  ctx: { runMutation: Function },
-  prevItems: StockItem[],
-  nextItems: StockItem[]
-) {
-  const delta = new Map<string, number>();
-  for (const item of prevItems) {
-    if (item.inventoryId) delta.set(item.inventoryId, (delta.get(item.inventoryId) ?? 0) + item.quantity);
-  }
-  for (const item of nextItems) {
-    if (item.inventoryId) delta.set(item.inventoryId, (delta.get(item.inventoryId) ?? 0) - item.quantity);
-  }
-  for (const [inventoryId, d] of delta.entries()) {
-    if (d !== 0) {
-      await ctx.runMutation(internal.inventory.adjustStock, { inventoryId: inventoryId as any, delta: d });
-    }
-  }
-}
-
-async function checkStock(
-  ctx: { db: any },
-  orgId: string,
-  prevItems: StockItem[],
-  nextItems: StockItem[]
+/** Subtotal, IVA, total, pagado y saldo de una venta. El IVA sale de la configuración de la organización. */
+async function getSaleTotals(
+  ctx: Pick<QueryCtx, "db">,
+  sale: Pick<Doc<"sales">, "orgId">,
+  items: { total: number }[],
+  payments: { amount: number }[],
 ) {
   const settings = await ctx.db
     .query("organization_settings")
-    .withIndex("by_org", (q: any) => q.eq("orgId", orgId))
+    .withIndex("by_org", (q) => q.eq("orgId", sale.orgId))
     .first();
-  if (settings?.allowNegativeStock) return;
-
-  const netRemove = new Map<string, number>();
-  for (const item of nextItems) {
-    if (item.inventoryId) netRemove.set(item.inventoryId, (netRemove.get(item.inventoryId) ?? 0) + item.quantity);
-  }
-  for (const item of prevItems) {
-    if (item.inventoryId) netRemove.set(item.inventoryId, (netRemove.get(item.inventoryId) ?? 0) - item.quantity);
-  }
-  for (const [inventoryId, need] of netRemove.entries()) {
-    if (need <= 0) continue;
-    const inv = await ctx.db.get(inventoryId);
-    if (inv && inv.quantity < need) {
-      throw new ConvexError(`Stock insuficiente para "${inv.name}": disponible ${inv.quantity}, requerido ${need}.`);
-    }
-  }
+  const { subtotal, tax, total } = money.withTax(money.sum(items.map((item) => item.total)), settings?.taxRate ?? 15);
+  const paid = money.sum(payments.map((payment) => payment.amount));
+  return { subtotal, tax, total, paid, balance: money.sub(total, paid) };
 }
 
 export const get = query({
@@ -60,13 +34,48 @@ export const get = query({
       .query("sales")
       .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
       .order("desc")
-      .collect();
+      .take(1000);
+  },
+});
+
+/** Filas resumidas para la lista: sin los ítems ni pagos completos, solo lo que la tabla necesita. */
+export const list = query({
+  args: { orgId: v.id("organizations") },
+  handler: async (ctx, args) => {
+    await requireOrgAccess(ctx, args.orgId);
+    const settings = await ctx.db
+      .query("organization_settings")
+      .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
+      .first();
+    const taxRate = settings?.taxRate ?? 15;
+    const sales = await ctx.db
+      .query("sales")
+      .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
+      .order("desc")
+      .take(1000);
+    return sales.map((sale) => {
+      const { total } = money.withTax(money.sum((sale.items ?? []).map((item) => item.total)), taxRate);
+      const paid = money.sum((sale.payments ?? []).map((payment) => payment.amount));
+      return {
+        _id: sale._id,
+        _creationTime: sale._creationTime,
+        number: sale.number,
+        clientName: sale.clientName,
+        status: sale.status,
+        facturacionStatus: sale.facturacionStatus,
+        itemCount: (sale.items ?? []).length,
+        total,
+        balance: money.sub(total, paid),
+      };
+    });
   },
 });
 
 export const getById = query({
   args: { id: v.id("sales") },
   handler: async (ctx, args) => {
+    // Una venta que se acaba de eliminar mientras su panel seguía abierto no es un error: simplemente ya no existe
+    if (!(await ctx.db.get(args.id))) return null;
     const { doc: sale } = await requireDocAccess(ctx, "sales", args.id);
     if (!sale) return null;
     const client = sale.clientId ? await ctx.db.get(sale.clientId) : null;
@@ -95,6 +104,14 @@ export const create = mutation({
   },
   handler: async (ctx, args) => {
     await requireOrgAccess(ctx, args.orgId);
+    // Con un cliente registrado, el nombre sale del cliente (no del texto enviado) y debe ser de esta organización
+    let clientName = args.clientName.trim();
+    if (args.clientId) {
+      const client = await ctx.db.get(args.clientId);
+      if (!client || client.orgId !== args.orgId) throw new ConvexError("El cliente no pertenece a esta organización.");
+      clientName = client.name;
+    }
+    if (!clientName) throw new ConvexError("Ingresa el nombre del cliente.");
     const now = Date.now();
     
     // Obtener el último número de venta para esta organización
@@ -110,7 +127,7 @@ export const create = mutation({
       orgId: args.orgId,
       number: nextNumber,
       clientId: args.clientId,
-      clientName: args.clientName,
+      clientName,
       status: "Pendiente",
       createdAt: now,
       updatedAt: now,
@@ -129,15 +146,21 @@ export const updateStatus = mutation({
   },
   handler: async (ctx, args) => {
     const { doc: sale } = await requireDocAccess(ctx, "sales", args.id);
-    if (!sale) throw new Error("Venta no encontrada");
+    if (!sale) throw new ConvexError("Venta no encontrada");
+    if (args.status === "Completada") {
+      const { balance } = await getSaleTotals(ctx, sale, sale.items ?? [], sale.payments ?? []);
+      if (money.compare(balance, 0) > 0) {
+        throw new ConvexError(`No se puede cerrar la venta: saldo pendiente de ${money.format(balance)}.`);
+      }
+    }
     const wasCancelled = sale.status === "Cancelada";
     const isCancelling = args.status === "Cancelada";
     if (isCancelling && !wasCancelled) {
-      await applyStockDelta(ctx, sale.items ?? [], []);
+      await applyStockDelta(ctx, sale.items ?? [], [], saleOrigin(sale));
     } else if (!isCancelling && wasCancelled) {
       const items = (sale.items ?? []) as StockItem[];
       await checkStock(ctx, sale.orgId, [], items);
-      await applyStockDelta(ctx, [], items);
+      await applyStockDelta(ctx, [], items, saleOrigin(sale));
     }
     return await ctx.db.patch(args.id, { status: args.status, updatedAt: Date.now() });
   },
@@ -164,8 +187,9 @@ export const setFacturacionState = internalMutation({
   },
   handler: async (ctx, args) => {
     // Internal mutations skip auth
-    await ctx.db.patch(args.id, {
-      ...args,
+    const { id, ...fields } = args;
+    await ctx.db.patch(id, {
+      ...fields,
       updatedAt: Date.now(),
     });
   },
@@ -188,12 +212,32 @@ export const updateItems = mutation({
   },
   handler: async (ctx, args) => {
     const { doc: sale } = await requireDocAccess(ctx, "sales", args.id);
-    if (!sale) throw new Error("Venta no encontrada");
+    if (!sale) throw new ConvexError("Venta no encontrada");
+    for (const item of args.items) {
+      if (!Number.isFinite(item.quantity) || item.quantity <= 0) {
+        throw new ConvexError(`Cantidad inválida en "${item.description}".`);
+      }
+      if (!Number.isFinite(item.unitPrice) || item.unitPrice < 0) {
+        throw new ConvexError(`Precio inválido en "${item.description}".`);
+      }
+      if (item.inventoryId) {
+        const inv = await ctx.db.get(item.inventoryId);
+        if (!inv || inv.orgId !== sale.orgId) {
+          throw new ConvexError(`El producto "${item.description}" no existe en este taller.`);
+        }
+      }
+    }
+    // El total siempre se recalcula en el servidor
+    const items = args.items.map((item) => ({
+      ...item,
+      unitPrice: money.round(item.unitPrice),
+      total: money.mul(item.unitPrice, item.quantity),
+    }));
     const prevItems = (sale.items ?? []) as StockItem[];
-    const nextItems = args.items as StockItem[];
+    const nextItems = items as StockItem[];
     await checkStock(ctx, sale.orgId, prevItems, nextItems);
-    await ctx.db.patch(args.id, { items: args.items, updatedAt: Date.now() });
-    await applyStockDelta(ctx, prevItems, nextItems);
+    await ctx.db.patch(args.id, { items, updatedAt: Date.now() });
+    await applyStockDelta(ctx, prevItems, nextItems, saleOrigin(sale));
   },
 });
 
@@ -218,7 +262,7 @@ export const updatePayments = mutation({
   },
   handler: async (ctx, args) => {
     const { doc: sale } = await requireDocAccess(ctx, "sales", args.id);
-    if (!sale) throw new Error("Venta no encontrada");
+    if (!sale) throw new ConvexError("Venta no encontrada");
     const previousPayments = sale.payments ?? [];
     const nextPayments = args.payments;
     const previousIds = new Set(previousPayments.map((payment) => payment.id));
@@ -226,12 +270,19 @@ export const updatePayments = mutation({
     const addedPayments = nextPayments.filter((payment) => !previousIds.has(payment.id));
     const removedPayments = previousPayments.filter((payment) => !nextIds.has(payment.id));
     for (const payment of addedPayments) {
-      if (payment.amount <= 0) throw new Error("El monto del pago debe ser mayor a cero.");
+      if (money.toCents(payment.amount) <= 0) throw new ConvexError("El monto del pago debe ser mayor a cero.");
       if (payment.method === "Tarjeta" && !payment.networkId) {
-        throw new Error("La tarjeta requiere una red de cobro.");
+        throw new ConvexError("La tarjeta requiere una red de cobro.");
       }
       if (payment.method === "Transferencia" && !payment.bankId) {
-        throw new Error("La transferencia requiere un banco destino.");
+        throw new ConvexError("La transferencia requiere un banco destino.");
+      }
+    }
+
+    if (addedPayments.length > 0) {
+      const { total, paid } = await getSaleTotals(ctx, sale, sale.items ?? [], nextPayments);
+      if (money.compare(paid, total) > 0) {
+        throw new ConvexError(`Los pagos (${money.format(paid)}) superan el total de la venta (${money.format(total)}).`);
       }
     }
 
@@ -256,7 +307,7 @@ export const updatePayments = mutation({
     }
 
     await ctx.db.patch(args.id, {
-      payments: args.payments,
+      payments: args.payments.map((payment) => ({ ...payment, amount: money.round(payment.amount) })),
       updatedAt: Date.now(),
     });
 
@@ -287,7 +338,7 @@ export const remove = mutation({
   },
   handler: async (ctx, args) => {
     const { doc: sale } = await requireDocAccess(ctx, "sales", args.id);
-    if (!sale) throw new Error("Venta no encontrada");
+    if (!sale) throw new ConvexError("Venta no encontrada");
     const txs = await ctx.db
       .query("finance_transactions")
       .withIndex("by_org_and_sourceModule", (q) =>
@@ -304,7 +355,7 @@ export const remove = mutation({
       await ctx.runMutation(api.finances.reverseTransaction, { transactionId: tx._id });
     }
     if (sale.status !== "Cancelada") {
-      await applyStockDelta(ctx, sale.items ?? [], []);
+      await applyStockDelta(ctx, sale.items ?? [], [], saleOrigin(sale));
     }
     await ctx.db.delete(args.id);
   },

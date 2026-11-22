@@ -1,7 +1,59 @@
 import { mutation, query } from "./_generated/server";
-import { v } from "convex/values";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
+import { v, ConvexError } from "convex/values";
 import { api } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
 import { requireOrgAccess, requireDocAccess } from "./access";
+import * as money from "./lib/money";
+import { allocateInstallments, planDueDate, planIssue } from "./lib/installments";
+import { checkStock } from "./lib/stock";
+import { moveStock } from "./lib/stockMovement";
+
+type PurchaseItemInput = {
+  id: string;
+  inventoryId?: Id<"inventory">;
+  description: string;
+  quantity: number;
+  unitCost: number;
+  total: number;
+};
+
+/** Valida las líneas y recalcula cada total en el servidor (nunca se confía en el total que manda el navegador). */
+async function normalizeItems(ctx: Pick<QueryCtx, "db">, orgId: Id<"organizations">, items: PurchaseItemInput[]) {
+  for (const item of items) {
+    if (!Number.isFinite(item.quantity) || item.quantity <= 0) {
+      throw new ConvexError(`Cantidad inválida en "${item.description}".`);
+    }
+    if (!Number.isFinite(item.unitCost) || item.unitCost < 0) {
+      throw new ConvexError(`Costo inválido en "${item.description}".`);
+    }
+    if (item.inventoryId) {
+      const inv = await ctx.db.get(item.inventoryId);
+      if (!inv || inv.orgId !== orgId) throw new ConvexError(`El producto "${item.description}" no existe en este taller.`);
+    }
+  }
+  return items.map((item) => ({
+    ...item,
+    unitCost: money.round(item.unitCost),
+    total: money.mul(item.unitCost, item.quantity),
+  }));
+}
+
+/** Subtotal, IVA, total, pagado y saldo de una compra. El IVA sale de la configuración de la organización. */
+async function getPurchaseTotals(
+  ctx: Pick<QueryCtx, "db">,
+  purchase: Pick<Doc<"purchases">, "orgId">,
+  items: { total: number }[],
+  payments: { amount: number }[],
+) {
+  const settings = await ctx.db
+    .query("organization_settings")
+    .withIndex("by_org", (q) => q.eq("orgId", purchase.orgId))
+    .first();
+  const { subtotal, tax, total } = money.withTax(money.sum(items.map((item) => item.total)), settings?.taxRate ?? 15);
+  const paid = money.sum(payments.map((payment) => payment.amount));
+  return { subtotal, tax, total, paid, balance: money.sub(total, paid) };
+}
 
 export const get = query({
   args: { orgId: v.id("organizations") },
@@ -28,10 +80,37 @@ export const getById = query({
   },
 });
 
+const documentType = v.union(
+  v.literal("Factura"),
+  v.literal("Nota de venta"),
+  v.literal("Liquidación de compra"),
+  v.literal("Otro"),
+);
+
+/** Un proveedor no puede repetir el número de documento en compras vigentes. */
+async function assertUniqueNumber(
+  ctx: Pick<QueryCtx, "db">,
+  orgId: Id<"organizations">,
+  supplierId: Id<"clients">,
+  number: string | undefined,
+  excludeId?: Id<"purchases">,
+) {
+  if (!number) return;
+  const sameSupplier = await ctx.db
+    .query("purchases")
+    .withIndex("by_supplier", (q) => q.eq("supplierId", supplierId))
+    .collect();
+  const clash = sameSupplier.some(
+    (p) => p._id !== excludeId && p.orgId === orgId && p.status !== "Cancelada" && p.number?.trim().toLowerCase() === number.toLowerCase(),
+  );
+  if (clash) throw new ConvexError(`Ya existe un documento ${number} de este proveedor.`);
+}
+
 export const create = mutation({
   args: {
     orgId: v.id("organizations"),
     number: v.optional(v.string()),
+    documentType: v.optional(documentType),
     supplierId: v.id("clients"),
     supplierName: v.string(),
     issueDate: v.number(),
@@ -50,10 +129,14 @@ export const create = mutation({
   handler: async (ctx, args) => {
     await requireOrgAccess(ctx, args.orgId);
     const now = Date.now();
+    const number = args.number?.trim() || undefined;
+    await assertUniqueNumber(ctx, args.orgId, args.supplierId, number);
+    const items = await normalizeItems(ctx, args.orgId, args.items);
 
     const purchaseId = await ctx.db.insert("purchases", {
       orgId: args.orgId,
-      number: args.number,
+      number,
+      documentType: args.documentType,
       supplierId: args.supplierId,
       supplierName: args.supplierName,
       status: "Borrador",
@@ -61,7 +144,7 @@ export const create = mutation({
       receivedAt: undefined,
       issueDate: args.issueDate,
       dueDate: args.dueDate,
-      items: args.items,
+      items,
       payments: [],
       createdAt: now,
       updatedAt: now,
@@ -71,93 +154,367 @@ export const create = mutation({
   },
 });
 
-export const updatePayments = mutation({
+/** Datos del documento (tipo, número y fecha). El proveedor no cambia. Solo mientras la compra no se haya cargado al inventario. */
+export const updateDetails = mutation({
   args: {
     id: v.id("purchases"),
-    payments: v.array(
-      v.object({
-        id: v.string(),
-        amount: v.number(),
-        method: v.union(
-          v.literal("Efectivo"),
-          v.literal("Tarjeta"),
-          v.literal("Transferencia"),
-          v.literal("Cheque")
-        ),
-        bankId: v.optional(v.id("banks")),
-        networkId: v.optional(v.id("payment_networks")),
-        date: v.number(),
-        reference: v.optional(v.string()),
-      })
-    ),
-    paymentStatus: v.union(v.literal("Pendiente"), v.literal("Parcial"), v.literal("Pagado")),
+    documentType,
+    number: v.optional(v.string()),
+    issueDate: v.number(),
   },
   handler: async (ctx, args) => {
     const { doc: purchase } = await requireDocAccess(ctx, "purchases", args.id);
-    if (!purchase) throw new Error("Compra no encontrada");
-    const previousPayments = purchase.payments ?? [];
-    const nextPayments = args.payments;
-    const previousIds = new Set(previousPayments.map((payment) => payment.id));
-    const nextIds = new Set(nextPayments.map((payment) => payment.id));
-    const addedPayments = nextPayments.filter((payment) => !previousIds.has(payment.id));
-    const removedPayments = previousPayments.filter((payment) => !nextIds.has(payment.id));
-
-    for (const payment of addedPayments) {
-      if (payment.amount <= 0) throw new Error("El monto del pago debe ser mayor a cero.");
-      if ((payment.method === "Transferencia" || payment.method === "Cheque") && !payment.bankId) {
-        throw new Error("La transferencia o cheque requiere un banco destino.");
-      }
-      if (payment.method === "Tarjeta" && !payment.networkId) {
-        throw new Error("La tarjeta requiere una red de cobro.");
-      }
-    }
-
-    // Reverse finance transactions for removed payments
-    for (const payment of removedPayments) {
-      const tx = await ctx.db
-        .query("finance_transactions")
-        .withIndex("by_org_and_sourceModule", (q) =>
-          q.eq("orgId", purchase.orgId).eq("sourceModule", "compras")
-        )
-        .filter((q) =>
-          q.and(
-            q.eq(q.field("paymentId"), payment.id),
-            q.eq(q.field("sourceId"), String(purchase._id)),
-            q.eq(q.field("status"), "Confirmada"),
-          )
-        )
-        .first();
-      if (tx) {
-        await ctx.runMutation(api.finances.reverseTransaction, { transactionId: tx._id });
-      }
-    }
-
+    if (!purchase) throw new ConvexError("Compra no encontrada");
+    if (purchase.status !== "Borrador") throw new ConvexError("Solo se pueden editar los datos de una compra que aún no se ha cargado.");
+    if (!Number.isFinite(args.issueDate)) throw new ConvexError("La fecha de compra no es válida.");
+    const number = args.number?.trim() || undefined;
+    await assertUniqueNumber(ctx, purchase.orgId, purchase.supplierId, number, purchase._id);
     await ctx.db.patch(args.id, {
-      payments: args.payments,
-      paymentStatus: args.paymentStatus,
+      documentType: args.documentType,
+      number,
+      issueDate: args.issueDate,
       updatedAt: Date.now(),
     });
-
-    for (const payment of addedPayments) {
-      await ctx.runMutation(api.finances.recordAutomaticPayment, {
-        orgId: purchase.orgId,
-        kind: "Egreso",
-        flow: "Salida",
-        method: payment.method,
-        amount: payment.amount,
-        description: `Pago a proveedor compra ${purchase.number ?? ""}`.trim(),
-        source: "Compra",
-        sourceModule: "compras",
-        sourceId: String(purchase._id),
-        paymentId: payment.id,
-        bankId: payment.method === "Transferencia" || payment.method === "Cheque" ? payment.bankId : undefined,
-        paymentNetworkId: payment.method === "Tarjeta" ? payment.networkId : undefined,
-        grossAmount: payment.method === "Tarjeta" ? payment.amount : undefined,
-        confirmedAt: payment.date,
-      });
-    }
   },
 });
+
+const paymentMethod = v.union(
+  v.literal("Efectivo"),
+  v.literal("Tarjeta"),
+  v.literal("Transferencia"),
+  v.literal("Cheque"),
+);
+
+type PurchasePayment = NonNullable<Doc<"purchases">["payments"]>[number];
+
+const paymentStatusFor = (paid: number, balance: number) =>
+  money.isZero(paid) ? ("Pendiente" as const) : money.compare(balance, 0) <= 0 ? ("Pagado" as const) : ("Parcial" as const);
+
+/** Reglas de un pago nuevo: monto positivo y destino según el método. */
+function validatePayment(payment: Pick<PurchasePayment, "amount" | "method" | "bankId" | "networkId">) {
+  if (money.toCents(payment.amount) <= 0) throw new ConvexError("El monto del pago debe ser mayor a cero.");
+  if ((payment.method === "Transferencia" || payment.method === "Cheque") && !payment.bankId) {
+    throw new ConvexError("La transferencia o cheque requiere un banco destino.");
+  }
+  if (payment.method === "Tarjeta" && !payment.networkId) {
+    throw new ConvexError("La tarjeta requiere una red de cobro.");
+  }
+}
+
+/** Egreso en finanzas por un pago a proveedor. */
+async function recordPurchasePayment(ctx: MutationCtx, purchase: Doc<"purchases">, payment: PurchasePayment) {
+  await ctx.runMutation(api.finances.recordAutomaticPayment, {
+    orgId: purchase.orgId,
+    kind: "Egreso",
+    flow: "Salida",
+    method: payment.method,
+    amount: payment.amount,
+    description: `Pago a proveedor compra ${purchase.number ?? ""}`.trim(),
+    source: "Compra",
+    sourceModule: "compras",
+    sourceId: String(purchase._id),
+    paymentId: payment.id,
+    bankId: payment.method === "Transferencia" || payment.method === "Cheque" ? payment.bankId : undefined,
+    paymentNetworkId: payment.method === "Tarjeta" ? payment.networkId : undefined,
+    grossAmount: payment.method === "Tarjeta" ? payment.amount : undefined,
+    confirmedAt: payment.date,
+  });
+}
+
+/** Agrega un pago a la factura (valida que no supere el saldo), actualiza el estado de pago y registra el egreso. */
+async function applyPayment(ctx: MutationCtx, purchase: Doc<"purchases">, input: Omit<PurchasePayment, "id" | "amount"> & { amount: number }) {
+  validatePayment(input);
+  const payment: PurchasePayment = {
+    ...input,
+    id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
+    amount: money.round(input.amount),
+  };
+  const payments = [...(purchase.payments ?? []), payment];
+  const totals = await getPurchaseTotals(ctx, purchase, purchase.items ?? [], payments);
+  if (money.compare(totals.paid, totals.total) > 0) {
+    throw new ConvexError(`Los pagos (${money.format(totals.paid)}) superan el total de la compra (${money.format(totals.total)}).`);
+  }
+  await ctx.db.patch(purchase._id, {
+    payments,
+    paymentStatus: paymentStatusFor(totals.paid, totals.balance),
+    ...(purchase.installments?.length ? { dueDate: planDueDate(purchase.installments, totals.paid) } : {}),
+    updatedAt: Date.now(),
+  });
+  await recordPurchasePayment(ctx, purchase, payment);
+  return payment;
+}
+
+/** Egreso(s) confirmados de una compra (todos, o solo los de un pago). */
+async function confirmedTransactions(ctx: Pick<MutationCtx, "db">, purchase: Doc<"purchases">, paymentId?: string) {
+  return await ctx.db
+    .query("finance_transactions")
+    .withIndex("by_org_and_sourceModule", (q) => q.eq("orgId", purchase.orgId).eq("sourceModule", "compras"))
+    .filter((q) =>
+      q.and(
+        q.eq(q.field("sourceId"), String(purchase._id)),
+        q.eq(q.field("status"), "Confirmada"),
+        ...(paymentId ? [q.eq(q.field("paymentId"), paymentId)] : []),
+      ),
+    )
+    .collect();
+}
+
+export const addPayment = mutation({
+  args: {
+    id: v.id("purchases"),
+    amount: v.number(),
+    method: paymentMethod,
+    bankId: v.optional(v.id("banks")),
+    networkId: v.optional(v.id("payment_networks")),
+    date: v.optional(v.number()),
+    reference: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const { doc: purchase } = await requireDocAccess(ctx, "purchases", args.id);
+    if (!purchase) throw new ConvexError("Compra no encontrada");
+    if (purchase.status === "Cancelada") throw new ConvexError("No se pueden registrar pagos en una compra cancelada.");
+    return await applyPayment(ctx, purchase, {
+      amount: args.amount,
+      method: args.method,
+      bankId: args.bankId,
+      networkId: args.networkId,
+      date: args.date ?? Date.now(),
+      reference: args.reference?.trim() || undefined,
+    });
+  },
+});
+
+export const removePayment = mutation({
+  args: { id: v.id("purchases"), paymentId: v.string() },
+  handler: async (ctx, args) => {
+    const { doc: purchase } = await requireDocAccess(ctx, "purchases", args.id);
+    if (!purchase) throw new ConvexError("Compra no encontrada");
+    const payments = purchase.payments ?? [];
+    if (!payments.some((payment) => payment.id === args.paymentId)) throw new ConvexError("Pago no encontrado.");
+
+    for (const tx of await confirmedTransactions(ctx, purchase, args.paymentId)) {
+      await ctx.runMutation(api.finances.reverseTransaction, { transactionId: tx._id });
+    }
+    const remaining = payments.filter((payment) => payment.id !== args.paymentId);
+    const totals = await getPurchaseTotals(ctx, purchase, purchase.items ?? [], remaining);
+    await ctx.db.patch(args.id, {
+      payments: remaining,
+      paymentStatus: paymentStatusFor(totals.paid, totals.balance),
+      ...(purchase.installments?.length ? { dueDate: planDueDate(purchase.installments, totals.paid) } : {}),
+      updatedAt: Date.now(),
+    });
+  },
+});
+
+/** Tipo de compra y plan de crédito. Contado borra el plan; crédito exige cuotas que sumen exactamente el total. */
+export const setCreditPlan = mutation({
+  args: {
+    id: v.id("purchases"),
+    terms: v.union(v.literal("Contado"), v.literal("Credito")),
+    installments: v.optional(
+      v.array(
+        v.object({
+          id: v.string(),
+          dueDate: v.number(),
+          amount: v.number(),
+          method: paymentMethod,
+          bankId: v.optional(v.id("banks")),
+          networkId: v.optional(v.id("payment_networks")),
+        }),
+      ),
+    ),
+  },
+  handler: async (ctx, args) => {
+    const { doc: purchase } = await requireDocAccess(ctx, "purchases", args.id);
+    if (!purchase) throw new ConvexError("Compra no encontrada");
+    if (purchase.status === "Cancelada") throw new ConvexError("No se puede cambiar una compra cancelada.");
+    if (purchase.paymentStatus === "Pagado") throw new ConvexError("La compra ya está pagada por completo.");
+
+    if (args.terms === "Contado") {
+      await ctx.db.patch(args.id, { paymentTerms: "Contado", installments: undefined, dueDate: undefined, updatedAt: Date.now() });
+      return;
+    }
+
+    const installments = (args.installments ?? []).map((installment) => ({ ...installment, amount: money.round(installment.amount) }));
+    for (const installment of installments) {
+      if (money.toCents(installment.amount) <= 0) throw new ConvexError("Cada cuota debe tener un monto mayor a cero.");
+      if (!Number.isFinite(installment.dueDate)) throw new ConvexError("Cada cuota necesita una fecha.");
+    }
+    const totals = await getPurchaseTotals(ctx, purchase, purchase.items ?? [], purchase.payments ?? []);
+    const issue = planIssue(installments, totals.total);
+    if (issue) throw new ConvexError(issue);
+
+    await ctx.db.patch(args.id, {
+      paymentTerms: "Credito",
+      installments,
+      dueDate: planDueDate(installments, totals.paid),
+      updatedAt: Date.now(),
+    });
+  },
+});
+
+/**
+ * Abono a un proveedor: el monto se reparte entre sus facturas recibidas con saldo, de la que vence primero a la
+ * que vence después (sin vencimiento al final, por fecha de emisión). Cada reparto es un pago normal de esa factura.
+ */
+export const payToSupplier = mutation({
+  args: {
+    orgId: v.id("organizations"),
+    supplierId: v.id("clients"),
+    amount: v.number(),
+    method: paymentMethod,
+    bankId: v.optional(v.id("banks")),
+    networkId: v.optional(v.id("payment_networks")),
+    reference: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    await requireOrgAccess(ctx, args.orgId);
+    validatePayment(args);
+    const open = await openInvoices(ctx, args.orgId, args.supplierId);
+    const debt = money.sum(open.map((invoice) => invoice.balance));
+    if (money.compare(args.amount, debt) > 0) {
+      throw new ConvexError(`El abono (${money.format(args.amount)}) supera la deuda con el proveedor (${money.format(debt)}).`);
+    }
+    const date = Date.now();
+    let remaining = money.round(args.amount);
+    let applied = 0;
+    for (const invoice of open) {
+      if (money.isZero(remaining)) break;
+      const share = money.compare(remaining, invoice.balance) < 0 ? remaining : invoice.balance;
+      await applyPayment(ctx, invoice.purchase, {
+        amount: share,
+        method: args.method,
+        bankId: args.bankId,
+        networkId: args.networkId,
+        date,
+        reference: args.reference?.trim() || undefined,
+      });
+      remaining = money.sub(remaining, share);
+      applied += 1;
+    }
+    return { invoices: applied, amount: money.round(args.amount) };
+  },
+});
+
+/** Facturas recibidas con saldo de un proveedor, ordenadas por vencimiento (sin vencimiento al final). */
+async function openInvoices(ctx: Pick<QueryCtx, "db">, orgId: Id<"organizations">, supplierId: Id<"clients">) {
+  const purchases = await ctx.db
+    .query("purchases")
+    .withIndex("by_supplier", (q) => q.eq("supplierId", supplierId))
+    .collect();
+  const out = [];
+  for (const purchase of purchases) {
+    if (purchase.orgId !== orgId || purchase.status !== "Recibida" || purchase.paymentStatus === "Pagado") continue;
+    const totals = await getPurchaseTotals(ctx, purchase, purchase.items ?? [], purchase.payments ?? []);
+    if (money.compare(totals.balance, 0) <= 0) continue;
+    out.push({ purchase, total: totals.total, paid: totals.paid, balance: totals.balance });
+  }
+  return out.sort(
+    (a, b) =>
+      (a.purchase.dueDate ?? Number.MAX_SAFE_INTEGER) - (b.purchase.dueDate ?? Number.MAX_SAFE_INTEGER) ||
+      a.purchase.issueDate - b.purchase.issueDate,
+  );
+}
+
+/** Cuentas por pagar: deuda de las facturas recibidas, agrupada por proveedor. */
+export const debtBySupplier = query({
+  args: { orgId: v.id("organizations") },
+  handler: async (ctx, args) => {
+    await requireOrgAccess(ctx, args.orgId);
+    const now = Date.now();
+    const soon = now + 7 * 24 * 60 * 60 * 1000;
+    const purchases = await ctx.db
+      .query("purchases")
+      .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
+      .collect();
+
+    const bySupplier = new Map<
+      Id<"clients">,
+      {
+        supplierId: Id<"clients">;
+        supplierName: string;
+        balance: number;
+        overdue: number;
+        dueSoon: number;
+        invoices: { _id: Id<"purchases">; number?: string; documentType?: string; issueDate: number; dueDate?: number; total: number; paid: number; balance: number }[];
+      }
+    >();
+    for (const purchase of purchases) {
+      if (purchase.status !== "Recibida" || purchase.paymentStatus === "Pagado") continue;
+      const totals = await getPurchaseTotals(ctx, purchase, purchase.items ?? [], purchase.payments ?? []);
+      if (money.compare(totals.balance, 0) <= 0) continue;
+      const entry = bySupplier.get(purchase.supplierId) ?? {
+        supplierId: purchase.supplierId,
+        supplierName: purchase.supplierName,
+        balance: 0,
+        overdue: 0,
+        dueSoon: 0,
+        invoices: [],
+      };
+      entry.balance = money.add(entry.balance, totals.balance);
+      if (purchase.installments?.length) {
+        // Con plan de crédito cada cuota vence por su cuenta: solo lo vencido de cada una cuenta como vencido
+        for (const installment of allocateInstallments(purchase.installments, totals.paid, now)) {
+          if (money.compare(installment.balance, 0) <= 0) continue;
+          if (installment.dueDate < now) entry.overdue = money.add(entry.overdue, installment.balance);
+          else if (installment.dueDate <= soon) entry.dueSoon = money.add(entry.dueSoon, installment.balance);
+        }
+      } else if (purchase.dueDate !== undefined && purchase.dueDate < now) entry.overdue = money.add(entry.overdue, totals.balance);
+      else if (purchase.dueDate !== undefined && purchase.dueDate <= soon) entry.dueSoon = money.add(entry.dueSoon, totals.balance);
+      entry.invoices.push({
+        _id: purchase._id,
+        number: purchase.number,
+        documentType: purchase.documentType,
+        issueDate: purchase.issueDate,
+        dueDate: purchase.dueDate,
+        total: totals.total,
+        paid: totals.paid,
+        balance: totals.balance,
+      });
+      bySupplier.set(purchase.supplierId, entry);
+    }
+
+    const suppliers = [...bySupplier.values()].map((entry) => ({
+      ...entry,
+      invoices: entry.invoices.sort(
+        (a, b) => (a.dueDate ?? Number.MAX_SAFE_INTEGER) - (b.dueDate ?? Number.MAX_SAFE_INTEGER) || a.issueDate - b.issueDate,
+      ),
+    }));
+    // Primero a quien más se le debe vencido, luego por saldo
+    suppliers.sort((a, b) => b.overdue - a.overdue || b.balance - a.balance);
+
+    return {
+      suppliers,
+      totals: {
+        balance: money.sum(suppliers.map((s) => s.balance)),
+        overdue: money.sum(suppliers.map((s) => s.overdue)),
+        dueSoon: money.sum(suppliers.map((s) => s.dueSoon)),
+      },
+    };
+  },
+});
+
+const purchaseOrigin = (purchase: { _id: string }, note?: string) => ({
+  source: "compra" as const,
+  sourceId: String(purchase._id),
+  sourceLabel: `Compra …${String(purchase._id).slice(-4)}`,
+  note,
+});
+
+/**
+ * Deshace la entrada de stock de una compra recibida. Si parte de esas unidades ya se vendió o se usó en órdenes,
+ * revertir dejaría el stock negativo: se rechaza en lugar de ocultar el descuadre (salvo que la organización permita stock negativo).
+ */
+async function revertReceipt(
+  ctx: MutationCtx,
+  purchase: { _id: string; orgId: Id<"organizations">; items: { inventoryId?: Id<"inventory">; quantity: number }[] },
+) {
+  const lines = purchase.items.filter((item): item is typeof item & { inventoryId: Id<"inventory"> } => Boolean(item.inventoryId));
+  await checkStock(ctx, purchase.orgId, [], lines);
+  for (const item of lines) {
+    await moveStock(ctx, item.inventoryId, -item.quantity, purchaseOrigin(purchase, "Reversa de la recepción"));
+  }
+}
 
 export const closePurchase = mutation({
   args: {
@@ -165,10 +522,10 @@ export const closePurchase = mutation({
   },
   handler: async (ctx, args) => {
     const { doc: purchase } = await requireDocAccess(ctx, "purchases", args.id);
-    if (!purchase) throw new Error("Compra no encontrada");
+    if (!purchase) throw new ConvexError("Compra no encontrada");
 
     if (purchase.status === "Cancelada") {
-      throw new Error("No se puede cerrar una compra cancelada.");
+      throw new ConvexError("No se puede cerrar una compra cancelada.");
     }
 
     if (purchase.status === "Recibida") {
@@ -176,7 +533,13 @@ export const closePurchase = mutation({
     }
 
     if ((purchase.items || []).length === 0) {
-      throw new Error("No puedes cerrar una compra sin ítems.");
+      throw new ConvexError("No puedes cerrar una compra sin ítems.");
+    }
+
+    if (purchase.paymentTerms === "Credito") {
+      const totals = await getPurchaseTotals(ctx, purchase, purchase.items, purchase.payments ?? []);
+      const issue = planIssue(purchase.installments, totals.total);
+      if (issue) throw new ConvexError(`Plan de crédito incompleto: ${issue}`);
     }
 
     const now = Date.now();
@@ -189,12 +552,8 @@ export const closePurchase = mutation({
       const supplierIds = existingSupplierIds.includes(purchase.supplierId)
         ? existingSupplierIds
         : [...existingSupplierIds, purchase.supplierId];
-      await ctx.db.patch(item.inventoryId, {
-        quantity: inventoryItem.quantity + item.quantity,
-        costPrice: item.unitCost,
-        supplierIds,
-        updatedAt: now,
-      });
+      await ctx.db.patch(item.inventoryId, { costPrice: item.unitCost, supplierIds, updatedAt: now });
+      await moveStock(ctx, item.inventoryId, item.quantity, purchaseOrigin(purchase));
     }
 
     return await ctx.db.patch(args.id, {
@@ -221,13 +580,37 @@ export const updateItems = mutation({
   },
   handler: async (ctx, args) => {
     const { doc: purchase } = await requireDocAccess(ctx, "purchases", args.id);
-    if (!purchase) throw new Error("Compra no encontrada");
+    if (!purchase) throw new ConvexError("Compra no encontrada");
     if (purchase.status === "Cancelada") {
-      throw new Error("No se pueden editar compras canceladas.");
+      throw new ConvexError("No se pueden editar compras canceladas.");
+    }
+
+    const items = await normalizeItems(ctx, purchase.orgId, args.items);
+    // Al cambiar los ítems cambia el total, y con él el estado de pago
+    const { total, paid, balance } = await getPurchaseTotals(ctx, purchase, items, purchase.payments ?? []);
+    if (money.compare(paid, total) > 0) {
+      throw new ConvexError(`El nuevo total (${money.format(total)}) quedaría por debajo de lo ya pagado (${money.format(paid)}). Elimina un pago primero.`);
+    }
+    const paymentStatus = paymentStatusFor(paid, balance);
+
+    // Una compra ya recibida movió inventario: el cambio de cantidades o costos debe reflejarse en el stock
+    if (purchase.status === "Recibida") {
+      const prevLines = (purchase.items ?? []).filter((item) => item.inventoryId);
+      const nextLines = items.filter((item) => item.inventoryId);
+      // Quitar unidades de una compra recibida puede dejar el stock negativo: se valida igual que al anularla
+      await checkStock(ctx, purchase.orgId, nextLines, prevLines);
+      const delta = new Map<Id<"inventory">, number>();
+      for (const item of prevLines) delta.set(item.inventoryId!, (delta.get(item.inventoryId!) ?? 0) - item.quantity);
+      for (const item of nextLines) delta.set(item.inventoryId!, (delta.get(item.inventoryId!) ?? 0) + item.quantity);
+      for (const [inventoryId, change] of delta.entries()) {
+        if (change !== 0) await moveStock(ctx, inventoryId, change, purchaseOrigin(purchase, "Ajuste de la compra"));
+      }
+      for (const item of nextLines) await ctx.db.patch(item.inventoryId!, { costPrice: item.unitCost, updatedAt: Date.now() });
     }
 
     return await ctx.db.patch(args.id, {
-      items: args.items,
+      items,
+      paymentStatus,
       updatedAt: Date.now(),
     });
   },
@@ -239,36 +622,11 @@ export const remove = mutation({
   },
   handler: async (ctx, args) => {
     const { doc: purchase } = await requireDocAccess(ctx, "purchases", args.id);
-    if (!purchase) throw new Error("Compra no encontrada");
+    if (!purchase) throw new ConvexError("Compra no encontrada");
     
-    if (purchase.status !== "Borrador") {
-      for (const item of purchase.items) {
-        if (!item.inventoryId) continue;
-        const inventoryItem = await ctx.db.get(item.inventoryId);
-        if (!inventoryItem) continue;
-        if (purchase.status === "Recibida") {
-          await ctx.db.patch(item.inventoryId, {
-            quantity: Math.max(0, inventoryItem.quantity - item.quantity),
-            updatedAt: Date.now(),
-          });
-        }
-      }
-    }
+    if (purchase.status === "Recibida") await revertReceipt(ctx, purchase);
 
-    // Reverse all confirmed finance transactions for this purchase
-    const txs = await ctx.db
-      .query("finance_transactions")
-      .withIndex("by_org_and_sourceModule", (q) =>
-        q.eq("orgId", purchase.orgId).eq("sourceModule", "compras")
-      )
-      .filter((q) =>
-        q.and(
-          q.eq(q.field("sourceId"), String(purchase._id)),
-          q.eq(q.field("status"), "Confirmada"),
-        )
-      )
-      .collect();
-    for (const tx of txs) {
+    for (const tx of await confirmedTransactions(ctx, purchase)) {
       await ctx.runMutation(api.finances.reverseTransaction, { transactionId: tx._id });
     }
 
@@ -280,41 +638,21 @@ export const cancel = mutation({
   args: { id: v.id("purchases") },
   handler: async (ctx, args) => {
     const { doc: purchase } = await requireDocAccess(ctx, "purchases", args.id);
-    if (!purchase) throw new Error("Compra no encontrada");
+    if (!purchase) throw new ConvexError("Compra no encontrada");
 
     if (purchase.status === "Cancelada") return args.id;
 
-    if (purchase.status === "Recibida") {
-      for (const item of purchase.items) {
-        if (!item.inventoryId) continue;
-        const inventoryItem = await ctx.db.get(item.inventoryId);
-        if (!inventoryItem) continue;
-        await ctx.db.patch(item.inventoryId, {
-          quantity: Math.max(0, inventoryItem.quantity - item.quantity),
-          updatedAt: Date.now(),
-        });
-      }
-    }
+    if (purchase.status === "Recibida") await revertReceipt(ctx, purchase);
 
-    // Reverse any confirmed finance transactions for this purchase
-    const txs = await ctx.db
-      .query("finance_transactions")
-      .withIndex("by_org_and_sourceModule", (q) =>
-        q.eq("orgId", purchase.orgId).eq("sourceModule", "compras")
-      )
-      .filter((q) =>
-        q.and(
-          q.eq(q.field("sourceId"), String(purchase._id)),
-          q.eq(q.field("status"), "Confirmada"),
-        )
-      )
-      .collect();
-    for (const tx of txs) {
+    // Los pagos se anulan con la compra: se revierten sus egresos y el registro queda sin saldo ni pagos
+    for (const tx of await confirmedTransactions(ctx, purchase)) {
       await ctx.runMutation(api.finances.reverseTransaction, { transactionId: tx._id });
     }
 
     return await ctx.db.patch(args.id, {
       status: "Cancelada",
+      payments: [],
+      paymentStatus: "Pendiente",
       updatedAt: Date.now(),
     });
   },

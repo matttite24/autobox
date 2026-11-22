@@ -1,5 +1,5 @@
 import { query, mutation } from "./_generated/server";
-import { v } from "convex/values";
+import { v, ConvexError } from "convex/values";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { requireOrgAccess } from "./access";
 
@@ -74,17 +74,17 @@ export const updateCurrent = mutation({
   },
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
-    if (!userId) throw new Error("Unauthorized");
+    if (!userId) throw new ConvexError("Unauthorized");
 
     const membership = await ctx.db
       .query("memberships")
       .withIndex("by_user", (q) => q.eq("userId", userId))
       .first();
       
-    if (!membership) throw new Error("No organization found");
+    if (!membership) throw new ConvexError("No organization found");
     
     if (membership.role !== "owner" && membership.role !== "admin") {
-      throw new Error("No tienes permisos para editar la organización");
+      throw new ConvexError("No tienes permisos para editar la organización");
     }
 
     return await ctx.db.patch(membership.orgId, {
@@ -148,6 +148,20 @@ export const upsertSettings = mutation({
     datilPuntoEmision: v.optional(v.string()),
     datilObligadoContabilidad: v.optional(v.union(v.literal("SI"), v.literal("NO"))),
     allowNegativeStock: v.optional(v.boolean()),
+    assetConfig: v.optional(v.object({
+      assetLabel: v.string(),
+      assetLabelPlural: v.string(),
+      assetIcon: v.optional(v.string()),
+      identifierLabel: v.string(),
+      useIdentifier: v.boolean(),
+      useYear: v.boolean(),
+      useColor: v.boolean(),
+      useVIN: v.boolean(),
+      useSerial: v.boolean(),
+      useMileage: v.boolean(),
+      useEngineSize: v.boolean(),
+      useTireSize: v.boolean(),
+    })),
   },
   handler: async (ctx, args) => {
     await requireOrgAccess(ctx, args.orgId);
@@ -184,6 +198,7 @@ export const upsertSettings = mutation({
       datilPuntoEmision: args.datilPuntoEmision,
       datilObligadoContabilidad: args.datilObligadoContabilidad,
       allowNegativeStock: args.allowNegativeStock,
+      assetConfig: args.assetConfig,
       updatedAt: now,
     };
 
@@ -230,6 +245,6 @@ export const upsertDatilConfig = mutation({
     }
 
     // No settings doc yet — create a minimal one
-    throw new Error("Primero guarda los ajustes generales de la organización.");
+    throw new ConvexError("Primero guarda los ajustes generales de la organización.");
   },
 });

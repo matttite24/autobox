@@ -1,5 +1,9 @@
 import { query, mutation } from "./_generated/server";
-import { v } from "convex/values";
+import { v, ConvexError } from "convex/values";
+import type { Doc, Id } from "./_generated/dataModel";
+import type { QueryCtx } from "./_generated/server";
+import * as money from "./lib/money";
+import { normalizeSearch } from "./lib/searchText";
 import { requireOrgAccess, requireDocAccess } from "./access";
 
 type ClientRole = "Cliente" | "Proveedor" | "Trabajador";
@@ -18,6 +22,31 @@ function hasRole(client: { type?: ClientRole; roles?: ClientRole[] }, role: Clie
   return effectiveRoles(client).includes(role);
 }
 
+const MAX_PEOPLE = 3000;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Campos de texto en los que busca la lista de personas. */
+const searchableText = (c: Doc<"clients">) =>
+  normalizeSearch([c.name, c.documentId, c.phone, c.email, c.company].filter(Boolean).join(" "));
+
+/** Datos mínimos de una persona: nombre, correo con formato válido y RUC/CI no repetido en la organización. */
+async function assertValidPerson(
+  ctx: QueryCtx,
+  orgId: Id<"organizations">,
+  data: { name?: string; email?: string; documentId?: string },
+  selfId?: Id<"clients">,
+) {
+  if (data.name !== undefined && !data.name.trim()) throw new ConvexError("El nombre es obligatorio.");
+  const email = data.email?.trim();
+  if (email && !EMAIL_RE.test(email)) throw new ConvexError("El correo no tiene un formato válido.");
+  const documentId = data.documentId?.trim();
+  if (documentId) {
+    const people = await ctx.db.query("clients").withIndex("by_org", (q) => q.eq("orgId", orgId)).take(MAX_PEOPLE);
+    const duplicate = people.find((p) => p._id !== selfId && p.documentId?.trim() === documentId);
+    if (duplicate) throw new ConvexError(`El RUC/CI ${documentId} ya está registrado para ${duplicate.name}.`);
+  }
+}
+
 export const get = query({
   args: {
     orgId: v.id("organizations"),
@@ -26,6 +55,8 @@ export const get = query({
       v.literal("Proveedor"),
       v.literal("Trabajador")
     )),
+    // Búsqueda en el servidor (sin tildes ni mayúsculas): nombre, RUC/CI, teléfono, correo y empresa
+    searchTerm: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     await requireOrgAccess(ctx, args.orgId);
@@ -33,12 +64,47 @@ export const get = query({
       .query("clients")
       .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
       .order("desc")
-      .collect();
+      .take(MAX_PEOPLE);
 
-    if (args.type) {
-      return clients.filter((c) => hasRole(c, args.type!));
-    }
-    return clients;
+    const term = normalizeSearch(args.searchTerm);
+    return clients.filter((c) => (!args.type || hasRole(c, args.type)) && (!term || searchableText(c).includes(term)));
+  },
+});
+
+/** Resumen de una persona para su perfil: actividad, facturado y saldo pendiente (como cliente). */
+export const getProfileStats = query({
+  args: { id: v.id("clients") },
+  handler: async (ctx, args) => {
+    const { doc } = await requireDocAccess(ctx, "clients", args.id);
+    const settings = await ctx.db
+      .query("organization_settings")
+      .withIndex("by_org", (q) => q.eq("orgId", doc.orgId))
+      .first();
+    const taxRate = settings?.taxRate ?? 15;
+    const orders = await ctx.db.query("work_orders").withIndex("by_client", (q) => q.eq("clientId", args.id)).order("desc").take(100);
+    const sales = await ctx.db.query("sales").withIndex("by_client", (q) => q.eq("clientId", args.id)).order("desc").take(100);
+
+    const totalOf = (items: { total: number }[] | undefined) => money.withTax(money.sum((items ?? []).map((i) => i.total)), taxRate).total;
+    const real = orders.filter((o) => o.kind !== "cotizacion" && o.status !== "Cancelada");
+    const liveSales = sales.filter((s) => s.status !== "Cancelada");
+    const documents = [...real, ...liveSales];
+    const billed = money.sum(documents.map((d) => totalOf(d.items)));
+    const paid = money.sum(documents.map((d) => money.sum((d.payments ?? []).map((p) => p.amount))));
+    const recent = [
+      ...real.map((o) => ({ _id: o._id as string, kind: "orden" as const, number: o.number, status: o.status, at: o._creationTime, total: totalOf(o.items) })),
+      ...liveSales.map((s) => ({ _id: s._id as string, kind: "venta" as const, number: s.number, status: s.status, at: s._creationTime, total: totalOf(s.items) })),
+    ]
+      .sort((a, b) => b.at - a.at)
+      .slice(0, 20);
+
+    return {
+      orders: real.length,
+      sales: liveSales.length,
+      active: real.filter((o) => o.status !== "Completada").length,
+      billed,
+      balance: money.sub(billed, paid),
+      recent,
+    };
   },
 });
 
@@ -84,9 +150,11 @@ export const create = mutation({
     )),
     name: v.string(),
     documentId: v.optional(v.string()),
-    email: v.string(),
+    email: v.optional(v.string()),
     phone: v.optional(v.string()),
     company: v.optional(v.string()),
+    address: v.optional(v.string()),
+    notes: v.optional(v.string()),
     baseSalary: v.optional(v.number()),
     employmentStatus: v.optional(v.union(v.literal("Activo"), v.literal("Inactivo"))),
     hireDate: v.optional(v.number()),
@@ -95,15 +163,18 @@ export const create = mutation({
   },
   handler: async (ctx, args) => {
     await requireOrgAccess(ctx, args.orgId);
+    await assertValidPerson(ctx, args.orgId, args);
     const isTrabajador = args.roles.includes("Trabajador");
     const normalized = {
       orgId: args.orgId,
       roles: args.roles,
       name: args.name.trim(),
       documentId: normalizeText(args.documentId) || undefined,
-      email: args.email.trim(),
+      email: args.email?.trim() || undefined,
       phone: normalizeText(args.phone) || undefined,
       company: normalizeText(args.company) || undefined,
+      address: normalizeText(args.address) || undefined,
+      notes: normalizeText(args.notes) || undefined,
       baseSalary: isTrabajador ? args.baseSalary ?? 0 : undefined,
       employmentStatus: isTrabajador ? args.employmentStatus ?? "Activo" : undefined,
       hireDate: isTrabajador ? args.hireDate : undefined,
@@ -128,6 +199,8 @@ export const update = mutation({
     email: v.optional(v.string()),
     phone: v.optional(v.string()),
     company: v.optional(v.string()),
+    address: v.optional(v.string()),
+    notes: v.optional(v.string()),
     baseSalary: v.optional(v.number()),
     employmentStatus: v.optional(v.union(v.literal("Activo"), v.literal("Inactivo"))),
     hireDate: v.optional(v.number()),
@@ -135,8 +208,9 @@ export const update = mutation({
     employmentNotes: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    await requireDocAccess(ctx, "clients", args.id);
+    const { doc: current } = await requireDocAccess(ctx, "clients", args.id);
     const { id, ...data } = args;
+    await assertValidPerson(ctx, current.orgId, data, id);
     const isTrabajador = data.roles ? data.roles.includes("Trabajador") : undefined;
     return await ctx.db.patch(id, {
       ...data,
@@ -172,19 +246,23 @@ export const bulkCreate = mutation({
   handler: async (ctx, args) => {
     await requireOrgAccess(ctx, args.orgId);
 
+    // Un solo collect para detectar duplicados por documento (antes era uno por fila).
+    const existing = await ctx.db
+      .query("clients")
+      .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
+      .collect();
+    const existingDocs = new Set(
+      existing.flatMap((c) => (c.documentId ? [c.documentId.trim()] : []))
+    );
+
     let created = 0;
     let skipped = 0;
 
     for (const item of args.items) {
-      if (item.documentId) {
-        const existing = await ctx.db
-          .query("clients")
-          .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
-          .collect();
-        const dup = existing.find(
-          (c) => c.documentId && c.documentId.trim() === item.documentId!.trim()
-        );
-        if (dup) { skipped++; continue; }
+      const doc = item.documentId?.trim();
+      if (doc) {
+        if (existingDocs.has(doc)) { skipped++; continue; }
+        existingDocs.add(doc);
       }
 
       const roles: ClientRole[] = item.roles ?? (item.type ? [item.type] : ["Cliente"]);
@@ -224,7 +302,7 @@ export const normalizeExistingClients = mutation({
       const nextPhone = normalizeText(client.phone) || undefined;
       const nextCompany = normalizeText(client.company) || undefined;
       const nextName = client.name.trim();
-      const nextEmail = client.email.trim();
+      const nextEmail = client.email?.trim() || undefined;
       // Migrate legacy type to roles if needed
       const nextRoles: ClientRole[] = client.roles && client.roles.length > 0
         ? client.roles
@@ -270,33 +348,33 @@ export const remove = mutation({
 
     if (isTrabajador) {
       const payrolls = await ctx.db.query("payroll_payments").withIndex("by_workerId", q => q.eq("workerId", args.id)).first();
-      if (payrolls) throw new Error("No se puede eliminar porque tiene pagos de nómina asociados.");
+      if (payrolls) throw new ConvexError("No se puede eliminar porque tiene pagos de nómina asociados.");
 
       const advances = await ctx.db.query("salary_advances").withIndex("by_workerId", q => q.eq("workerId", args.id)).first();
-      if (advances) throw new Error("No se puede eliminar porque tiene anticipos de sueldo asociados.");
+      if (advances) throw new ConvexError("No se puede eliminar porque tiene anticipos de sueldo asociados.");
 
       const finance = await ctx.db.query("finance_transactions").withIndex("by_org_and_confirmedAt", q => q.eq("orgId", orgId)).filter(q => q.eq(q.field("workerId"), args.id)).first();
-      if (finance) throw new Error("No se puede eliminar porque tiene transacciones financieras asociadas.");
+      if (finance) throw new ConvexError("No se puede eliminar porque tiene transacciones financieras asociadas.");
     }
 
     if (isCliente) {
       const vehicles = await ctx.db.query("vehicles").withIndex("by_client", q => q.eq("clientId", args.id)).first();
-      if (vehicles) throw new Error("No se puede eliminar porque tiene vehículos registrados.");
+      if (vehicles) throw new ConvexError("No se puede eliminar porque tiene vehículos registrados.");
 
       const workOrders = await ctx.db.query("work_orders").withIndex("by_client", q => q.eq("clientId", args.id)).first();
-      if (workOrders) throw new Error("No se puede eliminar porque tiene órdenes de trabajo asociadas.");
+      if (workOrders) throw new ConvexError("No se puede eliminar porque tiene órdenes de trabajo asociadas.");
 
       const sales = await ctx.db.query("sales").withIndex("by_client", q => q.eq("clientId", args.id)).first();
-      if (sales) throw new Error("No se puede eliminar porque tiene ventas asociadas.");
+      if (sales) throw new ConvexError("No se puede eliminar porque tiene ventas asociadas.");
     }
 
     if (isProveedor) {
       const purchases = await ctx.db.query("purchases").withIndex("by_supplier", q => q.eq("supplierId", args.id)).first();
-      if (purchases) throw new Error("No se puede eliminar porque tiene compras asociadas.");
+      if (purchases) throw new ConvexError("No se puede eliminar porque tiene compras asociadas.");
 
       const items = await ctx.db.query("inventory").withIndex("by_org", q => q.eq("orgId", orgId)).collect();
       const hasInventory = items.some(i => i.supplierIds?.includes(args.id));
-      if (hasInventory) throw new Error("No se puede eliminar porque está asociado a productos en el inventario.");
+      if (hasInventory) throw new ConvexError("No se puede eliminar porque está asociado a productos en el inventario.");
     }
 
     await ctx.db.delete(args.id);

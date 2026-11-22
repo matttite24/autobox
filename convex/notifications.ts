@@ -34,6 +34,12 @@ export const get = query({
     const now = Date.now();
     const notifications: AppNotification[] = [];
 
+    const settings = await ctx.db
+      .query("organization_settings")
+      .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
+      .first();
+    const assetLabel = settings?.assetConfig?.assetLabel ?? "Vehículo";
+
     // ── 1. Caja abierta sin cerrar (abierta en un día anterior) ──────────────
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
@@ -98,7 +104,7 @@ export const get = query({
         id: `orden-lista-${order._id}`,
         kind: "orden_lista",
         severity: "info",
-        title: "Vehículo listo para entrega",
+        title: `${assetLabel} listo para entrega`,
         description: `${client?.name ?? "Cliente"} · Orden #${order.number ?? "S/N"} está lista y esperando al cliente.`,
         href: `/ordenes`,
         triggeredAt: order.updatedAt,
@@ -113,7 +119,8 @@ export const get = query({
       .collect();
 
     for (const purchase of purchases) {
-      if (purchase.paymentStatus === "Pagado") continue;
+      // Solo una factura recibida y sin pagar es deuda (ni el borrador ni la anulada)
+      if (purchase.status !== "Recibida" || purchase.paymentStatus === "Pagado") continue;
       if (!purchase.dueDate) continue;
       const msUntilDue = purchase.dueDate - now;
       if (msUntilDue > SEVEN_DAYS) continue;
@@ -129,7 +136,7 @@ export const get = query({
         severity: isOverdue ? "error" : "warning",
         title: isOverdue ? "Compra vencida sin pagar" : "Compra por vencer",
         description: `${purchase.supplierName} · Factura ${purchase.number ?? "S/N"} — ${daysLabel}.`,
-        href: "/compras",
+        href: `/compras/${purchase._id}`,
         triggeredAt: purchase.dueDate,
       });
     }
