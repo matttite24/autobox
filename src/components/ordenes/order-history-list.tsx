@@ -1,0 +1,352 @@
+"use client";
+
+import { useEffect, useMemo, useCallback, useState } from "react";
+import { useQuery } from "convex/react";
+import { api } from "@convex/_generated/api";
+import { useOrg } from "@/components/providers/org-provider";
+import { AppHeader } from "@/components/app-header";
+import { Skeleton } from "@/components/ui/skeleton";
+import { OrderDetailsDrawer } from "@/components/ordenes/order-details-drawer";
+import { CotizacionDetailsDrawer } from "@/components/ordenes/cotizacion-details-drawer";
+import { type Doc } from "@convex/_generated/dataModel";
+import { Button } from "@/components/ui/button";
+import { Calendar01Icon, Cancel01Icon, FileEditIcon, PlusSignIcon, Task01Icon } from "hugeicons-react";
+import { useAssetConfig } from "@/hooks/use-asset-config";
+import { format } from "date-fns";
+import { es } from "date-fns/locale";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import PresetCalendar from "@/components/p-calendar-21";
+import { DateRange } from "react-day-picker";
+import { FilterChips, type ChipOption } from "@/components/list-toolbar";
+import { ORDER_STATUS_LABELS } from "@/components/ordenes/order-status-badge";
+import { cn } from "@/lib/utils";
+import { OrdenForm } from "@/components/ordenes/orden-form";
+import { useSearchParams, useRouter } from "next/navigation";
+import { useNewShortcut } from "@/hooks/use-new-shortcut";
+import { usePagination } from "@/hooks/use-pagination";
+import { PaginationBar } from "@/components/pagination-bar";
+import { useDebounce } from "@/hooks/use-debounce";
+
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import * as money from "@convex/lib/money";
+import { normalizeSearch } from "@convex/lib/searchText";
+
+type WorkOrderDoc = Doc<"work_orders">;
+type WorkOrderItem = NonNullable<WorkOrderDoc["items"]>[number];
+type WorkOrderHistoryView = WorkOrderDoc & {
+  clientName: string;
+  clientData?: Doc<"clients"> | null;
+  vehicleData?: Doc<"vehicles"> | null;
+};
+
+/** Fecha que ordena el historial: cuándo se cerró la orden (las cotizaciones, cuándo se crearon). */
+const docDate = (o: WorkOrderDoc) =>
+  o.kind === "cotizacion" ? o._creationTime : (o.statusChangedAt ?? o.updatedAt ?? o._creationTime);
+
+/** Estado como punto de color y texto: en una lista larga una pastilla rellena por fila domina más que el dato. */
+function StatusLabel({ status, label }: { status: string; label?: string }) {
+  const dot = status === "Cancelada" ? "bg-destructive" : status === "Completada" ? "bg-success" : "bg-warning";
+  return (
+    <span className={cn("inline-flex items-center gap-2 text-sm", status === "Cancelada" ? "text-muted-foreground" : "text-foreground")}>
+      <span className={cn("size-1.5 shrink-0 rounded-full", dot)} aria-hidden="true" />
+      {label ?? ORDER_STATUS_LABELS[status] ?? status}
+    </span>
+  );
+}
+
+const HISTORY_STATUSES = new Set(["Completada", "Cancelada"]);
+
+type StatusFilter = "Todas" | "Completada" | "Cancelada";
+
+const STATUS_OPTIONS: ChipOption<StatusFilter>[] = [
+  { value: "Todas", label: "Todas" },
+  { value: "Completada", label: "Completadas", dot: "bg-success" },
+  { value: "Cancelada", label: "Canceladas", dot: "bg-destructive" },
+];
+
+export type HistoryView = "historial" | "cotizaciones";
+
+/** Lista del historial: órdenes cerradas o anuladas, o cotizaciones, según la vista. */
+export function OrderHistoryList({ view }: { view: HistoryView }) {
+  const { orgId } = useOrg();
+  const assetConfig = useAssetConfig();
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const orders = useQuery(api.work_orders.getHistory, orgId ? { orgId } : "skip") as WorkOrderHistoryView[] | undefined;
+  const settings = useQuery(api.organizations.settings, orgId ? { orgId } : "skip");
+  const taxRate = settings?.taxRate ?? 15;
+  const [search, setSearch] = useState("");
+  // Un solo drawer para toda la lista: abre la fila elegida
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [lastOpenedId, setLastOpenedId] = useState<string | null>(null);
+  const openRow = (id: string) => { setLastOpenedId(id); setOpenId(id); };
+  const debouncedSearch = useDebounce(search);
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("Todas");
+  const [dateRange, setDateRange] = useState<DateRange | undefined>(undefined);
+  const [newFormOpen, setNewFormOpen] = useState(false);
+  const [newCotizacionOpen, setNewCotizacionOpen] = useState(false);
+  const activeTab = view;
+  const basePath = view === "historial" ? "/ordenes/historial" : "/ordenes/cotizaciones";
+
+  const today = useMemo(() => new Date(), []);
+
+  const applyFilters = useCallback((list: WorkOrderHistoryView[]) => {
+    let result = list.toSorted((a, b) => docDate(b) - docDate(a));
+
+    if (dateRange?.from) {
+      result = result.filter((o) => {
+        const orderDate = new Date(docDate(o));
+        if (dateRange.from && orderDate < dateRange.from) return false;
+        if (dateRange.to) {
+          const toDate = new Date(dateRange.to);
+          toDate.setDate(toDate.getDate() + 1);
+          if (orderDate >= toDate) return false;
+        }
+        return true;
+      });
+    }
+
+    // Sin tildes ni mayúsculas, y también por placa
+    const term = normalizeSearch(debouncedSearch);
+    if (term) {
+      result = result.filter((o) => {
+        const num = `${o.kind === "cotizacion" ? "COT" : "ORD"}-${o.number?.toString().padStart(4, "0")}`;
+        const vehicle = o.vehicleData
+          ? `${o.vehicleData.make ?? ""} ${o.vehicleData.model ?? ""} ${o.vehicleData.plate ?? ""}`
+          : (o.vehicle ?? "");
+        return normalizeSearch(`${num} ${o.clientName ?? ""} ${vehicle}`).includes(term);
+      });
+    }
+    return result;
+  }, [debouncedSearch, dateRange]);
+
+  const sortedOrders = useMemo(() => {
+    if (!orders) return undefined;
+    const historial = orders.filter((o) => o.kind !== "cotizacion" && HISTORY_STATUSES.has(o.status) && (statusFilter === "Todas" || o.status === statusFilter));
+    return applyFilters(historial);
+  }, [orders, applyFilters, statusFilter]);
+
+  const sortedCotizaciones = useMemo(() => {
+    if (!orders) return undefined;
+    const cots = orders.filter((o) => o.kind === "cotizacion");
+    return applyFilters(cots);
+  }, [orders, applyFilters]);
+
+  const filtering = Boolean(debouncedSearch.trim() || dateRange?.from || statusFilter !== "Todas");
+  const clearFilters = () => { setSearch(""); setDateRange(undefined); setStatusFilter("Todas"); };
+  const colCount = activeTab === "historial" ? 7 : 6;
+  // Se conserva la última fila abierta mientras el panel anima su cierre
+  const drawerOrder = orders?.find((o) => o._id === lastOpenedId) ?? null;
+  const activeList = activeTab === "historial" ? sortedOrders : sortedCotizaciones;
+  const { page, setPage, totalPages, paginatedItems: pagedOrders, total } = usePagination(activeList, 20);
+
+  useEffect(() => {
+    const orderParam = searchParams.get("orderId");
+    if (orderParam && orders?.some((o) => o._id === orderParam)) {
+      queueMicrotask(() => openRow(orderParam));
+      router.replace(basePath, { scroll: false });
+      return;
+    }
+    const param = searchParams.get("new");
+    if (param === "1") {
+      queueMicrotask(() => setNewFormOpen(true));
+      router.replace(basePath, { scroll: false });
+    } else if (param === "cotizacion") {
+      queueMicrotask(() => setNewCotizacionOpen(true));
+      router.replace(basePath, { scroll: false });
+    }
+  }, [searchParams, router, orders, basePath]);
+
+  useNewShortcut(() => {
+    if (activeTab === "cotizaciones") setNewCotizacionOpen(true);
+    else setNewFormOpen(true);
+  });
+
+  return (
+    <div className="flex flex-col h-full w-full min-w-0 overflow-hidden">
+      <AppHeader
+        title={view === "historial" ? "Historial de Órdenes" : "Cotizaciones"}
+        mobileTitle={view === "historial" ? "Historial" : "Cotizaciones"}
+        stacked
+        search={{ value: search, onChange: setSearch, placeholder: activeTab === "cotizaciones" ? "Buscar cotizaciones..." : "Buscar órdenes..." }}
+        filtersActive={filtering}
+        onClearFilters={clearFilters}
+        filters={
+          <>
+            {activeTab === "historial" && <FilterChips label="Estado de la orden" caption="Estado:" value={statusFilter} onChange={setStatusFilter} options={STATUS_OPTIONS} />}
+            <div className="flex shrink-0 items-center gap-1">
+              <Popover>
+                <PopoverTrigger
+                  render={
+                    <Button variant={dateRange?.from ? "secondary" : "outline"} size="sm" className="gap-1.5 rounded-full px-3" aria-label="Filtrar por fecha">
+                      <Calendar01Icon className="size-4" />
+                      {dateRange?.from ? (
+                        <span className="text-xs tabular-nums">
+                          {format(dateRange.from, "d MMM", { locale: es })}
+                          {dateRange.to ? ` – ${format(dateRange.to, "d MMM", { locale: es })}` : ""}
+                        </span>
+                      ) : (
+                        <span className="text-sm font-normal">Fecha</span>
+                      )}
+                    </Button>
+                  }
+                />
+                <PopoverContent className="w-auto p-2">
+                  <PresetCalendar selected={dateRange} onSelect={setDateRange} disabled={[{ after: today }]} />
+                </PopoverContent>
+              </Popover>
+              {dateRange?.from && (
+                <Button type="button" variant="ghost" size="icon-sm" aria-label="Quitar filtro de fecha" className="text-muted-foreground" onClick={() => setDateRange(undefined)}>
+                  <Cancel01Icon className="size-4" />
+                </Button>
+              )}
+            </div>
+          </>
+        }
+        view={
+          activeTab === "cotizaciones" ? (
+            <Button size="sm" className="shrink-0 gap-1.5" onClick={() => setNewCotizacionOpen(true)}>
+              <FileEditIcon className="size-4" />
+              <span className="hidden sm:inline">Nueva Cotización</span>
+            </Button>
+          ) : (
+            <Button size="sm" className="shrink-0 gap-1.5" onClick={() => setNewFormOpen(true)}>
+              <PlusSignIcon className="size-4" />
+              <span className="hidden sm:inline">Nueva Orden</span>
+            </Button>
+          )
+        }
+      >
+        <OrdenForm open={newFormOpen} onOpenChange={setNewFormOpen} />
+        <OrdenForm open={newCotizacionOpen} onOpenChange={setNewCotizacionOpen} kind="cotizacion" />
+      </AppHeader>
+
+      <main className="flex-1 min-w-0 flex flex-col overflow-hidden">
+
+        <div className="flex-1 overflow-y-auto">
+          <div className="overflow-auto">
+            <Table>
+              <TableHeader className="[&_th]:bg-muted/72 [&_th:first-child]:pl-6 [&_th:last-child]:pr-6">
+                <TableRow>
+                  <TableHead className="w-[110px] h-9 text-xs font-semibold text-foreground/80">{activeTab === "cotizaciones" ? "Cotización #" : "Orden #"}</TableHead>
+                  <TableHead className="h-9 text-xs font-semibold text-foreground/80">{activeTab === "cotizaciones" ? "Creada" : "Cierre"}</TableHead>
+                  <TableHead className="h-9 text-xs font-semibold text-foreground/80">Cliente</TableHead>
+                  <TableHead className="hidden md:table-cell h-9 text-xs font-semibold text-foreground/80">{assetConfig.assetLabel}</TableHead>
+                  <TableHead className="h-9 text-xs font-semibold text-foreground/80">Estado</TableHead>
+                  <TableHead className="text-right h-9 text-xs font-semibold text-foreground/80">Total</TableHead>
+                  {activeTab === "historial" && <TableHead className="hidden text-right sm:table-cell h-9 text-xs font-semibold text-foreground/80">Saldo</TableHead>}
+                </TableRow>
+              </TableHeader>
+              <TableBody className="[&_td]:py-3.5 [&_td:first-child]:pl-6 [&_td:last-child]:pr-6">
+                {activeList === undefined ? (
+                  Array.from({ length: 6 }, (_, i) => (
+                    <TableRow key={i}>
+                      <TableCell colSpan={colCount}><Skeleton className="h-4 w-full max-w-md" /></TableCell>
+                    </TableRow>
+                  ))
+                ) : activeList.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={colCount} className="h-24 text-center text-muted-foreground">
+                      <div className="flex flex-col items-center justify-center gap-2 py-4">
+                        {filtering ? (
+                          <>
+                            <p>Sin coincidencias con los filtros actuales.</p>
+                            <Button variant="outline" size="sm" onClick={clearFilters}>
+                              Limpiar filtros
+                            </Button>
+                          </>
+                        ) : activeTab === "cotizaciones" ? (
+                          <>
+                            <FileEditIcon className="size-8 text-muted-foreground" />
+                            <p>No hay cotizaciones.</p>
+                            <Button variant="outline" size="sm" onClick={() => setNewCotizacionOpen(true)}>
+                              Crear primera cotización
+                            </Button>
+                          </>
+                        ) : (
+                          <>
+                            <Task01Icon className="size-8 text-muted-foreground" />
+                            <p>No hay órdenes en el historial.</p>
+                          </>
+                        )}
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  (pagedOrders ?? []).map((order) => {
+                    const isCot = order.kind === "cotizacion";
+                    const view = order as WorkOrderHistoryView;
+                    const total = money.withTax(money.sum((order.items ?? []).map((item: WorkOrderItem) => item.total)), taxRate).total;
+                    const balance = money.sub(total, money.sum((order.payments ?? []).map((p) => p.amount)));
+                    const docNum = `${isCot ? "COT" : "ORD"}-${order.number?.toString().padStart(4, "0")}`;
+                    const vehicleLabel = view.vehicleData
+                      ? `${view.vehicleData.make ?? ""} ${view.vehicleData.model ?? ""}`.trim()
+                      : order.vehicle || `Sin ${assetConfig.assetLabel.toLowerCase()}`;
+
+                    return (
+                      // El botón del número se estira sobre la fila (after:inset-0): toda la fila abre el detalle con semántica de tabla intacta
+                      <TableRow key={order._id} className="cursor-pointer border-border/60 hover:bg-muted/40">
+                        <TableCell className="font-medium">
+                          <button
+                            type="button"
+                            onClick={() => openRow(order._id)}
+                            aria-haspopup="dialog"
+                            className="rounded-sm outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/50"
+                          >
+                            {docNum}
+                          </button>
+                        </TableCell>
+                        <TableCell className="text-muted-foreground">
+                          {format(new Date(docDate(order)), "d MMM, yyyy", { locale: es })}
+                        </TableCell>
+                        <TableCell>{view.clientName || "Sin cliente"}</TableCell>
+                        <TableCell className="hidden text-muted-foreground md:table-cell">{vehicleLabel}</TableCell>
+                        <TableCell>
+                          {isCot ? <StatusLabel status="Pendiente" label="Cotización" /> : <StatusLabel status={order.status} />}
+                        </TableCell>
+                        <TableCell className="text-right font-medium tabular-nums">{money.format(total)}</TableCell>
+                        {!isCot && (
+                          <TableCell className={`hidden text-right tabular-nums sm:table-cell ${balance > 0 && order.status !== "Cancelada" ? "text-warning-foreground" : "text-muted-foreground"}`}>
+                            {balance > 0 && order.status !== "Cancelada" ? money.format(balance) : "—"}
+                          </TableCell>
+                        )}
+                      </TableRow>
+                    );
+                  })
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </div>
+
+        <div className="border-t bg-background px-6 py-4 shrink-0">
+          <PaginationBar page={page} totalPages={totalPages} onPageChange={setPage} total={total} pageSize={20} />
+        </div>
+      </main>
+
+      {drawerOrder &&
+        (drawerOrder.kind === "cotizacion" ? (
+          <CotizacionDetailsDrawer
+            key={drawerOrder._id}
+            order={drawerOrder as WorkOrderHistoryView}
+            open={openId !== null}
+            onOpenChange={(next) => !next && setOpenId(null)}
+          />
+        ) : (
+          <OrderDetailsDrawer
+            key={drawerOrder._id}
+            order={drawerOrder}
+            open={openId !== null}
+            onOpenChange={(next) => !next && setOpenId(null)}
+          />
+        ))}
+    </div>
+  );
+}

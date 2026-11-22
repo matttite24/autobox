@@ -22,7 +22,7 @@ import {
   ArrowRight01Icon,
   PackageIcon,
   Task01Icon,
-  ShoppingBag01Icon,
+  ShoppingCartAdd01Icon,
   AddMoneyCircleIcon,
   Cancel01Icon,
 } from "hugeicons-react";
@@ -62,19 +62,19 @@ function relativeTime(ts: number): string {
 
 const SEVERITY_STYLES: Record<NotificationSeverity, { icon: React.ReactNode; ring: string; dot: string }> = {
   error: {
-    icon: <Alert01Icon className="size-4 text-red-500" />,
-    ring: "border-red-500/20 bg-red-500/5",
-    dot: "bg-red-500",
+    icon: <Alert01Icon className="size-4 text-destructive-foreground" />,
+    ring: "border-destructive/20 bg-destructive/5",
+    dot: "bg-destructive",
   },
   warning: {
-    icon: <Alert01Icon className="size-4 text-amber-500" />,
-    ring: "border-amber-500/20 bg-amber-500/5",
-    dot: "bg-amber-500",
+    icon: <Alert01Icon className="size-4 text-warning-foreground" />,
+    ring: "border-warning/20 bg-warning/5",
+    dot: "bg-warning",
   },
   info: {
-    icon: <InformationCircleIcon className="size-4 text-sky-500" />,
-    ring: "border-sky-500/20 bg-sky-500/5",
-    dot: "bg-sky-500",
+    icon: <InformationCircleIcon className="size-4 text-info-foreground" />,
+    ring: "border-info/20 bg-info/5",
+    dot: "bg-info",
   },
 };
 
@@ -82,7 +82,7 @@ const KIND_ICON: Record<AppNotification["kind"], React.ReactNode> = {
   caja_abierta:      <AddMoneyCircleIcon className="size-4 text-muted-foreground" />,
   orden_sin_iniciar: <Task01Icon className="size-4 text-muted-foreground" />,
   orden_lista:       <Task01Icon className="size-4 text-muted-foreground" />,
-  compra_vencida:    <ShoppingBag01Icon className="size-4 text-muted-foreground" />,
+  compra_vencida:    <ShoppingCartAdd01Icon className="size-4 text-muted-foreground" />,
   stock_bajo:        <PackageIcon className="size-4 text-muted-foreground" />,
 };
 
@@ -122,7 +122,7 @@ function NotificationItem({
         <p className="mt-0.5 text-xs text-muted-foreground line-clamp-2">
           {notification.description}
         </p>
-        <p className="mt-1 text-[11px] text-muted-foreground/60">
+        <p className="mt-1 text-2xs text-muted-foreground/60">
           {relativeTime(notification.triggeredAt)}
         </p>
       </button>
@@ -201,7 +201,7 @@ export function NotificationsSheet({
           <div className="flex items-center gap-2.5">
             <SheetTitle>Notificaciones</SheetTitle>
             {visible.length > 0 && (
-              <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 text-[11px] font-bold text-white">
+              <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1.5 text-2xs font-bold text-white">
                 {visible.length > 99 ? "99+" : visible.length}
               </span>
             )}
@@ -219,8 +219,8 @@ export function NotificationsSheet({
           ) : visible.length === 0 ? (
             // Empty state
             <div className="flex flex-col items-center gap-3 py-16 text-center">
-              <div className="flex size-14 items-center justify-center rounded-full bg-emerald-500/10">
-                <CheckmarkCircle02Icon className="size-7 text-emerald-500" />
+              <div className="flex size-14 items-center justify-center rounded-full bg-success/10">
+                <CheckmarkCircle02Icon className="size-7 text-success-foreground" />
               </div>
               <div className="space-y-1">
                 <p className="text-sm font-semibold">Todo en orden</p>
@@ -234,7 +234,7 @@ export function NotificationsSheet({
             <div className="space-y-5 pt-1">
               {grouped.map(({ severity, items }) => (
                 <div key={severity} className="space-y-2">
-                  <p className="px-0.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  <p className="px-0.5 text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
                     {GROUP_LABELS[severity]}
                   </p>
                   <div className="space-y-2">

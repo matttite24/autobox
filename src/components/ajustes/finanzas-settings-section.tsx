@@ -8,6 +8,7 @@ import { Switch } from "@/components/ui/switch";
 import { useMutation } from "convex/react";
 import { api } from "@convex/_generated/api";
 import type { BankSummary, PaymentNetworkSummary } from "./types";
+import * as money from "@convex/lib/money";
 
 type Props = {
   visible: boolean;
@@ -132,7 +133,7 @@ export function FinanzasSettingsSection({ visible, title, description, enabledPa
                     </span>
                   </div>
                   <div className="mt-2 text-xs text-muted-foreground">
-                    Saldo pendiente {network.currentBalance.toFixed(2)}
+                    Saldo pendiente {money.format(network.currentBalance)}
                   </div>
                 </div>
               ))

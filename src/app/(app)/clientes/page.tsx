@@ -18,36 +18,41 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { AppHeader } from "@/components/app-header";
-import { SearchFilterBar } from "@/components/search-filter-bar";
 import { useNewShortcut } from "@/hooks/use-new-shortcut";
 import { usePagination } from "@/hooks/use-pagination";
 import { PaginationBar } from "@/components/pagination-bar";
 import { useDebounce } from "@/hooks/use-debounce";
-import { PencilEdit01Icon, PlusSignIcon } from "hugeicons-react";
+import { PencilEdit01Icon, UserGroupIcon } from "hugeicons-react";
+import { HoverIcon } from "@/components/icons/hover-icon";
+import { Add01Icon as AnimatedAddIcon } from "@/components/icons/add-0-1";
+import { Badge } from "@/components/ui/badge";
+import { FilterChips, type ChipOption } from "@/components/list-toolbar";
 import { ImportPersonasCSVDialog } from "@/components/clientes/import-csv-dialog";
+
+type TypeFilter = "Cliente" | "Proveedor" | "Trabajador" | "Todos";
+
+const TYPE_OPTIONS: ChipOption<TypeFilter>[] = [
+  { value: "Todos", label: "Todos" },
+  { value: "Cliente", label: "Clientes" },
+  { value: "Proveedor", label: "Proveedores" },
+  { value: "Trabajador", label: "Trabajadores" },
+];
 
 export default function ClientesPage() {
   const { orgId } = useOrg();
-  const [typeFilter, setTypeFilter] = useState<"Cliente" | "Proveedor" | "Trabajador" | "Todos">("Todos");
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>("Todos");
   const [searchTerm, setSearchTerm] = useState("");
   const debouncedSearchTerm = useDebounce(searchTerm);
 
+  // Búsqueda y tipo se resuelven en el servidor (sin tildes ni mayúsculas)
   const allClients = useQuery(
     api.clients.get,
-    orgId ? { orgId, type: typeFilter === "Todos" ? undefined : typeFilter } : "skip",
+    orgId
+      ? { orgId, type: typeFilter === "Todos" ? undefined : typeFilter, searchTerm: debouncedSearchTerm.trim() || undefined }
+      : "skip",
   ) as ClientDoc[] | undefined;
-
-  const clients = allClients ? allClients.filter(c => {
-    if (!debouncedSearchTerm.trim()) return true;
-    const term = debouncedSearchTerm.toLowerCase();
-    return (
-      c.name.toLowerCase().includes(term) ||
-      (c.documentId && c.documentId.toLowerCase().includes(term)) ||
-      (c.phone && c.phone.toLowerCase().includes(term)) ||
-      (c.email && c.email.toLowerCase().includes(term)) ||
-      (c.company && c.company.toLowerCase().includes(term))
-    );
-  }) : undefined;
+  const clients = allClients;
+  const filtering = Boolean(debouncedSearchTerm.trim() || typeFilter !== "Todos");
 
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -75,93 +80,106 @@ export default function ClientesPage() {
   const { page, setPage, totalPages, paginatedItems: pagedClients, total } = usePagination(clients, 20);
 
   return (
-    <div className="flex flex-col h-[100dvh] w-full min-w-0 overflow-hidden">
+    <div className="flex flex-col h-full w-full min-w-0 overflow-hidden">
       <AppHeader
         title="Personas"
         mobileTitle="Personas"
-        toolbar={
-          <SearchFilterBar
-            value={searchTerm}
-            onValueChange={setSearchTerm}
-            placeholder="Buscar persona por nombre, RUC/CI, correo o empresa"
-            isActive={!!searchTerm.trim() || typeFilter !== "Todos"}
-            onClear={() => {
-              setSearchTerm("");
-              setTypeFilter("Todos");
-            }}
-            selectedOption={typeFilter === "Todos" ? "" : typeFilter}
-            onSelectOption={(value) => setTypeFilter((value as typeof typeFilter) || "Todos")}
-            options={[
-              { value: "Cliente", label: "Clientes" },
-              { value: "Proveedor", label: "Proveedores" },
-              { value: "Trabajador", label: "Trabajadores" },
-            ]}
-          />
+        stacked
+        search={{ value: searchTerm, onChange: setSearchTerm, placeholder: "Buscar personas..." }}
+        filtersActive={!!searchTerm.trim() || typeFilter !== "Todos"}
+        onClearFilters={() => { setSearchTerm(""); setTypeFilter("Todos"); }}
+        filters={<FilterChips label="Tipo de persona" caption="Tipo:" value={typeFilter} onChange={(next) => { setTypeFilter(next); setPage(1); }} options={TYPE_OPTIONS} />}
+        view={
+          <>
+            {orgId && <ImportPersonasCSVDialog orgId={orgId} />}
+            <Button size="sm" className="shrink-0" onClick={() => setNewFormOpen(true)} aria-label="Nueva persona">
+              <HoverIcon icon={AnimatedAddIcon} size={16} />
+              <span className="hidden sm:inline">Nueva Persona</span>
+            </Button>
+          </>
         }
       >
-        {orgId && <ImportPersonasCSVDialog orgId={orgId} />}
-        <Button
-          size="sm"
-          className="shrink-0"
-          onClick={() => setNewFormOpen(true)}
-          aria-label="Nueva persona"
-        >
-          <PlusSignIcon className="size-4" />
-          <span className="hidden sm:inline">Nueva Persona</span>
-        </Button>
         <ClienteForm open={newFormOpen} onOpenChange={setNewFormOpen} />
       </AppHeader>
-      <main className="flex-1 p-6 flex flex-col gap-6 overflow-hidden min-w-0">
-        <div className="rounded-md border bg-card flex-1 overflow-auto">
+      <main className="flex-1 flex flex-col overflow-hidden min-w-0">
+        <div className="flex-1 overflow-auto">
           <Table>
-          <TableHeader>
+          <TableHeader className="[&_th]:bg-muted/72 [&_th]:font-semibold [&_th]:text-foreground/80 [&_th:first-child]:pl-6 [&_th:last-child]:pr-6">
             <TableRow>
-              <TableHead>Tipo</TableHead>
               <TableHead>Nombre</TableHead>
-              <TableHead>Correo</TableHead>
-              <TableHead>Teléfono</TableHead>
-              <TableHead>Empresa</TableHead>
-              <TableHead className="w-[100px] text-right">Acciones</TableHead>
+              <TableHead>Tipo</TableHead>
+              <TableHead className="hidden md:table-cell">Correo</TableHead>
+              <TableHead className="hidden sm:table-cell">Teléfono</TableHead>
+              <TableHead className="hidden lg:table-cell">Empresa</TableHead>
+              <TableHead className="w-[60px]"><span className="sr-only">Acciones</span></TableHead>
             </TableRow>
           </TableHeader>
-          <TableBody>
+          <TableBody className="[&_td]:py-3.5 [&_td:first-child]:pl-6 [&_td:last-child]:pr-6">
             {clients === undefined ? (
               Array.from({ length: 10 }).map((_, i) => (
                 <TableRow key={i}>
+                  <TableCell><Skeleton className="h-4 w-32" /></TableCell>
                   <TableCell><Skeleton className="h-4 w-20" /></TableCell>
-                  <TableCell><Skeleton className="h-4 w-32" /></TableCell>
-                  <TableCell><Skeleton className="h-4 w-40" /></TableCell>
-                  <TableCell><Skeleton className="h-4 w-24" /></TableCell>
-                  <TableCell><Skeleton className="h-4 w-32" /></TableCell>
+                  <TableCell className="hidden md:table-cell"><Skeleton className="h-4 w-40" /></TableCell>
+                  <TableCell className="hidden sm:table-cell"><Skeleton className="h-4 w-24" /></TableCell>
+                  <TableCell className="hidden lg:table-cell"><Skeleton className="h-4 w-32" /></TableCell>
                   <TableCell><div className="flex justify-end"><Skeleton className="h-8 w-8 rounded-md" /></div></TableCell>
                 </TableRow>
               ))
             ) : clients.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={6} className="h-24 text-center text-muted-foreground">
-                  No hay personas registradas.
+                  <div className="flex flex-col items-center justify-center gap-2 py-6">
+                    {filtering ? (
+                      <>
+                        <p>Sin coincidencias con los filtros actuales.</p>
+                        <Button variant="outline" size="sm" onClick={() => { setSearchTerm(""); setTypeFilter("Todos"); }}>Limpiar filtros</Button>
+                      </>
+                    ) : (
+                      <>
+                        <UserGroupIcon className="size-8 opacity-30" />
+                        <p>Aún no hay personas registradas.</p>
+                        <Button variant="outline" size="sm" onClick={() => setNewFormOpen(true)}>Registrar la primera persona</Button>
+                      </>
+                    )}
+                  </div>
                 </TableCell>
               </TableRow>
             ) : (
               (pagedClients ?? []).map((client) => (
-                <TableRow 
-                  key={client._id} 
+                <TableRow
+                  key={client._id}
                   className="cursor-pointer hover:bg-muted/50 transition-colors"
-                  onClick={() => setSelectedClient(client)}
                 >
-                  <TableCell>{(client.roles && client.roles.length > 0 ? client.roles : [client.type || "Cliente"]).join(", ")}</TableCell>
-                  <TableCell className="font-medium">{client.name}</TableCell>
-                  <TableCell>{client.email}</TableCell>
-                  <TableCell>{client.phone || "-"}</TableCell>
-                  <TableCell>{client.company || "-"}</TableCell>
-                  <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
+                  <TableCell className="font-medium">
+                    {/* El botón se estira sobre la fila: toda la fila abre el perfil y es operable con teclado */}
+                    <button
+                      type="button"
+                      onClick={() => setSelectedClient(client)}
+                      aria-haspopup="dialog"
+                      className="rounded-sm text-left outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/50"
+                    >
+                      {client.name}
+                    </button>
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex flex-wrap gap-1">
+                      {(client.roles && client.roles.length > 0 ? client.roles : [client.type || "Cliente"]).map((role) => (
+                        <Badge key={role} variant={role === "Cliente" ? "secondary" : role === "Proveedor" ? "info" : "outline"} size="sm">{role}</Badge>
+                      ))}
+                    </div>
+                  </TableCell>
+                  <TableCell className="hidden text-muted-foreground md:table-cell">{client.email || "—"}</TableCell>
+                  <TableCell className="hidden tabular-nums sm:table-cell">{client.phone || "—"}</TableCell>
+                  <TableCell className="hidden text-muted-foreground lg:table-cell">{client.company || "—"}</TableCell>
+                  <TableCell className="relative z-10 text-right">
                     <ClienteForm
                       client={client}
                       trigger={
-                        <Button variant="ghost" size="icon" title="Editar">
+                        <Button variant="ghost" size="icon" aria-label={`Editar ${client.name}`} title="Editar">
                           <PencilEdit01Icon className="size-4 text-muted-foreground" />
                         </Button>
-                      } 
+                      }
                     />
                   </TableCell>
                 </TableRow>
@@ -170,7 +188,9 @@ export default function ClientesPage() {
           </TableBody>
           </Table>
         </div>
-        <PaginationBar page={page} totalPages={totalPages} onPageChange={setPage} total={total} pageSize={20} />
+        <div className="shrink-0 border-t bg-background px-6 py-4">
+          <PaginationBar page={page} totalPages={totalPages} onPageChange={setPage} total={total} pageSize={20} />
+        </div>
       </main>
 
       <ClientDetailsSheet 

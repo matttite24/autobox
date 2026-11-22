@@ -9,12 +9,11 @@ import { cn } from "@/lib/utils";
 import {
   ContactBookIcon,
   PackageIcon,
-  ShoppingBag01Icon,
+  ShoppingCartAdd01Icon,
   BankIcon,
   Cash02Icon,
   CheckmarkCircle01Icon,
   ArrowRight01Icon,
-  RocketIcon,
 } from "hugeicons-react";
 
 type OnboardingStatus = {
@@ -53,7 +52,7 @@ const STEPS: Step[] = [
     label: "Registra tu primera compra",
     description: "Lleva el control de tus compras a proveedores.",
     href: "/compras",
-    icon: ShoppingBag01Icon,
+    icon: ShoppingCartAdd01Icon,
   },
   {
     key: "hasBank",
@@ -66,7 +65,7 @@ const STEPS: Step[] = [
     key: "hasCashSession",
     label: "Abre tu primera caja del día",
     description: "Inicia el control de efectivo diario.",
-    href: "/inicio",
+    href: "/finanzas",
     icon: Cash02Icon,
   },
 ];
@@ -89,92 +88,66 @@ export function OnboardingChecklist() {
   const progress = Math.round((completed / total) * 100);
 
   return (
-    <div className="rounded-2xl border bg-card overflow-hidden animate-in fade-in slide-in-from-bottom-4 duration-700" style={{ animationFillMode: "both" }}>
-      {/* Header */}
-      <div className="px-5 pt-5 pb-4 border-b">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10">
-              <RocketIcon className="size-4 text-primary" />
-            </div>
-            <div>
-              <p className="font-semibold text-sm">Primeros pasos</p>
-              <p className="text-xs text-muted-foreground">
-                {completed} de {total} completados
-              </p>
-            </div>
+    <section className="overflow-hidden rounded-xl border bg-card" aria-labelledby="onboarding-title">
+      <div className="border-b px-5 py-4">
+        <div className="flex items-baseline justify-between gap-3">
+          <div>
+            <h2 id="onboarding-title" className="text-sm font-semibold">Primeros pasos</h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {completed} de {total} completados
+            </p>
           </div>
-          <span className="text-xs font-bold text-primary tabular-nums">
-            {progress}%
-          </span>
+          <span className="text-xs font-medium tabular-nums text-muted-foreground">{progress}%</span>
         </div>
-
-        {/* Progress bar */}
-        <div className="mt-3 h-1.5 w-full rounded-full bg-muted overflow-hidden">
-          <div
-            className="h-full rounded-full bg-primary transition-all duration-500"
-            style={{ width: `${progress}%` }}
-          />
+        <div
+          role="progressbar"
+          aria-label="Avance de los primeros pasos"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={progress}
+          className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-muted"
+        >
+          <div className="h-full rounded-full bg-success transition-[width] duration-500" style={{ width: `${progress}%` }} />
         </div>
       </div>
 
-      {/* Steps */}
-      <div className="divide-y">
+      <ul className="divide-y">
         {STEPS.map((step) => {
           const done = status[step.key];
           const Icon = step.icon;
-          return (
-            <Link
-              key={step.key}
-              href={done ? "#" : step.href}
-              className={cn(
-                "group flex items-center gap-3 px-5 py-3 transition-colors",
-                done
-                  ? "pointer-events-none opacity-50"
-                  : "hover:bg-muted/40 cursor-pointer"
-              )}
-            >
-              {/* Check / Icon */}
-              <div
+          const body = (
+            <>
+              <span
                 className={cn(
-                  "flex size-7 shrink-0 items-center justify-center rounded-full border-2 transition-colors",
-                  done
-                    ? "border-emerald-500 bg-emerald-500/10"
-                    : "border-border bg-muted/30"
+                  "flex size-7 shrink-0 items-center justify-center rounded-full",
+                  done ? "bg-success/10 text-success-foreground" : "bg-muted text-muted-foreground",
                 )}
               >
-                {done ? (
-                  <CheckmarkCircle01Icon className="size-3.5 text-emerald-500" />
-                ) : (
-                  <Icon className="size-3.5 text-muted-foreground" />
-                )}
-              </div>
-
-              {/* Text */}
-              <div className="min-w-0 flex-1">
-                <p
-                  className={cn(
-                    "text-sm font-medium truncate",
-                    done ? "line-through text-muted-foreground" : "text-foreground"
-                  )}
+                {done ? <CheckmarkCircle01Icon className="size-4" aria-hidden="true" /> : <Icon className="size-4" aria-hidden="true" />}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className={cn("block truncate text-sm font-medium", done && "text-muted-foreground line-through")}>{step.label}</span>
+                {!done && <span className="block truncate text-xs text-muted-foreground">{step.description}</span>}
+              </span>
+              {!done && <ArrowRight01Icon className="size-4 shrink-0 text-muted-foreground/60 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />}
+            </>
+          );
+          return (
+            <li key={step.key}>
+              {done ? (
+                <div className="flex items-center gap-3 px-5 py-3">{body}</div>
+              ) : (
+                <Link
+                  href={step.href}
+                  className="group flex items-center gap-3 px-5 py-3 outline-none transition-colors hover:bg-muted/40 focus-visible:bg-muted/40"
                 >
-                  {step.label}
-                </p>
-                {!done && (
-                  <p className="text-xs text-muted-foreground truncate">
-                    {step.description}
-                  </p>
-                )}
-              </div>
-
-              {/* Arrow */}
-              {!done && (
-                <ArrowRight01Icon className="size-4 shrink-0 text-muted-foreground/40 transition-transform group-hover:translate-x-0.5" />
+                  {body}
+                </Link>
               )}
-            </Link>
+            </li>
           );
         })}
-      </div>
-    </div>
+      </ul>
+    </section>
   );
 }

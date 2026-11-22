@@ -1,24 +1,16 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { useMutation } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
 import { Id } from "@convex/_generated/dataModel";
-import { Button } from "@/components/ui/button";
-import { toastManager } from "@/components/ui/toast";
+import { CsvImportDialog, type CsvPreviewColumn } from "@/components/csv/csv-import-dialog";
 import {
-  Dialog,
-  DialogTrigger,
-  DialogPopup,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogPanel,
-  DialogFooter,
-  DialogClose,
-} from "@/components/ui/dialog";
-import { Upload01Icon, FileDownloadIcon, Cancel01Icon, CheckmarkCircle02Icon, AlertCircleIcon } from "hugeicons-react";
-import { cn } from "@/lib/utils";
+  mapHeaderColumns,
+  parseCsvNumber,
+  parseCsvText,
+  type ParsedCsvRow,
+} from "@/lib/csv";
+import * as money from "@convex/lib/money";
 
 // ─── CSV template ────────────────────────────────────────────────────────────
 // El campo "proveedor" debe coincidir exactamente con el nombre de un Proveedor registrado en Personas.
@@ -27,278 +19,146 @@ const CSV_TEMPLATE = `nombre,sku,descripcion,categoria,cantidad,cantidad_minima,
 Aceite Motor 5W30,ACE001,Aceite sintético para motor,Lubricantes,10,2,8.50,14.99,Distribuidora X,A1,Activo
 Filtro de Aire,FIL001,Filtro de aire universal,Filtros,5,1,3.20,7.99,,B2,Activo`;
 
-type ParsedRow = {
-  line: number;
-  valid: boolean;
-  errors: string[];
-  data: {
-    name: string;
-    sku?: string;
-    description?: string;
-    categoryName: string;
-    quantity: number;
-    minQuantity?: number;
-    costPrice?: number;
-    salePrice: number;
-    supplier?: string;
-    location?: string;
-    status: "Activo" | "Inactivo";
-  };
+type ProductRow = {
+  name: string;
+  sku?: string;
+  description?: string;
+  categoryName: string;
+  quantity: number;
+  minQuantity?: number;
+  costPrice?: number;
+  salePrice: number;
+  supplier?: string;
+  location?: string;
+  status: "Activo" | "Inactivo";
 };
 
-function parseCSV(text: string): ParsedRow[] {
-  const lines = text.trim().split("\n").filter(Boolean);
-  if (lines.length < 2) return [];
-  const sep = lines[0].includes(";") ? ";" : ",";
+// Alias aceptados por campo (se normalizan acentos, mayúsculas y separadores).
+const HEADER_ALIASES = {
+  name: ["nombre", "producto", "name"],
+  sku: ["sku", "codigo_sku"],
+  description: ["descripcion", "detalle", "description"],
+  categoryName: ["categoria", "category"],
+  quantity: ["cantidad", "stock", "existencias", "quantity", "qty"],
+  minQuantity: ["cantidad_minima", "minimo", "stock_minimo", "min_quantity"],
+  costPrice: ["precio_costo", "costo", "cost", "cost_price"],
+  salePrice: ["precio_venta", "precio", "pvp", "price", "sale_price"],
+  supplier: ["proveedor", "supplier"],
+  location: ["ubicacion", "location"],
+  status: ["estado", "status"],
+};
 
-  return lines.slice(1).map((line, i) => {
-    const cols = line.split(sep).map((c) => c.trim().replace(/^"|"$/g, ""));
+// Orden posicional de respaldo cuando las cabeceras no coinciden (mismo orden de la plantilla).
+const POSITIONAL_ORDER: (keyof typeof HEADER_ALIASES)[] = [
+  "name", "sku", "description", "categoryName", "quantity", "minQuantity",
+  "costPrice", "salePrice", "supplier", "location", "status",
+];
+
+function parseProducts(text: string): ParsedCsvRow<ProductRow>[] {
+  const rows = parseCsvText(text);
+  if (rows.length < 2) return [];
+
+  const [header, ...dataRows] = rows;
+  const mapped = mapHeaderColumns(header.cells, HEADER_ALIASES);
+  const col = (cells: string[], field: keyof typeof HEADER_ALIASES): string | undefined => {
+    const idx = mapped ? mapped[field] : POSITIONAL_ORDER.indexOf(field);
+    const value = idx >= 0 ? cells[idx] : undefined;
+    return value || undefined;
+  };
+
+  const seenSkus = new Set<string>();
+
+  return dataRows.map(({ line, cells }) => {
     const errors: string[] = [];
 
-    const name = cols[0] ?? "";
-    const sku = cols[1] || undefined;
-    const description = cols[2] || undefined;
-    const categoryName = cols[3] ?? "";
-    const quantity = parseFloat(cols[4] ?? "");
-    const minQuantity = cols[5] ? parseFloat(cols[5]) : undefined;
-    const costPrice = cols[6] ? parseFloat(cols[6]) : undefined;
-    const salePrice = parseFloat(cols[7] ?? "");
-    const supplier = cols[8] || undefined;
-    const location = cols[9] || undefined;
-    const status = (cols[10]?.trim() === "Inactivo" ? "Inactivo" : "Activo") as "Activo" | "Inactivo";
+    const name = col(cells, "name") ?? "";
+    const sku = col(cells, "sku");
+    const categoryName = col(cells, "categoryName") ?? "";
+    const quantity = parseCsvNumber(col(cells, "quantity"));
+    const minQuantity = parseCsvNumber(col(cells, "minQuantity"));
+    const costPrice = parseCsvNumber(col(cells, "costPrice"));
+    const salePrice = parseCsvNumber(col(cells, "salePrice"));
+    const status = col(cells, "status")?.toLowerCase() === "inactivo" ? "Inactivo" : "Activo";
 
     if (!name) errors.push("Nombre requerido");
     if (!categoryName) errors.push("Categoría requerida");
-    if (isNaN(quantity) || quantity < 0) errors.push("Cantidad inválida");
-    if (isNaN(salePrice) || salePrice < 0) errors.push("Precio de venta inválido");
+    if (quantity === undefined || quantity < 0) errors.push("Cantidad inválida");
+    if (salePrice === undefined || salePrice < 0) errors.push("Precio de venta inválido");
+    if (sku) {
+      const key = sku.toLowerCase();
+      if (seenSkus.has(key)) errors.push("SKU repetido en el archivo");
+      seenSkus.add(key);
+    }
 
     return {
-      line: i + 2,
+      line,
       valid: errors.length === 0,
       errors,
       data: {
         name,
         sku,
-        description,
+        description: col(cells, "description"),
         categoryName,
-        quantity: isNaN(quantity) ? 0 : quantity,
-        minQuantity: minQuantity && !isNaN(minQuantity) ? minQuantity : undefined,
-        costPrice: costPrice && !isNaN(costPrice) ? costPrice : undefined,
-        salePrice: isNaN(salePrice) ? 0 : salePrice,
-        supplier,
-        location,
+        quantity: quantity ?? 0,
+        minQuantity,
+        costPrice,
+        salePrice: salePrice ?? 0,
+        supplier: col(cells, "supplier"),
+        location: col(cells, "location"),
         status,
       },
     };
   });
 }
 
-function downloadTemplate() {
-  const blob = new Blob([CSV_TEMPLATE], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = "plantilla_inventario.csv";
-  a.click();
-  URL.revokeObjectURL(url);
-}
+const COLUMNS: CsvPreviewColumn<ProductRow>[] = [
+  {
+    header: "Nombre",
+    className: "max-w-[160px] truncate font-medium",
+    render: (d) => d.name || <span className="text-destructive-foreground">—</span>,
+  },
+  { header: "SKU", className: "text-muted-foreground", render: (d) => d.sku ?? "—" },
+  { header: "Categoría", render: (d) => d.categoryName || "—" },
+  { header: "Cant.", align: "right", render: (d) => d.quantity },
+  { header: "Costo", align: "right", className: "text-muted-foreground", render: (d) => (d.costPrice !== undefined ? money.format(d.costPrice) : "—") },
+  { header: "Precio", align: "right", render: (d) => money.format(d.salePrice) },
+];
+
+import { BULK_IMPORT_CHUNK } from "@convex/lib/limits";
 
 export function ImportCSVDialog({ orgId }: { orgId: Id<"organizations"> }) {
-  const [open, setOpen] = useState(false);
-  const [rows, setRows] = useState<ParsedRow[]>([]);
-  const [dragging, setDragging] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<{ created: number; skipped: number } | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
   const bulkCreate = useMutation(api.inventory.bulkCreate);
-
-  const handleFile = (file: File) => {
-    setResult(null);
-    const reader = new FileReader();
-    reader.onload = (e) => setRows(parseCSV(e.target?.result as string));
-    reader.readAsText(file);
-  };
-
-  const reset = () => { setRows([]); setResult(null); };
-
-  const validRows = rows.filter((r) => r.valid);
-  const invalidRows = rows.filter((r) => !r.valid);
-
-  const handleImport = async () => {
-    if (!validRows.length) return;
-    setLoading(true);
-    try {
-      const res = await bulkCreate({ orgId, items: validRows.map((r) => r.data) });
-      setResult(res);
-      setRows([]);
-    } catch (e: unknown) {
-      toastManager.add({ type: "error", title: "Error al importar", description: (e as Error).message });
-    } finally {
-      setLoading(false);
-    }
-  };
+  const existingSkus = useQuery(api.inventory.skuList, { orgId });
+  const skuSet = new Set(existingSkus ?? []);
 
   return (
-    <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) reset(); }}>
-      <DialogTrigger render={
-        <Button variant="outline" size="sm" className="shrink-0 gap-2">
-          <Upload01Icon className="size-4" />
-          <span className="hidden sm:inline">Importar CSV</span>
-        </Button>
-      } />
-
-      <DialogPopup className="sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>Importar productos desde CSV</DialogTitle>
-          <DialogDescription>
-            Sube un archivo <code className="rounded bg-muted px-1 py-0.5 text-xs">.csv</code> para crear múltiples productos de una sola vez. Si el campo <strong>proveedor</strong> coincide con un Proveedor registrado en Personas, se vincula automáticamente.
-          </DialogDescription>
-        </DialogHeader>
-
-        <DialogPanel>
-          {/* ── Resultado ── */}
-          {result && (
-            <div className="flex flex-col items-center gap-4 py-8 text-center">
-              <div className="flex size-14 items-center justify-center rounded-full bg-emerald-500/10">
-                <CheckmarkCircle02Icon className="size-7 text-emerald-500" />
-              </div>
-              <div className="space-y-1">
-                <p className="font-semibold">¡Importación completada!</p>
-                <p className="text-sm text-muted-foreground">
-                  <span className="font-medium text-foreground">{result.created}</span> productos creados.
-                  {result.skipped > 0 && (
-                    <> <span className="font-medium text-amber-500">{result.skipped}</span> omitidos por SKU duplicado.</>
-                  )}
-                </p>
-              </div>
-              <DialogClose render={<Button size="sm" />}>
-                Cerrar
-              </DialogClose>
-            </div>
-          )}
-
-          {/* ── Drop zone ── */}
-          {!result && rows.length === 0 && (
-            <div
-              role="button"
-              tabIndex={0}
-              className={cn(
-                "flex cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed p-12 text-center transition-colors",
-                dragging ? "border-primary bg-primary/5" : "border-border hover:border-primary/40 hover:bg-muted/30"
-              )}
-              onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
-              onDragLeave={() => setDragging(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDragging(false);
-                const file = e.dataTransfer.files[0];
-                if (file?.name.endsWith(".csv")) handleFile(file);
-              }}
-              onClick={() => fileRef.current?.click()}
-              onKeyDown={(e) => e.key === "Enter" && fileRef.current?.click()}
-            >
-              <div className="flex size-12 items-center justify-center rounded-xl border bg-muted/50">
-                <Upload01Icon className="size-6 text-muted-foreground" />
-              </div>
-              <div>
-                <p className="text-sm font-medium">Arrastra tu archivo CSV aquí</p>
-                <p className="mt-1 text-xs text-muted-foreground">o haz clic para seleccionarlo · solo .csv</p>
-              </div>
-              <input
-                ref={fileRef}
-                type="file"
-                accept=".csv"
-                className="hidden"
-                onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFile(f); }}
-              />
-            </div>
-          )}
-
-          {/* ── Preview de filas ── */}
-          {!result && rows.length > 0 && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <p className="text-sm text-muted-foreground">
-                  <span className="font-medium text-foreground">{validRows.length}</span> válidos
-                  {invalidRows.length > 0 && (
-                    <> · <span className="font-medium text-destructive">{invalidRows.length}</span> con errores</>
-                  )}
-                </p>
-                <Button variant="ghost" size="sm" className="gap-1.5 text-xs" onClick={reset}>
-                  <Cancel01Icon className="size-3.5" />
-                  Cambiar archivo
-                </Button>
-              </div>
-
-              <div className="overflow-hidden rounded-xl border">
-                <div className="max-h-60 overflow-y-auto">
-                  <table className="w-full text-xs">
-                    <thead className="sticky top-0 z-10 bg-muted/90 backdrop-blur-sm">
-                      <tr>
-                        <th className="px-3 py-2 text-left font-medium text-muted-foreground">#</th>
-                        <th className="px-3 py-2 text-left font-medium text-muted-foreground">Nombre</th>
-                        <th className="px-3 py-2 text-left font-medium text-muted-foreground">SKU</th>
-                        <th className="px-3 py-2 text-left font-medium text-muted-foreground">Categoría</th>
-                        <th className="px-3 py-2 text-right font-medium text-muted-foreground">Precio</th>
-                        <th className="px-3 py-2 text-center font-medium text-muted-foreground">Estado</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border">
-                      {rows.map((row) => (
-                        <tr
-                          key={row.line}
-                          className={cn("transition-colors", !row.valid && "bg-destructive/5")}
-                        >
-                          <td className="px-3 py-2 text-muted-foreground">{row.line}</td>
-                          <td className="max-w-[160px] truncate px-3 py-2 font-medium">
-                            {row.data.name || <span className="text-destructive">—</span>}
-                          </td>
-                          <td className="px-3 py-2 text-muted-foreground">{row.data.sku ?? "—"}</td>
-                          <td className="px-3 py-2">{row.data.categoryName || "—"}</td>
-                          <td className="px-3 py-2 text-right">${row.data.salePrice.toFixed(2)}</td>
-                          <td className="px-3 py-2 text-center">
-                            {row.valid ? (
-                              <CheckmarkCircle02Icon className="mx-auto size-4 text-emerald-500" />
-                            ) : (
-                              <span className="text-destructive">{row.errors[0]}</span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              {invalidRows.length > 0 && (
-                <div className="flex items-start gap-2 rounded-lg border border-amber-500/20 bg-amber-500/5 px-3 py-2.5 text-xs text-amber-700 dark:text-amber-400">
-                  <AlertCircleIcon className="mt-0.5 size-4 shrink-0" />
-                  <p>Las filas con errores se omitirán. Solo se importarán los <strong>{validRows.length}</strong> registros válidos.</p>
-                </div>
-              )}
-            </div>
-          )}
-        </DialogPanel>
-
-        {!result && (
-          <DialogFooter variant="default">
-            <Button variant="ghost" size="sm" className="mr-auto gap-2" onClick={downloadTemplate}>
-              <FileDownloadIcon className="size-4" />
-              Descargar plantilla
-            </Button>
-            <DialogClose render={<Button variant="outline" size="sm" />}>
-              Cancelar
-            </DialogClose>
-            <Button
-              size="sm"
-              disabled={validRows.length === 0 || loading}
-              onClick={handleImport}
-            >
-              {loading ? "Importando…" : rows.length === 0 ? "Importar" : `Importar ${validRows.length} productos`}
-            </Button>
-          </DialogFooter>
-        )}
-      </DialogPopup>
-    </Dialog>
+    <CsvImportDialog<ProductRow>
+      title="Importar productos desde CSV"
+      description={
+        <>
+          Sube un archivo <code className="rounded bg-muted px-1 py-0.5 text-xs">.csv</code> para crear múltiples productos de una sola vez. Si el campo <strong>proveedor</strong> coincide con un Proveedor registrado en Personas, se vincula automáticamente.
+        </>
+      }
+      templateCsv={CSV_TEMPLATE}
+      templateFilename="plantilla_inventario.csv"
+      parse={parseProducts}
+      columns={COLUMNS}
+      getWarning={(d) => (d.sku && skuSet.has(d.sku.toLowerCase()) ? "Ya existe en almacén" : null)}
+      onImport={async (items) => {
+        // Los archivos grandes se importan por tandas: una mutación tiene tope de lecturas y escrituras
+        let created = 0;
+        let skipped = 0;
+        for (let i = 0; i < items.length; i += BULK_IMPORT_CHUNK) {
+          const result = await bulkCreate({ orgId, items: items.slice(i, i + BULK_IMPORT_CHUNK) });
+          created += result.created;
+          skipped += result.skipped;
+        }
+        return { created, skipped };
+      }}
+      createdLabel="productos creados"
+      skippedLabel="omitidos por SKU duplicado"
+      importLabel={(n) => `Importar ${n} productos`}
+      popupClassName="sm:max-w-4xl"
+    />
   );
 }

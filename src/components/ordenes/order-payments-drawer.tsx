@@ -5,8 +5,18 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
 import { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
+import { NumberInput } from "@/components/ordenes/number-input";
 import { Input } from "@/components/ui/input";
+import { InsetPanel } from "@/components/ordenes/inset-panel";
 import { Label } from "@/components/ui/label";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Drawer,
   DrawerClose,
@@ -18,8 +28,9 @@ import {
   DrawerTitle,
 } from "@/components/ui/drawer";
 import { toastManager } from "@/components/ui/toast";
-import { Delete02Icon, Calendar01Icon, Tag01Icon } from "hugeicons-react";
+import { Calendar01Icon, Delete02Icon, Tag01Icon } from "hugeicons-react";
 import { useOrg } from "@/components/providers/org-provider";
+import * as money from "@convex/lib/money";
 
 type OrderPayment = {
   id: string;
@@ -31,16 +42,21 @@ type OrderPayment = {
   reference?: string;
 };
 
-interface OrderPaymentsDrawerProps {
+interface OrderPaymentsPanelProps {
   entityId: Id<"work_orders"> | Id<"sales">;
   entityType?: "order" | "sale";
   payments?: OrderPayment[];
   saldo: number;
+  /** "inline": dos columnas dentro de una pestaña; "drawer": columna única con pie de botones. */
+  layout?: "inline" | "drawer";
+}
+
+interface OrderPaymentsDrawerProps extends Omit<OrderPaymentsPanelProps, "layout"> {
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
 
-export function OrderPaymentsDrawer({ entityId, entityType = "order", payments, saldo, open, onOpenChange }: OrderPaymentsDrawerProps) {
+export function OrderPaymentsPanel({ entityId, entityType = "order", payments, saldo, layout = "inline" }: OrderPaymentsPanelProps) {
   const { orgId } = useOrg();
   const updateOrderPayments = useMutation(api.work_orders.updatePayments);
   const updateSalePayments = useMutation(api.sales.updatePayments);
@@ -48,7 +64,7 @@ export function OrderPaymentsDrawer({ entityId, entityType = "order", payments, 
   const paymentNetworks = useQuery(api.payment_networks.get, orgId ? { orgId } : "skip");
   const openCashSession = useQuery(api.finances.getOpenCashSession, orgId ? { orgId } : "skip");
   const isSale = entityType === "sale";
-  const [paymentList, setPaymentList] = useState<OrderPayment[]>(() => payments ?? []);
+  const paymentList = payments ?? [];
 
   const [newPayment, setNewPayment] = useState({
     amount: (saldo > 0 ? saldo : 0) as number | string,
@@ -57,21 +73,6 @@ export function OrderPaymentsDrawer({ entityId, entityType = "order", payments, 
     networkId: "",
     reference: ""
   });
-
-  // Reset internal state when opened
-  const handleOpenChange = (val: boolean) => {
-    if (val) {
-      setPaymentList(payments ?? []);
-      setNewPayment({
-        amount: (saldo > 0 ? saldo : 0) as number | string,
-        method: "Efectivo",
-        bankId: "",
-        networkId: "",
-          reference: ""
-        });
-    }
-    onOpenChange(val);
-  };
 
   const handleAddPayment = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -118,10 +119,8 @@ export function OrderPaymentsDrawer({ entityId, entityType = "order", payments, 
           payments: newPayments,
         });
       }
-      setPaymentList(newPayments);
       toastManager.add({ type: "success", title: "Pago registrado", description: "El pago ha sido registrado." });
-      setNewPayment({ amount: 0, method: "Efectivo", bankId: "", networkId: "", reference: "" });
-      // Don't close drawer automatically so user can see the new payment in the list
+      setNewPayment({ amount: "", method: "Efectivo", bankId: "", networkId: "", reference: "" });
     } catch {
       toastManager.add({ type: "error", title: "Error", description: "No se pudo registrar el pago." });
     }
@@ -144,43 +143,25 @@ export function OrderPaymentsDrawer({ entityId, entityType = "order", payments, 
           payments: newPayments
         });
       }
-      setPaymentList(newPayments);
       toastManager.add({ type: "success", title: "Pago eliminado", description: "El pago fue removido exitosamente." });
     } catch {
       toastManager.add({ type: "error", title: "Error", description: "No se pudo eliminar el pago." });
     }
   };
 
-  return (
-    <Drawer position="right" open={open} onOpenChange={handleOpenChange}>
-      <DrawerPopup variant="inset">
-        <DrawerHeader>
-          <DrawerTitle>Registrar Pago</DrawerTitle>
-          <DrawerDescription>
-            Agrega un nuevo pago para esta orden.
-          </DrawerDescription>
-        </DrawerHeader>
-        
-        <form onSubmit={handleAddPayment} className="flex flex-col flex-1 min-h-0">
-          <DrawerPanel className="grid gap-6">
+  const formFields = (
+    <>
             <div className="bg-muted p-4 rounded-lg flex justify-between items-center -mb-2">
               <span className="font-medium text-muted-foreground">Saldo Pendiente</span>
-              <span className={`text-xl font-bold ${saldo <= 0 ? 'text-emerald-500' : ''}`}>
-                ${Math.max(0, saldo).toFixed(2)}
+              <span className={`text-xl font-bold ${saldo <= 0 ? 'text-success-foreground' : ''}`}>
+                {money.format(Math.max(0, saldo))}
               </span>
             </div>
             
-            <div className="space-y-2">
-              <Label>Monto ($)</Label>
-              <Input 
-                autoFocus
-                type="number" 
-                min="0.01"
-                step="0.01"
-                value={newPayment.amount}
-                onChange={(e) => setNewPayment({...newPayment, amount: e.target.value === "" ? "" : parseFloat(e.target.value)})}
-              />
-            </div>
+            <Field>
+              <FieldLabel>Monto ($)</FieldLabel>
+              <NumberInput autoFocus min={0.01} step={0.01} value={newPayment.amount} onValueChange={(v) => setNewPayment({ ...newPayment, amount: v })} />
+            </Field>
             
             <div className="space-y-3">
               <Label>Método de Pago</Label>
@@ -217,53 +198,68 @@ export function OrderPaymentsDrawer({ entityId, entityType = "order", payments, 
             )}
 
             {newPayment.method === "Tarjeta" && (
-              <div className="space-y-2">
-                <Label>Red de cobro</Label>
-                <select
-                  className="h-9 w-full rounded-lg border bg-background px-3 text-sm"
-                  value={newPayment.networkId}
-                  onChange={(e) => setNewPayment({ ...newPayment, networkId: e.target.value })}
+              <Field>
+                <FieldLabel>Red de cobro</FieldLabel>
+                <Select
+                  value={newPayment.networkId || null}
+                  onValueChange={(val) => setNewPayment({ ...newPayment, networkId: (val as string | null) ?? "" })}
+                  items={(paymentNetworks ?? [])
+                    .filter((network) => network.status === "Activo")
+                    .map((network) => ({ value: network._id, label: `${network.name} · ${network.commissionRate.toFixed(2)}%` }))}
                 >
-                  <option value="">Selecciona una red</option>
-                  {paymentNetworks?.filter((network) => network.status === "Activo").map((network) => (
-                    <option key={network._id} value={network._id}>
-                      {network.name} · {network.commissionRate.toFixed(2)}%
-                    </option>
-                  ))}
-                </select>
-                <p className="text-xs text-muted-foreground">Obligatorio para pagos con tarjeta.</p>
-              </div>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Selecciona una red" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {paymentNetworks?.filter((network) => network.status === "Activo").map((network) => (
+                      <SelectItem key={network._id} value={network._id}>
+                        {network.name} · {network.commissionRate.toFixed(2)}%
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <FieldDescription>Obligatorio para pagos con tarjeta.</FieldDescription>
+              </Field>
             )}
 
               {newPayment.method === "Transferencia" && (
-                <div className="space-y-2">
-                  <Label>Banco destino</Label>
-                  <select
-                    className="h-9 w-full rounded-lg border bg-background px-3 text-sm"
-                    value={newPayment.bankId}
-                    onChange={(e) => setNewPayment({ ...newPayment, bankId: e.target.value })}
+                <Field>
+                  <FieldLabel>Banco destino</FieldLabel>
+                  <Select
+                    value={newPayment.bankId || null}
+                    onValueChange={(val) => setNewPayment({ ...newPayment, bankId: (val as string | null) ?? "" })}
+                    items={(banks ?? []).map((bank) => ({ value: bank._id, label: bank.name }))}
                   >
-                    <option value="">Selecciona un banco</option>
-                    {banks?.map((bank) => (
-                      <option key={bank._id} value={bank._id}>
-                        {bank.name}
-                      </option>
-                    ))}
-                  </select>
-                  <p className="text-xs text-muted-foreground">Obligatorio para transferencias.</p>
-                </div>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Selecciona un banco" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {banks?.map((bank) => (
+                        <SelectItem key={bank._id} value={bank._id}>
+                          {bank.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <FieldDescription>Obligatorio para transferencias.</FieldDescription>
+                </Field>
             )}
 
+    </>
+  );
+
+  const history = (
+    <>
             {/* Lista de pagos realizados */}
             {paymentList.length > 0 && (
-              <div className="mt-4 border-t pt-4">
+              <div>
                 <h4 className="font-medium text-sm mb-3">Historial de Pagos</h4>
                 <div className="space-y-2">
                   {paymentList.map((payment) => (
-                    <div key={payment.id} className="flex justify-between items-center p-2.5 bg-muted/30 border rounded-md">
+                    <InsetPanel key={payment.id} className="flex justify-between items-center p-2.5">
                       <div className="flex flex-col">
                       <div className="flex items-center gap-2">
-                        <span className="font-medium text-sm">${payment.amount.toFixed(2)}</span>
+                        <span className="font-medium text-sm">{money.format(payment.amount)}</span>
                           <span className="text-xs px-1.5 py-0.5 bg-muted rounded-sm text-muted-foreground">
                             {payment.method}
                             {payment.method === "Tarjeta" && payment.networkId ? ` · ${payment.networkId}` : ""}
@@ -272,34 +268,72 @@ export function OrderPaymentsDrawer({ entityId, entityType = "order", payments, 
                         <div className="flex items-center gap-2 mt-1 text-xs text-muted-foreground">
                           <span className="flex items-center gap-1"><Calendar01Icon className="h-3 w-3" /> {new Date(payment.date).toLocaleDateString()}</span>
                           {payment.reference && <span className="flex items-center gap-1 truncate max-w-[120px]" title={payment.reference}><Tag01Icon className="h-3 w-3" /> {payment.reference}</span>}
-                          {payment.bankId && <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px]">Banco</span>}
+                          {payment.bankId && <span className="rounded-full bg-muted px-1.5 py-0.5 text-3xs">Banco</span>}
                         </div>
                       </div>
                       <Button 
                         type="button"
                         variant="ghost" 
                         size="icon-sm" 
-                        className="h-7 w-7 text-destructive hover:bg-destructive/10 shrink-0"
+                        className="h-7 w-7 text-destructive-foreground hover:bg-destructive/10 shrink-0"
                         onClick={() => handleRemovePayment(payment.id)}
                       >
                         <Delete02Icon className="h-4 w-4" />
                       </Button>
-                    </div>
+                    </InsetPanel>
                   ))}
                 </div>
               </div>
             )}
-          </DrawerPanel>
-          
-          <DrawerFooter>
-            <DrawerClose render={<Button type="button" variant="ghost" />}>
-              Cancelar
-            </DrawerClose>
-            <Button type="submit" disabled={(Number(newPayment.amount) || 0) <= 0 || transferNeedsBank || cardNeedsNetwork}>
-              Guardar
-            </Button>
-          </DrawerFooter>
-        </form>
+    </>
+  );
+
+  if (layout === "drawer") {
+    return (
+      <form onSubmit={handleAddPayment} className="flex flex-col flex-1 min-h-0">
+        <DrawerPanel className="grid gap-6">
+          {formFields}
+          {paymentList.length > 0 && <div className="border-t pt-4">{history}</div>}
+        </DrawerPanel>
+
+        <DrawerFooter>
+          <DrawerClose render={<Button type="button" variant="ghost" />}>Cancelar</DrawerClose>
+          <Button type="submit" disabled={(Number(newPayment.amount) || 0) <= 0 || transferNeedsBank || cardNeedsNetwork}>
+            Guardar
+          </Button>
+        </DrawerFooter>
+      </form>
+    );
+  }
+
+  return (
+    <div className="grid gap-8 lg:grid-cols-2">
+      <form onSubmit={handleAddPayment} className="grid content-start gap-5">
+        {formFields}
+        <Button type="submit" className="w-full" disabled={(Number(newPayment.amount) || 0) <= 0 || transferNeedsBank || cardNeedsNetwork}>
+          Registrar pago
+        </Button>
+      </form>
+      <div>
+        {paymentList.length > 0 ? history : (
+          <div className="rounded-lg border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
+            Aún no hay pagos registrados.
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function OrderPaymentsDrawer({ open, onOpenChange, ...panelProps }: OrderPaymentsDrawerProps) {
+  return (
+    <Drawer position="right" open={open} onOpenChange={onOpenChange}>
+      <DrawerPopup variant="straight" className="max-w-md">
+        <DrawerHeader>
+          <DrawerTitle>Registrar Pago</DrawerTitle>
+          <DrawerDescription>Agrega un nuevo pago para esta orden.</DrawerDescription>
+        </DrawerHeader>
+        <OrderPaymentsPanel {...panelProps} layout="drawer" />
       </DrawerPopup>
     </Drawer>
   );

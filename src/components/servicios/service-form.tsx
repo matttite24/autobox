@@ -7,6 +7,9 @@ import { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { NumberInput } from "@/components/ordenes/number-input";
+import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 import {
   Drawer,
   DrawerClose,
@@ -19,7 +22,9 @@ import {
 } from "@/components/ui/drawer";
 import { toastManager } from "@/components/ui/toast";
 import { PlusSignIcon } from "hugeicons-react";
+import { useDeferredOpen } from "@/hooks/use-deferred-open";
 import { useOrg } from "@/components/providers/org-provider";
+import * as money from "@convex/lib/money";
 
 export type ServiceDoc = {
   _id: Id<"services">;
@@ -47,7 +52,9 @@ export function ServiceForm({ service, trigger, open: openProp, onOpenChange, cu
   const createService = useMutation(api.services.create);
   const updateService = useMutation(api.services.update);
   const [openInternal, setOpenInternal] = useState(false);
-  const open = openProp !== undefined ? openProp : openInternal;
+  // Una instancia que se monta ya abierta (edición desde la tabla) se difiere para que el panel anime
+  const deferredOpen = useDeferredOpen(openProp);
+  const open = deferredOpen !== undefined ? deferredOpen : openInternal;
   const setOpen = (next: boolean) => {
     setOpenInternal(next);
     onOpenChange?.(next);
@@ -63,6 +70,8 @@ export function ServiceForm({ service, trigger, open: openProp, onOpenChange, cu
   }));
 
   const formatMoneyLabel = `${currency}`;
+  const costValue = money.parse(formData.costPrice);
+  const margin = money.sub(money.parse(formData.salePrice), costValue);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -97,8 +106,8 @@ export function ServiceForm({ service, trigger, open: openProp, onOpenChange, cu
         });
       }
       setOpen(false);
-    } catch {
-      toastManager.add({ type: "error", title: "Error", description: `No se pudo ${isEditing ? "actualizar" : "crear"} el servicio.` });
+    } catch (error) {
+      toastManager.add({ type: "error", title: `No se pudo ${isEditing ? "actualizar" : "crear"}`, description: errorMessage(error, "Inténtalo de nuevo.") });
     }
   };
 
@@ -117,8 +126,8 @@ export function ServiceForm({ service, trigger, open: openProp, onOpenChange, cu
           nativeButton
         />
       )}
-      <DrawerPopup variant="inset" className="max-w-md w-full flex flex-col h-full bg-background rounded-l-2xl border-l">
-        <DrawerHeader className="shrink-0 pt-6 pb-2 px-4 text-left">
+      <DrawerPopup variant="straight" className="w-full sm:max-w-md">
+        <DrawerHeader className="shrink-0 px-6 pb-3 pt-5 text-left">
           <DrawerTitle>{isEditing ? "Editar Servicio" : "Nuevo Servicio"}</DrawerTitle>
           <DrawerDescription>
             {isEditing ? "Ajusta el precio o la forma de cobro del servicio." : "Registra un servicio por unidad o por hora."}
@@ -126,7 +135,7 @@ export function ServiceForm({ service, trigger, open: openProp, onOpenChange, cu
         </DrawerHeader>
 
         <div className="flex-1 overflow-y-auto min-h-0">
-          <form id={formId} onSubmit={handleSubmit} className="space-y-4 px-4 pb-4">
+          <form id={formId} onSubmit={handleSubmit} className="space-y-4 px-6 pb-4">
             <div className="space-y-2">
               <Label htmlFor={`name-${formId}`}>Nombre *</Label>
               <Input
@@ -150,68 +159,60 @@ export function ServiceForm({ service, trigger, open: openProp, onOpenChange, cu
 
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor={`billingType-${formId}`}>Forma de cobro</Label>
-                <select
-                  id={`billingType-${formId}`}
-                  className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                <Label>Forma de cobro</Label>
+                <Select
                   value={formData.billingType}
-                  onChange={(e) => setFormData({ ...formData, billingType: e.target.value as "unit" | "hour" })}
+                  onValueChange={(value) => value && setFormData({ ...formData, billingType: value as "unit" | "hour" })}
+                  items={[{ value: "unit", label: "Por unidad" }, { value: "hour", label: "Por hora" }]}
                 >
-                  <option value="unit">Por unidad</option>
-                  <option value="hour">Por hora</option>
-                </select>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="unit">Por unidad</SelectItem>
+                    <SelectItem value="hour">Por hora</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
               <div className="space-y-2">
-                <Label htmlFor={`status-${formId}`}>Estado</Label>
-                <select
-                  id={`status-${formId}`}
-                  className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                <Label>Estado</Label>
+                <Select
                   value={formData.status}
-                  onChange={(e) => setFormData({ ...formData, status: e.target.value as "Activo" | "Inactivo" })}
+                  onValueChange={(value) => value && setFormData({ ...formData, status: value as "Activo" | "Inactivo" })}
+                  items={[{ value: "Activo", label: "Activo" }, { value: "Inactivo", label: "Inactivo" }]}
                 >
-                  <option value="Activo">Activo</option>
-                  <option value="Inactivo">Inactivo</option>
-                </select>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Activo">Activo</SelectItem>
+                    <SelectItem value="Inactivo">Inactivo</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor={`salePrice-${formId}`}>Precio de venta ({formatMoneyLabel}) *</Label>
-                <Input
-                  id={`salePrice-${formId}`}
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={formData.salePrice}
-                  onChange={(e) => setFormData({ ...formData, salePrice: e.target.value === "" ? "" : parseFloat(e.target.value) })}
-                />
+                <NumberInput controls={false} min={0} step={0.01} value={formData.salePrice} onValueChange={(next) => setFormData({ ...formData, salePrice: next })} />
               </div>
               <div className="space-y-2">
                 <Label htmlFor={`costPrice-${formId}`}>Costo ({formatMoneyLabel}) *</Label>
-                <Input
-                  id={`costPrice-${formId}`}
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={formData.costPrice}
-                  onChange={(e) => setFormData({ ...formData, costPrice: e.target.value === "" ? "" : parseFloat(e.target.value) })}
-                />
+                <NumberInput controls={false} min={0} step={0.01} value={formData.costPrice} onValueChange={(next) => setFormData({ ...formData, costPrice: next })} />
               </div>
             </div>
 
-            <div className="rounded-xl border bg-muted/20 p-4">
-              <p className="text-xs uppercase tracking-wide text-muted-foreground">Margen estimado</p>
-              <p className="mt-1 text-lg font-semibold">
-                {(Number(formData.salePrice) - Number(formData.costPrice)).toFixed(2)} {formatMoneyLabel}
+            <div className="rounded-lg border bg-muted/30 p-4">
+              <p className="text-xs text-muted-foreground">Margen estimado</p>
+              <p className="mt-1 flex items-baseline gap-2 text-lg font-semibold tabular-nums">
+                {money.formatPlain(margin)} {formatMoneyLabel}
+                {costValue > 0 && <span className="text-sm font-normal text-muted-foreground">{Math.round((margin / costValue) * 100)}% sobre el costo</span>}
               </p>
+              {margin < 0 && <p className="mt-1 text-xs text-warning-foreground">El precio de venta es menor que el costo.</p>}
             </div>
           </form>
         </div>
 
-        <DrawerFooter className="shrink-0 flex-row justify-end gap-2 px-4 py-4 border-t mt-4">
+        <DrawerFooter className="shrink-0 flex-row justify-end gap-2 border-t px-6 py-3">
           <DrawerClose render={<Button variant="ghost">Cancelar</Button>} />
-          <Button type="submit" form={formId} className="bg-blue-600 hover:bg-blue-700 text-white">
+          <Button type="submit" form={formId}>
             {isEditing ? "Guardar Cambios" : "Crear Servicio"}
           </Button>
         </DrawerFooter>

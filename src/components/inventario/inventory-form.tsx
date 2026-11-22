@@ -8,7 +8,12 @@ import { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { 
+import { Field, FieldLabel } from "@/components/ui/field";
+import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { NumberInput } from "@/components/ordenes/number-input";
+import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
+import {
   Drawer,
   DrawerTrigger,
   DrawerPopup,
@@ -20,8 +25,9 @@ import {
 } from "@/components/ui/drawer";
 import { toastManager } from "@/components/ui/toast";
 import { useOrg } from "@/components/providers/org-provider";
+import { useDeferredOpen } from "@/hooks/use-deferred-open";
 import { PlusSignIcon } from "hugeicons-react";
-import { PrintTemplateButton } from "@/components/documentos/print-template-button";
+import * as money from "@convex/lib/money";
 
 export type InventoryDoc = {
   _id: Id<"inventory">;
@@ -41,7 +47,7 @@ export type InventoryDoc = {
   status: "Activo" | "Inactivo";
 };
 
-type InventoryFormMode = "create" | "edit" | "view";
+type InventoryFormMode = "create" | "edit";
 
 type Supplier = { _id: Id<"clients">; name: string };
 
@@ -75,7 +81,7 @@ function SupplierMultiSelect({
       <div className="space-y-1">
         <Label>Proveedores</Label>
         <p className="text-xs text-muted-foreground py-1">
-          No hay proveedores registrados. Agrégalos en <strong>Clientes</strong> con tipo &quot;Proveedor&quot;.
+          No hay proveedores registrados. Agrégalos en <strong>Personas</strong> con el rol «Proveedor».
         </p>
       </div>
     );
@@ -91,7 +97,7 @@ function SupplierMultiSelect({
           {selectedSuppliers.map((s) => (
             <span
               key={s._id}
-              className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-900/40 dark:text-amber-300 dark:border-amber-700"
+              className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full text-xs font-medium bg-muted text-foreground border"
             >
               <Building04Icon className="size-3 shrink-0" />
               {s.name}
@@ -99,7 +105,7 @@ function SupplierMultiSelect({
                 <button
                   type="button"
                   onClick={() => toggle(s._id)}
-                  className="ml-0.5 rounded-full hover:bg-amber-200 dark:hover:bg-amber-800 p-0.5"
+                  className="ml-0.5 rounded-full hover:bg-foreground/10 p-0.5"
                   aria-label={`Quitar ${s.name}`}
                 >
                   <Cancel01Icon className="size-3" />
@@ -157,16 +163,18 @@ export function InventoryForm({
   open: openProp,
   onOpenChange,
   mode = "create",
+  defaults,
 }: {
   item?: InventoryDoc;
   trigger?: React.ReactElement;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   mode?: InventoryFormMode;
+  /** Valores iniciales de un producto nuevo (p. ej. el proveedor de la compra desde la que se crea). */
+  defaults?: Partial<Pick<InventoryDoc, "supplier" | "supplierIds" | "quantity" | "costPrice">>;
 }) {
   const { orgId } = useOrg();
   const isEditing = mode === "edit";
-  const isView = mode === "view";
   const createItem = useMutation(api.inventory.create);
   const updateItem = useMutation(api.inventory.update);
   const categories = useQuery(api.categories.list, orgId ? { orgId } : "skip");
@@ -174,17 +182,19 @@ export function InventoryForm({
   const supplierList = useQuery(api.clients.get, orgId ? { orgId, type: "Proveedor" } : "skip");
 
   const calculatePrice = (cost: number, percentage: number, rounding: string) => {
-    const rawPrice = cost * (1 + percentage / 100);
+    const rawPrice = money.markup(cost, percentage);
     switch (rounding) {
       case "nearest": return Math.round(rawPrice);
       case "up": return Math.ceil(rawPrice);
       case "down": return Math.floor(rawPrice);
-      default: return Number(rawPrice.toFixed(2));
+      default: return money.round(rawPrice);
     }
   };
 
   const [openInternal, setOpenInternal] = useState(false);
-  const open = openProp !== undefined ? openProp : openInternal;
+  // Una instancia que se monta ya abierta (edición desde la lista) se difiere para que el panel anime
+  const deferredOpen = useDeferredOpen(openProp);
+  const open = deferredOpen !== undefined ? deferredOpen : openInternal;
   const setOpen = (v: boolean) => { setOpenInternal(v); onOpenChange?.(v); };
   const buildFormData = (src?: InventoryDoc) => ({
     name: src?.name || "",
@@ -192,265 +202,72 @@ export function InventoryForm({
     code: src?.code || "",
     description: src?.description || "",
     categoryId: src?.categoryId || "",
-    quantity: src?.quantity ?? (1 as number | string),
+    quantity: src?.quantity ?? defaults?.quantity ?? (1 as number | string),
     minQuantity: src?.minQuantity ?? (0 as number | string),
-    costPrice: src?.costPrice ?? (0 as number | string),
+    costPrice: src?.costPrice ?? defaults?.costPrice ?? (0 as number | string),
     salePrice: src?.salePrice ?? (0 as number | string),
-    supplier: src?.supplier || "",
-    supplierIds: src?.supplierIds ?? ([] as Id<"clients">[]),
+    supplier: src?.supplier || defaults?.supplier || "",
+    supplierIds: src?.supplierIds ?? defaults?.supplierIds ?? ([] as Id<"clients">[]),
     location: src?.location || "",
     status: src?.status || "Activo",
   });
 
   const [formData, setFormData] = useState(() => buildFormData(item));
+  const [saving, setSaving] = useState(false);
+  const set = <K extends keyof ReturnType<typeof buildFormData>>(key: K, value: ReturnType<typeof buildFormData>[K]) =>
+    setFormData((f) => ({ ...f, [key]: value }));
 
+  // Una instancia de "nuevo" se reutiliza: al abrir se limpia
   useEffect(() => {
-    setFormData(buildFormData(item));
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item?._id]);
+    if (open && !item) queueMicrotask(() => setFormData(buildFormData()));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  const cost = Number(formData.costPrice) || 0;
+  const sale = Number(formData.salePrice) || 0;
+  const margin = money.sub(sale, cost);
+  const marginPct = cost > 0 ? Math.round((margin / cost) * 100) : null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isView) return;
-    if (!formData.name.trim() || !formData.sku.trim() || !formData.code.trim() || !formData.categoryId) {
-      return toastManager.add({ type: "error", title: "Error", description: "Nombre, SKU, Código y Categoría son obligatorios." });
+    if (!formData.name.trim() || !formData.categoryId) {
+      return toastManager.add({ type: "error", title: "Faltan datos", description: "El nombre y la categoría son obligatorios." });
     }
-
+    setSaving(true);
     try {
       const dataToSave = {
         ...formData,
+        name: formData.name.trim(),
+        sku: formData.sku.trim() || undefined,
+        // Sin código interno, el servidor genera uno
+        code: formData.code.trim() || undefined,
         quantity: Number(formData.quantity) || 0,
         minQuantity: Number(formData.minQuantity) || 0,
         costPrice: Number(formData.costPrice) || 0,
         salePrice: Number(formData.salePrice) || 0,
-        categoryId: formData.categoryId as Id<"categories">
+        categoryId: formData.categoryId as Id<"categories">,
       };
 
       if (isEditing) {
-        await updateItem({ id: item!._id, ...dataToSave });
-        toastManager.add({ type: "success", title: "Actualizado", description: "El artículo ha sido modificado." });
+        // El stock no se cambia desde aquí: cada cambio de existencias debe quedar en un ajuste con motivo
+        const { quantity: _quantity, ...rest } = dataToSave;
+        void _quantity;
+        await updateItem({ id: item!._id, ...rest });
+        toastManager.add({ type: "success", title: "Actualizado", description: "El producto ha sido modificado." });
       } else {
         if (!orgId) throw new Error("No organization selected");
         await createItem({ ...dataToSave, orgId });
-        toastManager.add({ type: "success", title: "Creado", description: "El artículo ha sido registrado." });
-        setFormData({
-          name: "", sku: "", code: "", description: "", categoryId: "", quantity: 1, minQuantity: 0, costPrice: 0, salePrice: 0, supplier: "", supplierIds: [], location: "", status: "Activo"
-        });
+        toastManager.add({ type: "success", title: "Creado", description: "El producto ha sido registrado." });
       }
       setOpen(false);
-    } catch {
-      toastManager.add({ type: "error", title: "Error", description: `No se pudo ${isEditing ? "actualizar" : "crear"} el artículo.` });
+    } catch (error) {
+      toastManager.add({ type: "error", title: `No se pudo ${isEditing ? "actualizar" : "crear"}`, description: errorMessage(error, "Inténtalo de nuevo.") });
+    } finally {
+      setSaving(false);
     }
   };
 
-  const formContent = (
-    <form id="inventory-form" onSubmit={handleSubmit} className="space-y-4 px-4 overflow-y-auto">
-      <div className="space-y-1">
-        <Label htmlFor="name">Nombre *</Label>
-        <Input
-          id="name"
-          value={formData.name}
-          readOnly={isView}
-          onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-          required
-          placeholder="Filtro de aceite"
-        />
-      </div>
-
-      <div className="space-y-1">
-        <Label htmlFor="description">Descripción</Label>
-        <textarea
-          id="description"
-          value={formData.description}
-          readOnly={isView}
-          onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-          rows={3}
-          placeholder="Aplica para modelos..."
-          className="flex min-h-20 w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-        />
-      </div>
-
-      <div className="grid grid-cols-2 gap-4">
-        <div className="space-y-1">
-          <Label htmlFor="code">Código interno *</Label>
-          <Input
-            id="code"
-            value={formData.code}
-            readOnly={isView}
-            onChange={(e) => setFormData({ ...formData, code: e.target.value })}
-            required
-            placeholder="INT-0001"
-          />
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor="sku">SKU *</Label>
-          <Input
-            id="sku"
-            value={formData.sku}
-            readOnly={isView}
-            onChange={(e) => setFormData({ ...formData, sku: e.target.value })}
-            required
-            placeholder="FLT-1002"
-          />
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-4">
-        <div className="space-y-1">
-          <Label htmlFor="category">Categoría *</Label>
-          <select
-            id="category"
-            value={formData.categoryId}
-            disabled={isView}
-            onChange={(e) => setFormData({ ...formData, categoryId: e.target.value })}
-            className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-            required
-          >
-            <option value="" disabled>
-              Seleccionar...
-            </option>
-            {(categories || []).map((c) => (
-              <option key={c._id} value={c._id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor="status">Estado</Label>
-          <select
-            id="status"
-            value={formData.status}
-            disabled={isView}
-            onChange={(e) =>
-              setFormData({ ...formData, status: e.target.value as "Activo" | "Inactivo" })
-            }
-            className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <option value="Activo">Activo</option>
-            <option value="Inactivo">Inactivo</option>
-          </select>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-4">
-        <div className="space-y-1">
-          <Label htmlFor="costPrice">Precio de Costo ($)</Label>
-          <Input
-            id="costPrice"
-            type="number"
-            step="0.01"
-            min="0"
-            value={formData.costPrice}
-            readOnly={isView}
-            onChange={(e) =>
-              setFormData({
-                ...formData,
-                costPrice: e.target.value === "" ? "" : parseFloat(e.target.value),
-              })
-            }
-          />
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor="salePrice">Precio de Venta ($) *</Label>
-          <Input
-            id="salePrice"
-            type="number"
-            step="0.01"
-            min="0"
-            value={formData.salePrice}
-            readOnly={isView}
-            onChange={(e) =>
-              setFormData({
-                ...formData,
-                salePrice: e.target.value === "" ? "" : parseFloat(e.target.value),
-              })
-            }
-            required
-          />
-        </div>
-      </div>
-
-      {Number(formData.costPrice) > 0 && orgSettings?.profitPlans && orgSettings.profitPlans.length > 0 && (
-        <div className="space-y-2 mt-2 p-3 bg-muted/50 rounded-lg border border-dashed">
-          <Label className="text-xs text-muted-foreground">Planes de rentabilidad sugeridos (clic para aplicar)</Label>
-          <div className="flex flex-wrap gap-2">
-            {orgSettings.profitPlans.map((plan) => {
-              const suggestedPrice = calculatePrice(Number(formData.costPrice), plan.percentage, plan.rounding);
-              return (
-                <button
-                  type="button"
-                  key={plan.id}
-                  onClick={() => !isView && setFormData({ ...formData, salePrice: suggestedPrice })}
-                  disabled={isView}
-                  className="flex flex-col items-start px-3 py-1.5 rounded-md border bg-background shadow-sm text-xs hover:bg-accent hover:border-accent-foreground/50 transition-colors cursor-pointer disabled:cursor-default"
-                >
-                  <span className="font-medium text-foreground">
-                    {plan.name} <span className="text-muted-foreground font-normal">(+{plan.percentage}%)</span>
-                  </span>
-                  <span className="text-blue-600 font-semibold dark:text-blue-400">${suggestedPrice.toFixed(2)}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      <div className="grid grid-cols-2 gap-4">
-        <div className="space-y-1">
-          <Label htmlFor="quantity">Stock Actual *</Label>
-          <Input
-            id="quantity"
-            type="number"
-            min="0"
-            value={formData.quantity}
-            readOnly={isView}
-            onChange={(e) =>
-              setFormData({
-                ...formData,
-                quantity: e.target.value === "" ? "" : parseInt(e.target.value),
-              })
-            }
-            required
-          />
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor="minQuantity">Stock Mínimo (Alerta)</Label>
-          <Input
-            id="minQuantity"
-            type="number"
-            min="0"
-            value={formData.minQuantity}
-            readOnly={isView}
-            onChange={(e) =>
-              setFormData({
-                ...formData,
-                minQuantity: e.target.value === "" ? "" : parseInt(e.target.value),
-              })
-            }
-          />
-        </div>
-      </div>
-
-      <SupplierMultiSelect
-        suppliers={supplierList ?? []}
-        selected={formData.supplierIds ?? []}
-        onChange={(ids) => setFormData({ ...formData, supplierIds: ids })}
-        disabled={isView}
-      />
-
-      <div className="space-y-1">
-        <Label htmlFor="location">Ubicación</Label>
-        <Input
-          id="location"
-          value={formData.location}
-          readOnly={isView}
-          onChange={(e) => setFormData({ ...formData, location: e.target.value })}
-          placeholder="Ej: Estante A2"
-        />
-      </div>
-    </form>
-  );
+  const categoryItems = (categories ?? []).map((c) => ({ value: c._id as string, label: c.name }));
 
   return (
     <Drawer position="right" open={open} onOpenChange={setOpen}>
@@ -467,53 +284,141 @@ export function InventoryForm({
           nativeButton
         />
       )}
-      <DrawerPopup
-        variant="inset"
-        showCloseButton={isView}
-        className="max-w-md w-full h-full flex flex-col bg-background rounded-l-2xl border-l"
-      >
-        <DrawerHeader className="shrink-0 pt-6 pb-2 px-4 text-left">
-          <DrawerTitle>{isView ? "Ver Artículo" : isEditing ? "Editar Artículo" : "Nuevo Artículo"}</DrawerTitle>
+      <DrawerPopup variant="straight" className="w-full sm:max-w-md">
+        <DrawerHeader className="shrink-0 px-6 pb-3 pt-5 text-left">
+          <DrawerTitle>{isEditing ? "Editar producto" : "Nuevo producto"}</DrawerTitle>
           <DrawerDescription>
-            {isView
-              ? "Consulta los datos del repuesto en el inventario."
-              : isEditing
-                ? "Modifica los datos del repuesto en el inventario."
-                : "Ingresa un nuevo repuesto al inventario."}
+            {isEditing ? "Modifica los datos del producto." : "Registra un producto en el almacén."}
           </DrawerDescription>
         </DrawerHeader>
-        
+
         <div className="flex-1 min-h-0 overflow-y-auto">
-          {formContent}
+          <form id="inventory-form" onSubmit={handleSubmit} className="space-y-5 px-6 pb-4">
+            <Field>
+              <FieldLabel>Nombre</FieldLabel>
+              <Input autoFocus={!isEditing} value={formData.name} onChange={(e) => set("name", e.target.value)} required placeholder="Filtro de aceite" />
+            </Field>
+
+            <Field>
+              <FieldLabel>Descripción (opcional)</FieldLabel>
+              <Textarea rows={2} value={formData.description} onChange={(e) => set("description", e.target.value)} placeholder="Aplica para modelos..." className="[&_textarea]:resize-none" />
+            </Field>
+
+            <div className="grid grid-cols-2 gap-4">
+              <Field>
+                <FieldLabel>SKU (opcional)</FieldLabel>
+                <Input value={formData.sku} onChange={(e) => set("sku", e.target.value)} placeholder="FLT-1002" />
+              </Field>
+              <Field>
+                <FieldLabel>Código interno</FieldLabel>
+                <Input value={formData.code} onChange={(e) => set("code", e.target.value)} placeholder="Automático" />
+              </Field>
+              <Field>
+                <FieldLabel>Categoría</FieldLabel>
+                <Select value={formData.categoryId || null} onValueChange={(value) => value && set("categoryId", value)} items={categoryItems}>
+                  <SelectTrigger><SelectValue placeholder="Seleccionar..." /></SelectTrigger>
+                  <SelectContent>
+                    {categoryItems.map((c) => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field>
+                <FieldLabel>Estado</FieldLabel>
+                <Select
+                  value={formData.status}
+                  onValueChange={(value) => value && set("status", value as "Activo" | "Inactivo")}
+                  items={[{ value: "Activo", label: "Activo" }, { value: "Inactivo", label: "Inactivo" }]}
+                >
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Activo">Activo</SelectItem>
+                    <SelectItem value="Inactivo">Inactivo</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+            </div>
+
+            {/* Precios */}
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-4">
+                <Field>
+                  <FieldLabel>Costo</FieldLabel>
+                  <NumberInput controls={false} min={0} step={0.01} value={formData.costPrice} onValueChange={(next) => set("costPrice", next)} />
+                </Field>
+                <Field>
+                  <FieldLabel>Precio de venta</FieldLabel>
+                  <NumberInput controls={false} min={0} step={0.01} value={formData.salePrice} onValueChange={(next) => set("salePrice", next)} />
+                </Field>
+              </div>
+              {cost > 0 && (
+                <p className="text-xs tabular-nums text-muted-foreground">
+                  Margen {money.format(margin)}
+                  {marginPct !== null && ` · ${marginPct}% sobre el costo`}
+                  {margin < 0 && <span className="ml-1 font-medium text-warning-foreground">Vendes por debajo del costo.</span>}
+                </p>
+              )}
+              {cost > 0 && orgSettings?.profitPlans && orgSettings.profitPlans.length > 0 && (
+                <div className="rounded-lg border border-dashed bg-muted/30 p-3">
+                  <p className="mb-2 text-xs text-muted-foreground">Planes de ganancia: pulsa uno para aplicar su precio</p>
+                  <div className="flex flex-wrap gap-2">
+                    {orgSettings.profitPlans.map((plan) => {
+                      const suggestedPrice = calculatePrice(cost, plan.percentage, plan.rounding);
+                      return (
+                        <button
+                          type="button"
+                          key={plan.id}
+                          onClick={() => set("salePrice", suggestedPrice)}
+                          className="flex flex-col items-start rounded-md border bg-background px-3 py-1.5 text-xs outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50"
+                        >
+                          <span className="font-medium">
+                            {plan.name} <span className="font-normal text-muted-foreground">(+{plan.percentage}%)</span>
+                          </span>
+                          <span className="font-semibold tabular-nums">{money.format(suggestedPrice)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Stock */}
+            <div className="grid grid-cols-2 gap-4">
+              <Field>
+                <FieldLabel>Stock actual</FieldLabel>
+                {isEditing ? (
+                  <p className="flex h-9 items-center text-sm tabular-nums">
+                    {item?.quantity ?? 0} <span className="ml-2 text-xs text-muted-foreground">Cámbialo con «Ajustar»</span>
+                  </p>
+                ) : (
+                  <NumberInput min={0} step={1} value={formData.quantity} onValueChange={(next) => set("quantity", next)} />
+                )}
+              </Field>
+              <Field>
+                <FieldLabel>Stock mínimo (alerta)</FieldLabel>
+                <NumberInput min={0} step={1} value={formData.minQuantity} onValueChange={(next) => set("minQuantity", next)} />
+              </Field>
+            </div>
+
+            <SupplierMultiSelect
+              suppliers={supplierList ?? []}
+              selected={formData.supplierIds ?? []}
+              onChange={(ids) => set("supplierIds", ids)}
+            />
+
+            <Field>
+              <FieldLabel>Ubicación (opcional)</FieldLabel>
+              <Input value={formData.location} onChange={(e) => set("location", e.target.value)} placeholder="Ej: Estante A2" />
+            </Field>
+          </form>
         </div>
 
-        {isView && item && orgId && (
-          <DrawerFooter className="sticky bottom-0 z-10 shrink-0 px-4 py-4 border-t mt-4">
-            <PrintTemplateButton
-              kind="etiqueta"
-              id={String(item._id)}
-              orgId={String(orgId)}
-              label="Imprimir etiqueta"
-            />
-          </DrawerFooter>
-        )}
-
-        {!isView && (
-          <DrawerFooter className="sticky bottom-0 z-10 shrink-0 flex-row justify-end gap-2 px-4 py-4 border-t mt-4">
-            <DrawerClose render={<Button variant="ghost">Cancelar</Button>} />
-            <Button
-              type="submit"
-              form="inventory-form"
-              className={
-                isEditing
-                  ? "border-emerald-700 bg-emerald-600 text-white hover:border-emerald-700 hover:bg-emerald-700"
-                  : "border-zinc-900 bg-zinc-900 text-white hover:border-zinc-900 hover:bg-zinc-800 dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:border-zinc-100 dark:hover:bg-zinc-200"
-              }
-            >
-              {isEditing ? "Guardar Cambios" : "Crear Artículo"}
-            </Button>
-          </DrawerFooter>
-        )}
+        <DrawerFooter className="shrink-0 flex-row justify-end gap-2 border-t px-6 py-3">
+          <DrawerClose render={<Button variant="ghost">Cancelar</Button>} />
+          <Button type="submit" form="inventory-form" disabled={saving}>
+            {saving ? "Guardando..." : isEditing ? "Guardar cambios" : "Crear producto"}
+          </Button>
+        </DrawerFooter>
       </DrawerPopup>
     </Drawer>
   );

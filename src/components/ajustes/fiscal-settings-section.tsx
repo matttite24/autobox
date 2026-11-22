@@ -135,13 +135,13 @@ export function FiscalSettingsSection({
           <div className="flex items-center gap-1.5 shrink-0">
             {isConfigured ? (
               <>
-                <CheckmarkCircle01Icon className="size-4 text-emerald-600" />
-                <span className="text-xs font-medium text-emerald-600">Configurado</span>
+                <CheckmarkCircle01Icon className="size-4 text-success-foreground" />
+                <span className="text-xs font-medium text-success-foreground">Configurado</span>
               </>
             ) : (
               <>
-                <Alert01Icon className="size-4 text-amber-500" />
-                <span className="text-xs font-medium text-amber-500">Sin configurar</span>
+                <Alert01Icon className="size-4 text-warning-foreground" />
+                <span className="text-xs font-medium text-warning-foreground">Sin configurar</span>
               </>
             )}
           </div>

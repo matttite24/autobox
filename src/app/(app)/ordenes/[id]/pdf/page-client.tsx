@@ -5,13 +5,9 @@ import { useQuery } from "convex/react";
 import type { Id } from "@convex/_generated/dataModel";
 import { useParams, useSearchParams } from "next/navigation";
 import { api } from "@convex/_generated/api";
+import { DEFAULT_ASSET_CONFIG } from "@/hooks/use-asset-config";
 import { PdfTabLoader } from "@/components/pdf/pdf-tab-loader";
-import dynamic from "next/dynamic";
-
-const OrderPdfDocument = dynamic(
-  () => import("@/components/pdf/order-pdf-document").then((m) => ({ default: m.OrderPdfDocument })),
-  { ssr: false }
-);
+import { OrderPdfDocument } from "@/components/pdf/order-pdf-document";
 
 function OrderPdfClientPage() {
   const params = useParams<{ id: string }>();
@@ -25,7 +21,7 @@ function OrderPdfClientPage() {
     return <div className="p-6 text-sm text-muted-foreground">Cargando orden...</div>;
   }
   if (!order) {
-    return <div className="p-6 text-sm text-destructive">Orden no encontrada.</div>;
+    return <div className="p-6 text-sm text-destructive-foreground">Orden no encontrada.</div>;
   }
 
   const prefix = mode === "cotizacion" ? "COT" : "ODT";
@@ -40,6 +36,7 @@ function OrderPdfClientPage() {
           fiscalName={settings?.fiscalName}
           taxRate={settings?.taxRate ?? 15}
           mode={mode}
+          assetConfig={settings?.assetConfig ? { ...DEFAULT_ASSET_CONFIG, ...settings.assetConfig, AssetIcon: DEFAULT_ASSET_CONFIG.AssetIcon } : DEFAULT_ASSET_CONFIG}
         />
       }
     />

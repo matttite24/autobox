@@ -14,38 +14,44 @@ import { useState, useEffect, useMemo } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import PresetCalendar from "@/components/p-calendar-21";
-import { Calendar1 } from "lucide-react";
 import { DateRange } from "react-day-picker";
-import { SearchFilterBar } from "@/components/search-filter-bar";
+import { FilterChips, type ChipOption } from "@/components/list-toolbar";
 import { usePagination } from "@/hooks/use-pagination";
 import { PaginationBar } from "@/components/pagination-bar";
 import { useDebounce } from "@/hooks/use-debounce";
-import {
-  ShoppingBag01Icon,
-  Invoice01Icon,
-  CheckmarkCircle01Icon,
-  Cancel01Icon,
-  PlusSignIcon
-} from "hugeicons-react";
+import { Calendar01Icon, Cancel01Icon, PlusSignIcon, ReceiptDollarIcon } from "hugeicons-react";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { format } from "date-fns";
+import { es } from "date-fns/locale";
+import { normalizeSearch } from "@convex/lib/searchText";
+import * as money from "@convex/lib/money";
+
+type StatusFilter = "Todas" | "Pendiente" | "Completada" | "Cancelada";
+
+const STATUS_OPTIONS: ChipOption<StatusFilter>[] = [
+  { value: "Todas", label: "Todas" },
+  { value: "Pendiente", label: "Pendientes", dot: "bg-muted-foreground" },
+  { value: "Completada", label: "Completadas", dot: "bg-success" },
+  { value: "Cancelada", label: "Anuladas", dot: "bg-destructive" },
+];
 
 export default function VentasPage() {
   const { orgId } = useOrg();
   const searchParams = useSearchParams();
   const router = useRouter();
-  const sales = useQuery(api.sales.get, orgId ? { orgId } : "skip");
-  const settings = useQuery(api.organizations.settings, orgId ? { orgId } : "skip");
-  const taxRate = settings?.taxRate ?? 15;
+  const sales = useQuery(api.sales.list, orgId ? { orgId } : "skip");
   const [selectedSaleId, setSelectedSaleId] = useState<Id<"sales"> | null>(null);
   const [isDetailsOpen, setIsDetailsOpen] = useState(false);
   const [newFormOpen, setNewFormOpen] = useState(() => searchParams.get("new") === "1");
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebounce(search);
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("Todas");
   const [dateRange, setDateRange] = useState<DateRange | undefined>(undefined);
 
   const filteredSales = useMemo(() => {
     if (!sales) return undefined;
 
-    let result = sales;
+    let result = statusFilter === "Todas" ? sales : sales.filter((s) => s.status === statusFilter);
 
     if (dateRange?.from) {
       result = result.filter(s => {
@@ -60,17 +66,16 @@ export default function VentasPage() {
       });
     }
 
-    const term = debouncedSearch.trim().toLowerCase();
+    // Sin tildes ni mayúsculas; acepta "5" o "VTA-0005"
+    const term = normalizeSearch(debouncedSearch);
     if (term) {
-      result = result.filter((s) => {
-        const num = (s.number ?? "").toString().toLowerCase();
-        const client = (s.clientName ?? "").toLowerCase();
-        return num.includes(term) || client.includes(term);
-      });
+      result = result.filter((s) =>
+        normalizeSearch(`VTA-${String(s.number ?? 0).padStart(4, "0")} ${s.number ?? ""} ${s.clientName ?? ""}`).includes(term),
+      );
     }
 
     return result;
-  }, [sales, debouncedSearch, dateRange]);
+  }, [sales, debouncedSearch, dateRange, statusFilter]);
 
   useEffect(() => {
     const saleId = searchParams.get("saleId");
@@ -102,52 +107,63 @@ export default function VentasPage() {
 
   useNewShortcut(() => setNewFormOpen(true));
 
-  const selectedSale = sales?.find(s => s._id === selectedSaleId) || null;
+  const filtering = Boolean(debouncedSearch.trim() || dateRange?.from || statusFilter !== "Todas");
+  const clearFilters = () => { setSearch(""); setDateRange(undefined); setStatusFilter("Todas"); };
+  const openSale = (id: Id<"sales">) => { setSelectedSaleId(id); setIsDetailsOpen(true); };
+  // El detalle completo se pide solo para la venta abierta; la lista lleva únicamente el resumen
+  const selectedSale = useQuery(api.sales.getById, selectedSaleId ? { id: selectedSaleId } : "skip") ?? null;
   const { page, setPage, totalPages, paginatedItems: pagedSales, total } = usePagination(filteredSales, 20);
 
   if (!orgId) return null;
 
   return (
-    <div className="flex flex-col h-[100dvh] w-full min-w-0 overflow-hidden">
+    <div className="flex flex-col h-full w-full min-w-0 overflow-hidden">
       <AppHeader
         title="Ventas"
         mobileTitle="Ventas"
-        toolbar={
-          <SearchFilterBar
-            value={search}
-            onValueChange={setSearch}
-            placeholder="Buscar por número o cliente..."
-            onClear={() => setSearch("")}
-          />
-        }
-      >
-        <div className="flex items-center gap-2">
-          <Popover>
-            <PopoverTrigger
-              render={
-                <Button variant="outline" size="sm" className="px-3">
-                  <Calendar1 className="size-4" />
+        stacked
+        search={{ value: search, onChange: setSearch, placeholder: "Buscar ventas..." }}
+        filtersActive={filtering}
+        onClearFilters={clearFilters}
+        filters={
+          <>
+            <FilterChips label="Estado de la venta" caption="Estado:" value={statusFilter} onChange={setStatusFilter} options={STATUS_OPTIONS} />
+            <div className="flex shrink-0 items-center gap-1">
+              <Popover>
+                <PopoverTrigger
+                  render={
+                    <Button variant={dateRange?.from ? "secondary" : "outline"} size="sm" className="gap-1.5 rounded-full px-3" aria-label="Filtrar por fecha">
+                      <Calendar01Icon className="size-4" />
+                      {dateRange?.from ? (
+                        <span className="text-xs tabular-nums">
+                          {format(dateRange.from, "d MMM", { locale: es })}
+                          {dateRange.to ? ` – ${format(dateRange.to, "d MMM", { locale: es })}` : ""}
+                        </span>
+                      ) : (
+                        <span className="text-sm font-normal">Fecha</span>
+                      )}
+                    </Button>
+                  }
+                />
+                <PopoverContent className="w-auto p-2">
+                  <PresetCalendar selected={dateRange} onSelect={setDateRange} disabled={[{ after: new Date() }]} />
+                </PopoverContent>
+              </Popover>
+              {dateRange?.from && (
+                <Button type="button" variant="ghost" size="icon-sm" aria-label="Quitar filtro de fecha" className="text-muted-foreground" onClick={() => setDateRange(undefined)}>
+                  <Cancel01Icon className="size-4" />
                 </Button>
-              }
-            />
-            <PopoverContent className="w-auto p-2">
-              <PresetCalendar
-                selected={dateRange}
-                onSelect={setDateRange}
-                disabled={[{ after: new Date() }]}
-              />
-            </PopoverContent>
-          </Popover>
-          <Button
-            size="sm"
-            className="shrink-0"
-            onClick={() => setNewFormOpen(true)}
-            aria-label="Nueva venta"
-          >
+              )}
+            </div>
+          </>
+        }
+        view={
+          <Button size="sm" className="shrink-0" onClick={() => setNewFormOpen(true)} aria-label="Nueva venta">
             <PlusSignIcon className="size-4" />
             <span className="hidden sm:inline">Nueva Venta</span>
           </Button>
-        </div>
+        }
+      >
         <SaleForm
           open={newFormOpen}
           onOpenChange={setNewFormOpen}
@@ -159,79 +175,87 @@ export default function VentasPage() {
       </AppHeader>
 
       <main className="flex-1 min-w-0 flex flex-col overflow-hidden">
-        <div className="flex-1 overflow-y-auto p-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {filteredSales === undefined ? (
-            Array.from({ length: 20 }).map((_, i) => (
-              <div key={i} className="border rounded-xl p-4 bg-card h-32 flex flex-col justify-between">
-                <Skeleton className="h-5 w-2/3" />
-                <Skeleton className="h-4 w-1/2 mt-2" />
-                <div className="flex justify-between mt-4">
-                  <Skeleton className="h-6 w-16" />
-                  <Skeleton className="h-6 w-20" />
-                </div>
-              </div>
-            ))
-          ) : pagedSales && pagedSales.length > 0 ? (
-            pagedSales.map((sale) => {
-              const items = sale.items || [];
-              const subtotal = items.reduce((acc, item) => acc + item.total, 0);
-              const total = subtotal * (1 + taxRate / 100);
-
-              const isCompleted = sale.status === "Completada";
-              const isCanceled = sale.status === "Cancelada";
-
-              return (
-                <div
-                  key={sale._id}
-                  onClick={() => {
-                    setSelectedSaleId(sale._id);
-                    setIsDetailsOpen(true);
-                  }}
-                  className={`border rounded-xl p-4 bg-card cursor-pointer transition-all hover:border-primary/50 hover:shadow-sm flex flex-col ${isCanceled ? 'opacity-70' : ''
-                    }`}
-                >
-                  <div className="flex justify-between items-start mb-3">
-                    <div className="flex items-center gap-2">
-                      <div className={`p-2 rounded-lg ${isCompleted ? 'bg-emerald-100 text-emerald-600' :
-                          isCanceled ? 'bg-red-100 text-red-600' :
-                            'bg-blue-100 text-blue-600'
-                        }`}>
-                        {isCompleted ? <CheckmarkCircle01Icon className="size-4" /> :
-                          isCanceled ? <Cancel01Icon className="size-4" /> :
-                            <Invoice01Icon className="size-4" />}
+        <div className="flex-1 overflow-y-auto pb-6">
+          <div className="overflow-auto">
+            <Table>
+              <TableHeader className="[&_th]:bg-muted/72 [&_th]:font-semibold [&_th]:text-foreground/80 [&_th:first-child]:pl-6 [&_th:last-child]:pr-6">
+                <TableRow>
+                  <TableHead className="w-[110px]">Venta #</TableHead>
+                  <TableHead>Fecha</TableHead>
+                  <TableHead>Cliente</TableHead>
+                  <TableHead>Estado</TableHead>
+                  <TableHead className="text-right">Total</TableHead>
+                  <TableHead className="hidden text-right sm:table-cell">Saldo</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody className="[&_td]:py-3.5 [&_td:first-child]:pl-6 [&_td:last-child]:pr-6">
+                {filteredSales === undefined ? (
+                  Array.from({ length: 6 }, (_, i) => (
+                    <TableRow key={i}>
+                      <TableCell colSpan={6}><Skeleton className="h-4 w-full max-w-md" /></TableCell>
+                    </TableRow>
+                  ))
+                ) : pagedSales && pagedSales.length > 0 ? (
+                  pagedSales.map((sale) => {
+                    const { total, balance } = sale;
+                    const owes = balance > 0 && sale.status !== "Cancelada";
+                    return (
+                      <TableRow key={sale._id} className="cursor-pointer hover:bg-muted/50">
+                        <TableCell className="font-medium">
+                          {/* El botón se estira sobre la fila: toda la fila abre el detalle y es operable con teclado */}
+                          <button
+                            type="button"
+                            onClick={() => openSale(sale._id)}
+                            aria-haspopup="dialog"
+                            className="rounded-sm outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/50"
+                          >
+                            VTA-{String(sale.number ?? 0).padStart(4, "0")}
+                          </button>
+                        </TableCell>
+                        <TableCell className="text-muted-foreground">
+                          {format(new Date(sale._creationTime), "d MMM, yyyy", { locale: es })}
+                        </TableCell>
+                        <TableCell>{sale.clientName || "Sin cliente"}</TableCell>
+                        <TableCell>
+                          {/* Estado como punto de color y texto: en una lista larga una pastilla por fila domina más que el dato */}
+                          <span className={`inline-flex items-center gap-2 text-sm ${sale.status === "Cancelada" ? "text-muted-foreground" : ""}`}>
+                            <span
+                              className={`size-1.5 shrink-0 rounded-full ${sale.status === "Completada" ? "bg-success" : sale.status === "Cancelada" ? "bg-destructive" : "bg-muted-foreground"}`}
+                              aria-hidden="true"
+                            />
+                            {sale.status === "Cancelada" ? "Anulada" : sale.status}
+                            {sale.facturacionStatus === "enviada" && <span className="text-xs text-muted-foreground">· Facturada</span>}
+                          </span>
+                        </TableCell>
+                        <TableCell className="text-right font-medium tabular-nums">{money.format(total)}</TableCell>
+                        <TableCell className={`hidden text-right tabular-nums sm:table-cell ${owes ? "text-warning-foreground" : "text-muted-foreground"}`}>
+                          {owes ? money.format(balance) : "—"}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                ) : (
+                  <TableRow>
+                    <TableCell colSpan={6} className="h-24 text-center text-muted-foreground">
+                      <div className="flex flex-col items-center justify-center gap-2 py-6">
+                        {filtering ? (
+                          <>
+                            <p>Sin coincidencias con los filtros actuales.</p>
+                            <Button variant="outline" size="sm" onClick={clearFilters}>Limpiar filtros</Button>
+                          </>
+                        ) : (
+                          <>
+                            <ReceiptDollarIcon className="size-8 text-muted-foreground/50" />
+                            <p>Aún no hay ventas.</p>
+                            <Button variant="outline" size="sm" onClick={() => setNewFormOpen(true)}>Crear la primera venta</Button>
+                          </>
+                        )}
                       </div>
-                      <div>
-                        <p className="font-semibold text-sm">Venta #{sale.number}</p>
-                        <p className="text-xs text-muted-foreground truncate max-w-[120px]">{sale.clientName}</p>
-                      </div>
-                    </div>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${isCompleted ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400' :
-                        isCanceled ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400' :
-                          'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400'
-                      }`}>
-                      {sale.status}
-                    </span>
-                  </div>
-
-                  <div className="mt-auto flex justify-between items-end border-t pt-3">
-                    <div className="text-xs text-muted-foreground flex items-center gap-1">
-                      <ShoppingBag01Icon className="size-3" />
-                      {items.length} {items.length === 1 ? 'ítem' : 'ítems'}
-                    </div>
-                    <div className="text-right">
-                      <p className="font-bold text-lg leading-none">${total.toFixed(2)}</p>
-                    </div>
-                  </div>
-                </div>
-              );
-            })
-          ) : (
-            <div className="col-span-full py-12 flex flex-col items-center justify-center text-muted-foreground border border-dashed rounded-xl">
-              <ShoppingBag01Icon className="size-12 mb-3 opacity-20" />
-              <p>No se encontraron ventas</p>
-            </div>
-          )}
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
           </div>
         </div>
         <div className="border-t bg-background px-6 py-4 shrink-0">

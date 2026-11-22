@@ -17,7 +17,7 @@ export default function SalePdfClientPage() {
     return <div className="p-6 text-sm text-muted-foreground">Cargando venta...</div>;
   }
   if (!sale) {
-    return <div className="p-6 text-sm text-destructive">Venta no encontrada.</div>;
+    return <div className="p-6 text-sm text-destructive-foreground">Venta no encontrada.</div>;
   }
 
   return (

@@ -1,381 +1,407 @@
 "use client";
 
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "convex/react";
+import { format } from "date-fns";
+import { es } from "date-fns/locale";
+import type { DateRange } from "react-day-picker";
 import { api } from "@convex/_generated/api";
 import { useOrg } from "@/components/providers/org-provider";
 import { AppHeader } from "@/components/app-header";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Id } from "@convex/_generated/dataModel";
-import { PurchaseForm } from "@/components/compras/purchase-form";
-import { PurchaseDetailsDrawer } from "@/components/compras/purchase-details-drawer";
-import { useState, useEffect, useMemo } from "react";
-import { useSearchParams, useRouter } from "next/navigation";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import PresetCalendar from "@/components/p-calendar-21";
-import { Calendar1 } from "lucide-react";
-import { DateRange } from "react-day-picker";
-import { SearchFilterBar } from "@/components/search-filter-bar";
-import { usePagination } from "@/hooks/use-pagination";
+import { FilterChips, ViewToggle, useStoredView, type ChipOption } from "@/components/list-toolbar";
 import { PaginationBar } from "@/components/pagination-bar";
+import { PurchaseAgendaView } from "@/components/compras/purchase-agenda-view";
+import { PurchaseDetailsDialog } from "@/components/compras/purchase-details-dialog";
+import { SupplierDebtView } from "@/components/compras/supplier-debt-view";
+import { usePagination } from "@/hooks/use-pagination";
 import { useNewShortcut } from "@/hooks/use-new-shortcut";
 import { useDebounce } from "@/hooks/use-debounce";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  ShoppingCart01Icon,
-  Invoice01Icon,
-  CheckmarkCircle01Icon,
-  Cancel01Icon,
-  Alert01Icon,
-  PlusSignIcon,
-  MoneyBag01Icon,
-  Clock01Icon
-} from "hugeicons-react";
+import { documentLabel } from "@/lib/purchase-document";
+import { buildPurchaseRow, daysText, type PurchaseRow } from "@/lib/purchase-view";
+import { cn } from "@/lib/utils";
+import { Alert01Icon, ArrowDown01Icon, ArrowUp01Icon, Calendar01Icon, Cancel01Icon, Clock01Icon, MoneyBag01Icon, PackageReceiveIcon, PlusSignIcon, ShoppingCart01Icon } from "hugeicons-react";
+import * as money from "@convex/lib/money";
+
+type Section = "compras" | "proveedores" | "agenda";
+type StatusFilter = "todas" | "borradores" | "porpagar" | "porvencer" | "vencidas" | "pagadas";
+type SortKey = "fecha" | "vence" | "total" | "saldo";
+type Sort = { key: SortKey; dir: "asc" | "desc" };
+
+const STATUS_LABELS: Record<StatusFilter, string> = {
+  todas: "Todas",
+  borradores: "Borradores por cargar",
+  porpagar: "Con saldo por pagar",
+  porvencer: "Por vencer en 7 días",
+  vencidas: "Vencidas",
+  pagadas: "Pagadas",
+};
+
+const sortValue = (row: PurchaseRow, key: SortKey) =>
+  key === "fecha" ? row.purchase.issueDate : key === "vence" ? (row.dueDate ?? Infinity) : key === "total" ? row.total : row.balance;
+
+const SECTION_OPTIONS: ChipOption<Section>[] = [
+  { value: "compras", label: "Compras" },
+  { value: "proveedores", label: "Por proveedor" },
+  { value: "agenda", label: "Agenda de pagos" },
+];
+
+const matchesStatus = (row: PurchaseRow, status: StatusFilter) => {
+  switch (status) {
+    case "borradores": return row.purchase.status === "Borrador";
+    case "porpagar": return row.owes;
+    case "porvencer": return row.dueSoon;
+    case "vencidas": return row.overdue;
+    case "pagadas": return row.payState === "Pagada";
+    default: return true;
+  }
+};
+
+const shortDate = (timestamp: number) => format(new Date(timestamp), "d MMM, yyyy", { locale: es });
+
+/** Estado como punto de color y texto: en una lista larga una pastilla por fila domina más que el dato. */
+function StateDot({ tone, children }: { tone: "success" | "warning" | "destructive" | "muted"; children: React.ReactNode }) {
+  const dot = { success: "bg-success", warning: "bg-warning", destructive: "bg-destructive", muted: "bg-muted-foreground" }[tone];
+  return (
+    <span className="inline-flex items-center gap-2 text-sm">
+      <span className={cn("size-1.5 shrink-0 rounded-full", dot)} aria-hidden="true" />
+      {children}
+    </span>
+  );
+}
+
+const payTone = (row: PurchaseRow) => (row.payState === "Pagada" ? "success" : row.payState === "Vencida" ? "destructive" : row.payState === "Parcial" ? "warning" : "muted");
+
+/** Dónde está la compra: borrador, cargada o anulada. */
+const statusLabel = (row: PurchaseRow) => (row.purchase.status === "Recibida" ? "Cargada" : row.purchase.status === "Cancelada" ? "Anulada" : "Borrador");
+
+function SortHead({ label, k, sort, onSort, align }: { label: string; k: SortKey; sort: Sort; onSort: (key: SortKey) => void; align?: "right" }) {
+  const active = sort.key === k;
+  return (
+    <TableHead className={align === "right" ? "text-right" : undefined} aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
+      <button
+        type="button"
+        onClick={() => onSort(k)}
+        className={cn("inline-flex items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50", align === "right" && "flex-row-reverse")}
+      >
+        {label}
+        {active && (sort.dir === "asc" ? <ArrowUp01Icon className="size-3.5" /> : <ArrowDown01Icon className="size-3.5" />)}
+      </button>
+    </TableHead>
+  );
+}
 
 export default function ComprasPage() {
   const { orgId } = useOrg();
   const searchParams = useSearchParams();
   const router = useRouter();
   const purchases = useQuery(api.purchases.get, orgId ? { orgId } : "skip");
+  const debt = useQuery(api.purchases.debtBySupplier, orgId ? { orgId } : "skip");
   const settings = useQuery(api.organizations.settings, orgId ? { orgId } : "skip");
-  const [selectedPurchaseId, setSelectedPurchaseId] = useState<Id<"purchases"> | null>(null);
-  const [isDetailsOpen, setIsDetailsOpen] = useState(false);
-  const [newFormOpen, setNewFormOpen] = useState(() => searchParams.get("new") === "1");
-  const [today] = useState(() => Date.now());
+  const [view, setView] = useStoredView("compras-vista", "table");
+  const [section, setSection] = useState<Section>("compras");
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebounce(search);
   const [dateRange, setDateRange] = useState<DateRange | undefined>(undefined);
-  const [activeTab, setActiveTab] = useState<"todas" | "pendientes" | "vencidas">("todas");
+  const [status, setStatus] = useState<StatusFilter>("todas");
+  // Por defecto, las más recientes primero (por fecha de compra)
+  const [sort, setSort] = useState<Sort>({ key: "fecha", dir: "desc" });
+  const [newOpen, setNewOpen] = useState(false);
+  const [now] = useState(() => Date.now());
 
+  // Enlaces antiguos: ?new=1 y ?purchaseId=… llevan a sus pantallas
   useEffect(() => {
-    const purchaseId = searchParams.get("purchaseId");
-    const isNew = searchParams.get("new") === "1";
+    if (searchParams.get("new") === "1") {
+      router.replace("/compras");
+      queueMicrotask(() => setNewOpen(true));
+    } else if (searchParams.get("purchaseId")) router.replace(`/compras/${searchParams.get("purchaseId")}`);
+  }, [searchParams, router]);
 
-    if (isNew) {
-      queueMicrotask(() => setNewFormOpen(true));
-      router.replace("/compras", { scroll: false });
-      return;
-    }
+  useNewShortcut(() => setNewOpen(true));
 
-    if (purchaseId) {
-      if (!purchases) return; // esperar a que carguen antes de limpiar la URL
-      const target = purchases.find((p) => p._id === purchaseId);
-      router.replace("/compras", { scroll: false });
-      if (target) {
-        const timer = window.setTimeout(() => {
-          setSelectedPurchaseId(target._id);
-          setIsDetailsOpen(true);
-        }, 0);
-        return () => window.clearTimeout(timer);
-      }
-    }
-  }, [searchParams, purchases, router]);
+  const taxRate = settings?.taxRate ?? 15;
+  const rows = useMemo(() => purchases?.map((purchase) => buildPurchaseRow(purchase, taxRate, now)), [purchases, taxRate, now]);
 
-  useNewShortcut(() => setNewFormOpen(true));
-
-  const selectedPurchase = purchases?.find(p => p._id === selectedPurchaseId) || null;
-
-  const metrics = useMemo(() => {
-    if (!purchases) return { totalDeuda: 0, vencida: 0, porVencer: 0, closestDueDate: null as number | null };
-    
-    let totalDeuda = 0;
-    let vencida = 0;
-    let porVencer = 0;
-    let closestDueDate: number | null = null;
-    
-    const settingsTaxRate = settings?.taxRate ?? 15;
-    const sevenDaysFromNow = today + 7 * 24 * 60 * 60 * 1000;
-
-    purchases.forEach(p => {
-      if (p.status === "Cancelada" || p.paymentStatus === "Pagado" || !p.dueDate) return;
-      
-      const subtotal = p.items?.reduce((acc, item) => acc + item.total, 0) || 0;
-      const iva = subtotal * (settingsTaxRate / 100);
-      const total = subtotal + iva;
-      const pagado = p.payments?.reduce((acc, pay) => acc + pay.amount, 0) || 0;
-      const deuda = total - pagado;
-      
-      totalDeuda += deuda;
-      
-      if (p.dueDate < today) {
-        vencida += deuda;
-      } else {
-        if (p.dueDate <= sevenDaysFromNow) {
-          porVencer += deuda;
-        }
-        if (closestDueDate === null || p.dueDate < closestDueDate) {
-          closestDueDate = p.dueDate;
-        }
-      }
-    });
-    
-    return { totalDeuda, vencida, porVencer, closestDueDate };
-  }, [purchases, today, settings?.taxRate]);
-
-  const filteredPurchases = useMemo(() => {
-    if (!purchases) return undefined;
-
-    let result = purchases;
-
-    if (dateRange?.from) {
-      result = result.filter(p => {
-        const purchaseDate = new Date(p._creationTime);
-        if (dateRange.from && purchaseDate < dateRange.from) return false;
-        if (dateRange.to) {
-          const toDate = new Date(dateRange.to);
-          toDate.setDate(toDate.getDate() + 1);
-          if (purchaseDate >= toDate) return false;
-        }
-        return true;
-      });
-    }
-
+  // Búsqueda y fecha acotan la lista; el estado se aplica después para poder contar cada opción
+  const scoped = useMemo(() => {
+    if (!rows) return undefined;
     const term = debouncedSearch.trim().toLowerCase();
-    if (term) {
-      result = result.filter((p) => {
-        const num = (p.number ?? "").toString().toLowerCase();
-        const supplier = (p.supplierName ?? "").toLowerCase();
-        return num.includes(term) || supplier.includes(term);
-      });
-    }
+    return rows.filter(({ purchase }) => {
+      if (term && !`${purchase.number ?? ""} ${purchase.supplierName ?? ""}`.toLowerCase().includes(term)) return false;
+      if (dateRange?.from) {
+        const issued = new Date(purchase.issueDate);
+        if (issued < dateRange.from) return false;
+        if (dateRange.to) {
+          const end = new Date(dateRange.to);
+          end.setDate(end.getDate() + 1);
+          if (issued >= end) return false;
+        }
+      }
+      return true;
+    });
+  }, [rows, debouncedSearch, dateRange]);
 
-    if (activeTab === "pendientes") {
-      result = result.filter(p => p.dueDate && p.paymentStatus !== "Pagado" && p.status !== "Cancelada" && p.dueDate >= today);
-    } else if (activeTab === "vencidas") {
-      result = result.filter(p => p.dueDate && p.dueDate < today && p.paymentStatus !== "Pagado" && p.status !== "Cancelada");
-    }
+  const visible = useMemo(() => {
+    if (!scoped) return undefined;
+    const list = scoped.filter((row) => matchesStatus(row, status));
+    const byDate = (a: PurchaseRow, b: PurchaseRow) => b.purchase.issueDate - a.purchase.issueDate;
+    const sign = sort.dir === "asc" ? 1 : -1;
+    return [...list].sort((a, b) => {
+      const x = sortValue(a, sort.key);
+      const y = sortValue(b, sort.key);
+      // Los que no tienen valor (sin fecha de pago) van siempre al final
+      if (x === y) return byDate(a, b);
+      if (x === Infinity) return 1;
+      if (y === Infinity) return -1;
+      return (x - y) * sign;
+    });
+  }, [scoped, status, sort]);
 
-    // sort by created descending
-    result.sort((a, b) => b._creationTime - a._creationTime);
+  const { page, setPage, totalPages, paginatedItems, total } = usePagination(visible, 20);
 
-    return result;
-  }, [purchases, debouncedSearch, dateRange, activeTab, today]);
-
-  const { page, setPage, totalPages, paginatedItems: pagedPurchases, total } = usePagination(filteredPurchases, 20);
+  const filtering = Boolean(debouncedSearch.trim() || dateRange?.from || (section === "compras" && status !== "todas"));
+  const clearFilters = () => { setSearch(""); setDateRange(undefined); setStatus("todas"); setPage(1); };
+  /** Otra columna: de mayor a menor; la misma columna: invierte el sentido. */
+  const cycleSort = (key: SortKey) => setSort((current) => (current.key !== key ? { key, dir: "desc" } : { key, dir: current.dir === "desc" ? "asc" : "desc" }));
+  const pick = (next: StatusFilter) => { setSection("compras"); setStatus(status === next ? "todas" : next); setPage(1); };
 
   if (!orgId) return null;
 
+  const drafts = rows?.filter((row) => row.purchase.status === "Borrador").length ?? 0;
+  const totals = debt?.totals;
+  const cards: { id: StatusFilter; label: string; value: string; hint?: string; icon: React.ReactNode; tone?: "danger" }[] = [
+    { id: "borradores", label: "Por cargar", value: String(drafts), hint: drafts === 1 ? "borrador sin cargar" : "borradores sin cargar", icon: <PackageReceiveIcon className="size-5" /> },
+    { id: "porpagar", label: "Deuda con proveedores", value: money.format(totals?.balance ?? 0), hint: debt ? `${debt.suppliers.length} ${debt.suppliers.length === 1 ? "proveedor" : "proveedores"}` : undefined, icon: <MoneyBag01Icon className="size-5" /> },
+    { id: "porvencer", label: "Vence en 7 días", value: money.format(totals?.dueSoon ?? 0), icon: <Clock01Icon className="size-5 text-warning-foreground" /> },
+    { id: "vencidas", label: "Deuda vencida", value: money.format(totals?.overdue ?? 0), icon: <Alert01Icon className="size-5" />, tone: "danger" },
+  ];
+
   return (
-    <div className="flex flex-col h-[100dvh] w-full min-w-0 overflow-hidden">
+    <div className="flex h-[100dvh] w-full min-w-0 flex-col overflow-hidden">
       <AppHeader
         title="Compras"
         mobileTitle="Compras"
-        toolbar={
-          <SearchFilterBar
-            value={search}
-            onValueChange={setSearch}
-            placeholder="Buscar por factura o proveedor..."
-            onClear={() => setSearch("")}
-          />
-        }
-      >
-        <div className="flex items-center gap-2">
-          <Popover>
-            <PopoverTrigger
-              render={
-                <Button variant="outline" size="sm" className="px-3">
-                  <Calendar1 className="size-4" />
-                </Button>
-              }
-            />
-            <PopoverContent className="w-auto p-2">
-              <PresetCalendar
-                selected={dateRange}
-                onSelect={setDateRange}
-                disabled={[{ after: new Date() }]}
-              />
-            </PopoverContent>
-          </Popover>
-          <Button
-            size="sm"
-            className="shrink-0"
-            onClick={() => setNewFormOpen(true)}
-            aria-label="Nueva compra"
-          >
-            <PlusSignIcon className="size-4" />
-            <span className="hidden sm:inline">Nueva Compra</span>
-          </Button>
-        </div>
-        <PurchaseForm
-          open={newFormOpen}
-          onOpenChange={setNewFormOpen}
-          onPurchaseCreated={(purchaseId) => {
-            setSelectedPurchaseId(purchaseId);
-            setIsDetailsOpen(true);
-          }}
-        />
-      </AppHeader>
-
-      <main className="flex-1 min-w-0 flex flex-col overflow-hidden bg-muted/10">
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6">
-          <div className="w-full space-y-6">
-            
-            {/* Dashboard KPIs */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-card border rounded-xl p-4 shadow-sm flex flex-col justify-between">
-                <div className="flex items-center justify-between text-muted-foreground mb-2">
-                  <span className="text-sm font-medium">Deuda Total a Crédito</span>
-                  <MoneyBag01Icon className="size-5 text-blue-500" />
-                </div>
-                <p className="text-2xl font-bold">${metrics.totalDeuda.toFixed(2)}</p>
-              </div>
-              <div className="bg-card border rounded-xl p-4 shadow-sm flex flex-col justify-between">
-                <div className="flex items-center justify-between text-muted-foreground mb-2">
-                  <span className="text-sm font-medium">Próxima a Vencer (7 días)</span>
-                  <Clock01Icon className="size-5 text-amber-500" />
-                </div>
-                <p className="text-2xl font-bold">${metrics.porVencer.toFixed(2)}</p>
-              </div>
-              <div className="bg-card border rounded-xl p-4 shadow-sm flex flex-col justify-between">
-                <div className="flex items-center justify-between text-muted-foreground mb-2">
-                  <span className="text-sm font-medium">Próximo Pago</span>
-                  <Calendar1 className="size-5 text-indigo-500" />
-                </div>
-                <p className="text-2xl font-bold">
-                  {metrics.closestDueDate
-                    ? `En ${Math.max(1, Math.ceil((metrics.closestDueDate - today) / (1000 * 60 * 60 * 24)))} días`
-                    : "No hay pagos"}
-                </p>
-              </div>
-              <div className="bg-card border border-red-200 dark:border-red-900/50 rounded-xl p-4 shadow-sm flex flex-col justify-between">
-                <div className="flex items-center justify-between text-red-600 dark:text-red-400 mb-2">
-                  <span className="text-sm font-medium">Deuda Vencida</span>
-                  <Alert01Icon className="size-5" />
-                </div>
-                <p className="text-2xl font-bold text-red-600 dark:text-red-400">${metrics.vencida.toFixed(2)}</p>
-              </div>
-            </div>
-
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <Tabs value={activeTab} onValueChange={(v: any) => { setActiveTab(v); setPage(1); }} className="w-full sm:w-auto">
-                <TabsList className="grid w-full grid-cols-3 sm:w-auto">
-                  <TabsTrigger value="todas">Todas</TabsTrigger>
-                  <TabsTrigger value="pendientes">Pendientes</TabsTrigger>
-                  <TabsTrigger value="vencidas">Vencidas</TabsTrigger>
-                </TabsList>
-              </Tabs>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-            {filteredPurchases === undefined ? (
-              Array.from({ length: 20 }).map((_, i) => (
-                <div key={i} className="border rounded-xl p-4 bg-card h-32 flex flex-col justify-between">
-                  <Skeleton className="h-5 w-2/3" />
-                  <Skeleton className="h-4 w-1/2 mt-2" />
-                  <div className="flex justify-between mt-4">
-                    <Skeleton className="h-6 w-16" />
-                    <Skeleton className="h-6 w-20" />
-                  </div>
-                </div>
-              ))
-            ) : pagedPurchases && pagedPurchases.length > 0 ? (
-              pagedPurchases.map((purchase) => {
-                const items = purchase.items || [];
-                const subtotal = items.reduce((acc, item) => acc + item.total, 0);
-                const taxRate = settings?.taxRate ?? 15;
-                const iva = subtotal * (taxRate / 100);
-                const total = subtotal + iva;
-
-                const isReceived = purchase.status === "Recibida";
-                const isDraft = purchase.status === "Borrador";
-                const isCanceled = purchase.status === "Cancelada";
-
-                const isOverdue = purchase.dueDate && purchase.dueDate < today && purchase.paymentStatus !== "Pagado";
-                
-                let daysLeftText = "";
-                if (purchase.dueDate && purchase.paymentStatus !== "Pagado" && !isCanceled) {
-                  const diffTime = purchase.dueDate - today;
-                  const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-                  if (diffDays > 0) {
-                    daysLeftText = `Vence en ${diffDays} día${diffDays === 1 ? '' : 's'}`;
-                  } else if (diffDays < 0) {
-                    daysLeftText = `Venció hace ${Math.abs(diffDays)} día${Math.abs(diffDays) === 1 ? '' : 's'}`;
-                  } else {
-                    daysLeftText = "Vence hoy";
-                  }
-                }
-
-                return (
-                  <div
-                    key={purchase._id}
-                    onClick={() => {
-                      setSelectedPurchaseId(purchase._id);
-                      setIsDetailsOpen(true);
-                    }}
-                    className={`border rounded-xl p-4 bg-card cursor-pointer transition-all hover:border-primary/50 hover:shadow-sm flex flex-col relative overflow-hidden ${isCanceled ? 'opacity-70' : ''
-                      }`}
-                  >
-                    {isOverdue && !isCanceled && (
-                      <div className="absolute top-0 left-0 w-full h-1 bg-red-500" />
-                    )}
-
-                    <div className="flex justify-between items-start mb-3">
-                      <div className="flex items-center gap-2">
-                        <div className={`p-2 rounded-lg ${isReceived ? 'bg-emerald-100 text-emerald-600' :
-                            isCanceled ? 'bg-red-100 text-red-600' :
-                              'bg-blue-100 text-blue-600'
-                          }`}>
-                          {isReceived ? <CheckmarkCircle01Icon className="size-4" /> :
-                            isCanceled ? <Cancel01Icon className="size-4" /> :
-                              <Invoice01Icon className="size-4" />}
-                        </div>
-                        <div>
-                          <p className="font-semibold text-sm">Fac {purchase.number || 'S/N'}</p>
-                          <p className="text-xs text-muted-foreground truncate max-w-[120px]" title={purchase.supplierName}>{purchase.supplierName}</p>
-                        </div>
-                      </div>
-                      <div className="flex flex-col items-end gap-1">
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${isDraft ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400' :
-                            purchase.paymentStatus === "Pagado" ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400' :
-                              purchase.paymentStatus === "Parcial" ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400' :
-                                'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'
-                          }`}>
-                          {isDraft ? "Borrador" : purchase.paymentStatus}
+        stacked
+        search={{ value: search, onChange: setSearch, placeholder: "Buscar por proveedor o documento..." }}
+        filtersActive={filtering}
+        onClearFilters={clearFilters}
+        filters={
+          <>
+            <FilterChips label="Vista de compras" caption="Ver:" value={section} onChange={setSection} options={SECTION_OPTIONS} />
+            <div className="flex shrink-0 items-center gap-1">
+              <Popover>
+                <PopoverTrigger
+                  render={
+                    <Button variant={dateRange?.from ? "secondary" : "outline"} size="sm" className="gap-1.5 rounded-full px-3" aria-label="Filtrar por fecha">
+                      <Calendar01Icon className="size-4" />
+                      {dateRange?.from ? (
+                        <span className="text-xs tabular-nums">
+                          {format(dateRange.from, "d MMM", { locale: es })}
+                          {dateRange.to ? ` – ${format(dateRange.to, "d MMM", { locale: es })}` : ""}
                         </span>
-                        {daysLeftText && !isDraft && (
-                          <span className={`text-[10px] font-medium ${isOverdue ? 'text-red-600' : 'text-amber-600'}`}>
-                            {daysLeftText}
-                          </span>
-                        )}
-                      </div>
-                    </div>
+                      ) : (
+                        <span className="text-sm font-normal">Fecha</span>
+                      )}
+                    </Button>
+                  }
+                />
+                <PopoverContent className="w-auto p-2">
+                  <PresetCalendar selected={dateRange} onSelect={setDateRange} disabled={[{ after: new Date() }]} />
+                </PopoverContent>
+              </Popover>
+              {dateRange?.from && (
+                <Button type="button" variant="ghost" size="icon-sm" aria-label="Quitar filtro de fecha" className="text-muted-foreground" onClick={() => setDateRange(undefined)}>
+                  <Cancel01Icon className="size-4" />
+                </Button>
+              )}
+            </div>
+          </>
+        }
+        view={
+          <>
+            {section === "compras" && <ViewToggle value={view} onChange={setView} />}
+            <Button size="sm" className="shrink-0" onClick={() => setNewOpen(true)} aria-label="Nueva compra">
+              <PlusSignIcon className="size-4" />
+              <span className="hidden sm:inline">Nueva Compra</span>
+            </Button>
+          </>
+        }
+      />
 
-                    <div className="mt-auto flex justify-between items-end border-t pt-3">
-                      <div className="text-xs text-muted-foreground flex items-center gap-1">
-                        <ShoppingCart01Icon className="size-3" />
-                        {items.length} {items.length === 1 ? 'ítem' : 'ítems'}
-                      </div>
-                      <div className="text-right">
-                        <p className="font-bold text-lg leading-none">${total.toFixed(2)}</p>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })
-            ) : (
-              <div className="col-span-full py-12 flex flex-col items-center justify-center text-muted-foreground border border-dashed rounded-xl bg-card">
-                <ShoppingCart01Icon className="size-12 mb-3 opacity-20" />
-                <p>No se encontraron compras en esta vista</p>
+      <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <div className="flex-1 overflow-y-auto">
+          {/* Resumen que también filtra: pulsar una tarjeta lleva a las compras que la componen */}
+          <div className="grid grid-cols-2 gap-3 px-4 pt-4 sm:px-6 lg:grid-cols-4">
+            {cards.map((card) => {
+              const active = section === "compras" && status === card.id;
+              return (
+                <button
+                  key={card.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => pick(card.id)}
+                  className={cn(
+                    "flex flex-col justify-between rounded-xl border bg-card p-4 text-left shadow-sm outline-none transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring",
+                    card.tone === "danger" && "border-destructive/25",
+                    active && "border-primary ring-1 ring-primary",
+                  )}
+                >
+                  <span className={cn("mb-2 flex items-center justify-between gap-2 text-sm font-medium", card.tone === "danger" ? "text-destructive-foreground" : "text-muted-foreground")}>
+                    {card.label}
+                    {card.icon}
+                  </span>
+                  <span className={cn("text-2xl font-bold tabular-nums", card.tone === "danger" && "text-destructive-foreground")}>{card.value}</span>
+                  <span className="mt-0.5 min-h-4 text-xs text-muted-foreground">{card.hint ?? " "}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="px-4 py-4 sm:px-6">
+            {section === "compras" && status !== "todas" && (
+              <p className="mb-3 flex items-center gap-2 text-sm text-muted-foreground">
+                Mostrando: <span className="font-medium text-foreground">{STATUS_LABELS[status]}</span>
+                <Button type="button" variant="ghost" size="xs" onClick={() => { setStatus("todas"); setPage(1); }}>Quitar filtro</Button>
+              </p>
+            )}
+            {section === "proveedores" && <SupplierDebtView debt={debt} search={debouncedSearch} />}
+            {section === "agenda" && (rows ? <PurchaseAgendaView rows={rows} search={debouncedSearch} now={now} /> : <Skeleton className="h-40 w-full" />)}
+
+            {section === "compras" && view === "table" && (
+              <div className="overflow-hidden rounded-xl border bg-card">
+                <div className="overflow-x-auto">
+                  <Table>
+                    <TableHeader className="[&_th]:bg-muted/72 [&_th]:font-semibold [&_th]:text-foreground/80">
+                      <TableRow>
+                        <TableHead>Documento</TableHead>
+                        <TableHead>Proveedor</TableHead>
+                        <SortHead label="Fecha" k="fecha" sort={sort} onSort={cycleSort} />
+                        <TableHead>Estado</TableHead>
+                        <TableHead>Pago</TableHead>
+                        <SortHead label="Vence" k="vence" sort={sort} onSort={cycleSort} />
+                        <SortHead label="Total" k="total" sort={sort} onSort={cycleSort} align="right" />
+                        <SortHead label="Saldo" k="saldo" sort={sort} onSort={cycleSort} align="right" />
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody className="[&_td]:py-3">
+                      {paginatedItems === undefined ? (
+                        Array.from({ length: 6 }, (_, i) => (
+                          <TableRow key={i}><TableCell colSpan={8}><Skeleton className="h-4 w-full max-w-md" /></TableCell></TableRow>
+                        ))
+                      ) : paginatedItems.length > 0 ? (
+                        paginatedItems.map((row) => {
+                          const { purchase } = row;
+                          const canceled = purchase.status === "Cancelada";
+                          return (
+                            <TableRow key={purchase._id} className={cn("relative cursor-pointer hover:bg-muted/50", canceled && "text-muted-foreground")}>
+                              <TableCell className="font-medium">
+                                {/* El enlace se estira sobre la fila: toda la fila abre la compra y es operable con teclado */}
+                                <Link href={`/compras/${purchase._id}`} className="rounded-sm outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/50">
+                                  {documentLabel(purchase.documentType, purchase.number)}
+                                </Link>
+                              </TableCell>
+                              <TableCell className="max-w-48 truncate" title={purchase.supplierName}>{purchase.supplierName}</TableCell>
+                              <TableCell className="text-muted-foreground">{shortDate(purchase.issueDate)}</TableCell>
+                              <TableCell>
+                                <StateDot tone={purchase.status === "Recibida" ? "success" : canceled ? "destructive" : "muted"}>{statusLabel(row)}</StateDot>
+                              </TableCell>
+                              <TableCell>{row.payState ? <StateDot tone={payTone(row)}>{row.payState}</StateDot> : <span className="text-muted-foreground">—</span>}</TableCell>
+                              <TableCell className="whitespace-nowrap">
+                                {row.dueDate !== undefined ? (
+                                  <span className={cn("text-sm", row.overdue ? "font-medium text-destructive-foreground" : row.dueSoon ? "text-warning-foreground" : "")}>
+                                    {shortDate(row.dueDate)}
+                                    <span className="ml-1 text-xs font-normal">({daysText(row.dueDate, now)})</span>
+                                  </span>
+                                ) : (
+                                  <span className="text-muted-foreground">—</span>
+                                )}
+                              </TableCell>
+                              <TableCell className="text-right font-medium tabular-nums">{money.format(row.total)}</TableCell>
+                              <TableCell className={cn("text-right tabular-nums", row.overdue ? "font-medium text-destructive-foreground" : row.owes ? "text-warning-foreground" : "text-muted-foreground")}>
+                                {row.owes ? money.format(row.balance) : "—"}
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })
+                      ) : (
+                        <TableRow>
+                          <TableCell colSpan={8} className="py-12 text-center text-muted-foreground">
+                            {filtering ? "No hay compras con estos filtros." : "Aún no hay compras. Crea la primera con «Nueva Compra»."}
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </TableBody>
+                  </Table>
+                </div>
               </div>
             )}
-            </div>
+
+            {section === "compras" && view === "cards" && (
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                {paginatedItems === undefined ? (
+                  Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-32 w-full rounded-xl" />)
+                ) : paginatedItems.length > 0 ? (
+                  paginatedItems.map((row) => {
+                    const { purchase } = row;
+                    return (
+                      <Link
+                        key={purchase._id}
+                        href={`/compras/${purchase._id}`}
+                        className={cn("relative flex flex-col gap-3 overflow-hidden rounded-xl border bg-card p-4 transition-all hover:border-primary/50 hover:shadow-sm", purchase.status === "Cancelada" && "opacity-80")}
+                      >
+                        {row.overdue && <div className="absolute left-0 top-0 h-1 w-full bg-destructive" />}
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold">{documentLabel(purchase.documentType, purchase.number)}</p>
+                            <p className="truncate text-xs text-muted-foreground" title={purchase.supplierName}>{purchase.supplierName}</p>
+                          </div>
+                          <div className="flex shrink-0 flex-col items-end gap-1">
+                            <StateDot tone={purchase.status === "Recibida" ? "success" : purchase.status === "Cancelada" ? "destructive" : "muted"}>{statusLabel(row)}</StateDot>
+                            {row.payState && <StateDot tone={payTone(row)}>{row.payState}</StateDot>}
+                          </div>
+                        </div>
+                        {row.dueDate !== undefined && (
+                          <p className={cn("text-xs", row.overdue ? "font-medium text-destructive-foreground" : row.dueSoon ? "text-warning-foreground" : "text-muted-foreground")}>
+                            Vence {shortDate(row.dueDate)} ({daysText(row.dueDate, now)})
+                          </p>
+                        )}
+                        <div className="mt-auto flex items-end justify-between border-t pt-3">
+                          <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                            <ShoppingCart01Icon className="size-3" />
+                            {(purchase.items ?? []).length} {(purchase.items ?? []).length === 1 ? "ítem" : "ítems"}
+                          </span>
+                          <span className="text-right">
+                            {row.owes && <span className="block text-xs text-warning-foreground tabular-nums">Saldo {money.format(row.balance)}</span>}
+                            <span className="text-lg font-bold leading-none tabular-nums">{money.format(row.total)}</span>
+                          </span>
+                        </div>
+                      </Link>
+                    );
+                  })
+                ) : (
+                  <div className="col-span-full flex flex-col items-center justify-center rounded-xl border border-dashed bg-card py-12 text-muted-foreground">
+                    <ShoppingCart01Icon className="mb-3 size-12 opacity-20" />
+                    <p>{filtering ? "No hay compras con estos filtros." : "Aún no hay compras."}</p>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
-        <div className="border-t bg-background px-6 py-4 shrink-0">
-          <PaginationBar page={page} totalPages={totalPages} onPageChange={setPage} total={total} pageSize={20} />
-        </div>
+        {section === "compras" && (
+          <div className="shrink-0 border-t bg-background px-6 py-4">
+            <PaginationBar page={page} totalPages={totalPages} onPageChange={setPage} total={total} pageSize={20} />
+          </div>
+        )}
       </main>
 
-      <PurchaseDetailsDrawer
-        open={isDetailsOpen}
-        onOpenChange={(open) => {
-          setIsDetailsOpen(open);
-          if (!open) {
-            setTimeout(() => setSelectedPurchaseId(null), 300); // clear after animation
-          }
-        }}
-        purchase={selectedPurchase}
-      />
+      <PurchaseDetailsDialog open={newOpen} onOpenChange={setNewOpen} />
     </div>
   );
 }

@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { pdf } from "@react-pdf/renderer";
+import { useEffect } from "react";
 import type { ReactElement } from "react";
 
 export function PdfTabLoader({
@@ -11,36 +10,33 @@ export function PdfTabLoader({
   pdfDocument: ReactElement;
   title: string;
 }) {
-  const [error, setError] = useState<string | null>(null);
-
   useEffect(() => {
-    let revokedUrl: string | null = null;
-    let cancelled = false;
-
-    const load = async () => {
-      try {
-        const blob = await pdf(pdfDocument as any).toBlob();
-        if (cancelled) return;
-        const url = URL.createObjectURL(blob);
-        revokedUrl = url;
-        window.document.title = title;
-        window.location.replace(url);
-      } catch {
-        if (!cancelled) setError("No se pudo generar el PDF.");
-      }
-    };
-
-    void load();
-
+    window.document.title = title;
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => window.print());
+    });
     return () => {
-      cancelled = true;
-      if (revokedUrl) URL.revokeObjectURL(revokedUrl);
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
     };
-  }, [pdfDocument, title]);
+  }, [title]);
 
-  if (error) {
-    return <div className="p-6 text-sm text-destructive">{error}</div>;
-  }
-
-  return <div className="p-6 text-sm text-muted-foreground">Generando PDF...</div>;
+  return (
+    <div className="print-tab min-h-screen bg-[#e9e9e6] p-6">
+      <style jsx global>{`
+        @page { size: A4; margin: 12mm; }
+        @media print {
+          html, body { background: #ffffff !important; }
+          body * { visibility: hidden; }
+          .print-tab, .print-tab * { visibility: visible; }
+          .print-tab { position: absolute; inset: 0; padding: 0; background: white; display: block; }
+          .print-document { box-shadow: none !important; max-width: none !important; }
+        }
+      `}</style>
+      <div className="mx-auto max-w-[800px] shadow-[0_2px_12px_rgba(0,0,0,0.1)]">
+        {pdfDocument}
+      </div>
+    </div>
+  );
 }

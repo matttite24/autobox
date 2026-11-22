@@ -5,6 +5,7 @@ import { Delete02Icon } from "hugeicons-react";
 import { CardFrame } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
+import * as money from "@convex/lib/money";
 
 type BaseLineItem = {
   id: string;
@@ -28,6 +29,10 @@ type Props<T extends BaseLineItem> = {
   getUnitPrice: (item: T) => number;
   getTotal: (item: T) => number;
   getPriceSuffix?: (item: T) => ReactNode;
+  /** Contenido antes del precio unitario (p. ej. el icono del tipo de ítem). */
+  getPricePrefix?: (item: T) => ReactNode;
+  /** Etiqueta junto al nombre (p. ej. "Esperando repuesto"). */
+  getDescriptionBadge?: (item: T) => ReactNode;
   className?: string;
 };
 
@@ -46,6 +51,8 @@ export function LineItemsTable<T extends BaseLineItem>({
   getUnitPrice,
   getTotal,
   getPriceSuffix,
+  getPricePrefix,
+  getDescriptionBadge,
   className,
 }: Props<T>) {
   const [editingCell, setEditingCell] = useState<{ id: string; field: "quantity" | "unitPrice" } | null>(null);
@@ -76,13 +83,14 @@ export function LineItemsTable<T extends BaseLineItem>({
 
   return (
     <CardFrame className={className}>
-      <Table variant="card">
+      {/* table-fixed: las columnas miden lo mismo en todas las tablas, así dos listas seguidas quedan alineadas */}
+      <Table variant="card" className="table-fixed">
         <TableHeader>
           <TableRow>
             <TableHead className="w-14 pl-3 pr-2 text-right">{quantityLabel}</TableHead>
             <TableHead>Descripción</TableHead>
-            <TableHead className="text-right">{priceLabel}</TableHead>
-            <TableHead className="text-right">{totalLabel}</TableHead>
+            <TableHead className="w-36 text-right">{priceLabel}</TableHead>
+            <TableHead className="w-28 text-right">{totalLabel}</TableHead>
             <TableHead className="w-[50px]" />
           </TableRow>
         </TableHeader>
@@ -137,9 +145,12 @@ export function LineItemsTable<T extends BaseLineItem>({
                   item.quantity
                 )}
               </TableCell>
-              <TableCell className="font-medium">
+              <TableCell className="whitespace-normal break-words font-medium">
                 <div className="flex flex-col">
-                  <span>{item.description}</span>
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    {item.description}
+                    {getDescriptionBadge?.(item)}
+                  </span>
                   {showType && item.type ? (
                     <span className="text-xs text-muted-foreground">
                       {item.type === "part" ? "Inventario" : "Servicios"}
@@ -156,6 +167,9 @@ export function LineItemsTable<T extends BaseLineItem>({
                   setDraftUnitPrice(String(getUnitPrice(item)));
                 }}
               >
+                {getPricePrefix && !(editingCell?.id === item.id && editingCell.field === "unitPrice") ? (
+                  <span className="mr-2 inline-flex align-middle">{getPricePrefix(item)}</span>
+                ) : null}
                 {editable && onUnitPriceSubmit && editingCell?.id === item.id && editingCell.field === "unitPrice" ? (
                   <input
                     ref={priceInputRef}
@@ -181,11 +195,11 @@ export function LineItemsTable<T extends BaseLineItem>({
                     className="h-7 w-full rounded border border-input bg-background px-2 text-right text-sm outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                   />
                 ) : (
-                  `$${getUnitPrice(item).toFixed(2)}`
+                  money.format(getUnitPrice(item))
                 )}
                 {getPriceSuffix ? <span className="ml-1">{getPriceSuffix(item)}</span> : null}
               </TableCell>
-              <TableCell className="text-right font-semibold">${getTotal(item).toFixed(2)}</TableCell>
+              <TableCell className="text-right font-semibold">{money.format(getTotal(item))}</TableCell>
               <TableCell className="text-right">
                 {editable && onRemoveItem ? (
                   <button

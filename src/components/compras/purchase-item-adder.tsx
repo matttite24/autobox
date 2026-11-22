@@ -1,0 +1,113 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { useMutation, useQuery } from "convex/react";
+import { api } from "@convex/_generated/api";
+import type { Doc } from "@convex/_generated/dataModel";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { toastManager } from "@/components/ui/toast";
+import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
+import { PlusSignIcon, Search01Icon } from "hugeicons-react";
+import * as money from "@convex/lib/money";
+
+type Purchase = Doc<"purchases">;
+type Inventory = Doc<"inventory">;
+
+/** Agrega líneas a la compra: busca en el inventario (trae el último costo) o escribe una línea manual. */
+export function PurchaseItemAdder({ purchase }: { purchase: Purchase }) {
+  const updateItems = useMutation(api.purchases.updateItems);
+  const inventory = useQuery(api.inventory.get, { orgId: purchase.orgId });
+
+  const [search, setSearch] = useState("");
+  const [picked, setPicked] = useState<Inventory | null>(null);
+  const [description, setDescription] = useState("");
+  const [quantity, setQuantity] = useState<number | string>(1);
+  const [unitCost, setUnitCost] = useState<number | string>("");
+  const [saving, setSaving] = useState(false);
+
+  const term = search.trim().toLowerCase();
+  const matches = useMemo(() => {
+    if (!term || picked) return [];
+    return (inventory ?? [])
+      .filter((item) => item.status === "Activo" && (item.name.toLowerCase().includes(term) || item.code.toLowerCase().includes(term) || (item.sku ?? "").toLowerCase().includes(term)))
+      .slice(0, 6);
+  }, [inventory, term, picked]);
+
+  const reset = () => {
+    setSearch("");
+    setPicked(null);
+    setDescription("");
+    setQuantity(1);
+    setUnitCost("");
+  };
+
+  const pick = (item: Inventory) => {
+    setPicked(item);
+    setSearch(item.name);
+    setUnitCost(item.costPrice ?? "");
+  };
+
+  const label = (picked?.name ?? (description || search)).trim();
+  const qty = Number(quantity) || 0;
+  const cost = Number(unitCost);
+  const valid = label.length > 0 && qty > 0 && Number.isFinite(cost) && cost >= 0 && unitCost !== "";
+
+  const add = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!valid) return;
+    const current = purchase.items ?? [];
+    // El mismo producto al mismo costo suma cantidad en la línea que ya existe
+    const same = picked ? current.find((item) => item.inventoryId === picked._id && item.unitCost === cost) : undefined;
+    const items = same
+      ? current.map((item) => (item.id === same.id ? { ...item, quantity: item.quantity + qty, total: money.mul(cost, item.quantity + qty) } : item))
+      : [...current, { id: crypto.randomUUID(), inventoryId: picked?._id, description: label, quantity: qty, unitCost: cost, total: money.mul(cost, qty) }];
+    setSaving(true);
+    try {
+      await updateItems({ id: purchase._id, items });
+      reset();
+    } catch (error) {
+      toastManager.add({ type: "error", title: "No se pudo agregar el ítem", description: errorMessage(error, "Inténtalo de nuevo.") });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form onSubmit={add} className="space-y-2">
+      <div className="grid gap-2 sm:grid-cols-[1fr_6rem_8rem_auto]">
+        <div className="relative">
+          <Search01Icon className="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            className="pl-9"
+            placeholder="Buscar producto o escribir una línea manual"
+            aria-label="Producto o descripción"
+            value={search}
+            onChange={(e) => { setSearch(e.target.value); setPicked(null); setDescription(e.target.value); }}
+          />
+          {matches.length > 0 && (
+            <ul className="absolute z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-lg border bg-popover p-1 shadow-lg" role="listbox">
+              {matches.map((item) => (
+                <li key={item._id}>
+                  <button type="button" role="option" aria-selected={false} onClick={() => pick(item)} className="flex w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-sm hover:bg-accent">
+                    <span className="min-w-0 truncate font-medium">{item.name}</span>
+                    <span className="shrink-0 text-xs text-muted-foreground">Stock {item.quantity}{item.costPrice !== undefined ? ` · ${money.format(item.costPrice)}` : ""}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <Input type="number" min="0" step="any" aria-label="Cantidad" placeholder="Cant." value={quantity} onChange={(e) => setQuantity(e.target.value === "" ? "" : parseFloat(e.target.value))} />
+        <Input type="number" min="0" step="0.01" aria-label="Costo unitario" placeholder="Costo" value={unitCost} onChange={(e) => setUnitCost(e.target.value === "" ? "" : parseFloat(e.target.value))} />
+        <Button type="submit" disabled={saving || !valid}>
+          <PlusSignIcon className="size-4" />
+          Agregar
+        </Button>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {picked ? `Se suma al inventario de «${picked.name}» al recibir la compra.` : "Una línea manual no mueve inventario."}
+      </p>
+    </form>
+  );
+}

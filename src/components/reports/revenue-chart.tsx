@@ -11,12 +11,10 @@ import {
   YAxis,
   CartesianGrid,
   Tooltip,
-  Legend,
   ResponsiveContainer,
 } from "recharts";
-import { Card } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import * as money from "@convex/lib/money";
 
 const RANGES = [
   { label: "7 días", days: 7 },
@@ -24,12 +22,17 @@ const RANGES = [
   { label: "30 días", days: 30 },
 ] as const;
 
-function startOfDayUTC(date: Date) {
-  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
-}
+// Colores de las series: tokens del tema, no valores fijos
+const SERIES = {
+  ventas: { name: "Ventas", color: "var(--info)" },
+  ordenes: { name: "Órdenes", color: "var(--chart-2)" },
+} as const;
+
+// Alturas fijas del esqueleto de carga (un valor aleatorio en el render cambia en cada pintado)
+const SKELETON_HEIGHTS = [45, 62, 38, 70, 52, 80, 44, 66, 58, 74, 40, 68, 50, 76, 48];
 
 function formatCurrency(v: number) {
-  return `$${v.toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return money.format(v);
 }
 
 function shortDate(dateStr: string) {
@@ -73,14 +76,15 @@ function CustomTooltip({ active, payload, label }: CustomTooltipProps) {
 export function RevenueChart({ orgId }: { orgId: Id<"organizations"> }) {
   const [days, setDays] = useState<7 | 14 | 30>(14);
 
-  const { from, to } = useMemo(() => {
-    const now = new Date();
-    const to = startOfDayUTC(now) + 86400_000; // end of today (exclusive)
-    const from = to - days * 86400_000;
-    return { from, to };
+  // Los días se cuentan en hora local: una venta de las 20:00 en Ecuador no pasa al día siguiente
+  const { from, to, tzOffset } = useMemo(() => {
+    const end = new Date();
+    end.setHours(24, 0, 0, 0); // medianoche que cierra hoy (exclusiva)
+    const to = end.getTime();
+    return { from: to - days * 86_400_000, to, tzOffset: end.getTimezoneOffset() };
   }, [days]);
 
-  const data = useQuery(api.reports.dailyRevenue, { orgId, from, to });
+  const data = useQuery(api.reports.dailyRevenue, { orgId, from, to, tzOffset });
 
   const totals = useMemo(() => {
     if (!data) return { ventas: 0, ordenes: 0, total: 0 };
@@ -100,56 +104,44 @@ export function RevenueChart({ orgId }: { orgId: Id<"organizations"> }) {
   );
 
   return (
-    <Card className="p-5 space-y-4">
-      {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <section className="space-y-4" aria-labelledby="revenue-title">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h3 className="font-semibold text-base">Ingresos por día</h3>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Ventas directas + órdenes de trabajo completadas
-          </p>
+          <h2 id="revenue-title" className="text-base font-semibold">Ingresos por día</h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">Ventas completadas y órdenes de trabajo cerradas, sin IVA</p>
         </div>
-        <div className="flex gap-1.5">
-          {RANGES.map((r) => (
-            <Button
-              key={r.days}
-              size="sm"
-              variant={days === r.days ? "default" : "outline"}
-              className="h-7 px-2.5 text-xs"
-              onClick={() => setDays(r.days as 7 | 14 | 30)}
-            >
-              {r.label}
-            </Button>
+        <ToggleGroup value={[String(days)]} onValueChange={(value) => value[0] && setDays(Number(value[0]) as 7 | 14 | 30)} aria-label="Rango de días">
+          {RANGES.map((range) => (
+            <ToggleGroupItem key={range.days} variant="outline" size="sm" value={String(range.days)}>
+              {range.label}
+            </ToggleGroupItem>
           ))}
-        </div>
+        </ToggleGroup>
       </div>
 
-      {/* Summary chips */}
-      <div className="grid grid-cols-3 gap-3">
-        {[
-          { label: "Ventas", value: totals.ventas, color: "text-sky-600" },
-          { label: "Órdenes", value: totals.ordenes, color: "text-violet-600" },
-          { label: "Total", value: totals.total, color: "text-emerald-600" },
-        ].map(({ label, value, color }) => (
-          <div key={label} className="rounded-lg border bg-muted/30 px-3 py-2">
-            <p className="text-[11px] text-muted-foreground">{label}</p>
-            <p className={cn("text-sm font-bold tabular-nums mt-0.5", color)}>
-              {data === undefined ? "…" : formatCurrency(value)}
-            </p>
+      {/* Resumen del rango: leyenda y total en una sola línea */}
+      <dl className="flex flex-wrap items-baseline gap-x-6 gap-y-1 text-sm">
+        {([
+          ["ventas", totals.ventas],
+          ["ordenes", totals.ordenes],
+        ] as const).map(([key, value]) => (
+          <div key={key} className="flex items-center gap-2">
+            <span className="size-2 rounded-full" style={{ backgroundColor: SERIES[key].color }} aria-hidden="true" />
+            <dt className="text-muted-foreground">{SERIES[key].name}</dt>
+            <dd className="font-medium tabular-nums">{data === undefined ? "…" : formatCurrency(value)}</dd>
           </div>
         ))}
-      </div>
+        <div className="flex items-baseline gap-2">
+          <dt className="text-muted-foreground">Total</dt>
+          <dd className="text-base font-semibold tabular-nums">{data === undefined ? "…" : formatCurrency(totals.total)}</dd>
+        </div>
+      </dl>
 
-      {/* Chart */}
-      <div className="h-56">
+      <div className="h-56" role="img" aria-label={`Ingresos de los últimos ${days} días: ${formatCurrency(totals.total)} en total`}>
         {data === undefined ? (
           <div className="flex h-full items-end gap-1.5 px-2">
-            {Array.from({ length: days > 14 ? 15 : days }).map((_, i) => (
-              <div
-                key={i}
-                className="flex-1 animate-pulse rounded-t bg-muted"
-                style={{ height: `${30 + Math.random() * 50}%` }}
-              />
+            {SKELETON_HEIGHTS.slice(0, days > 14 ? 15 : days).map((height, i) => (
+              <div key={i} className="flex-1 animate-pulse rounded-t bg-muted" style={{ height: `${height}%` }} />
             ))}
           </div>
         ) : (
@@ -171,17 +163,12 @@ export function RevenueChart({ orgId }: { orgId: Id<"organizations"> }) {
                 width={52}
               />
               <Tooltip content={<CustomTooltip />} cursor={{ fill: "var(--muted)", opacity: 0.6 }} />
-              <Legend
-                iconType="circle"
-                iconSize={8}
-                wrapperStyle={{ fontSize: 12, paddingTop: 8 }}
-              />
-              <Bar dataKey="ventas" name="Ventas" fill="hsl(199 89% 48%)" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="ordenes" name="Órdenes" fill="hsl(262 80% 60%)" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="ventas" name={SERIES.ventas.name} fill={SERIES.ventas.color} radius={[4, 4, 0, 0]} />
+              <Bar dataKey="ordenes" name={SERIES.ordenes.name} fill={SERIES.ordenes.color} radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         )}
       </div>
-    </Card>
+    </section>
   );
 }

@@ -1,5 +1,6 @@
-import { SidebarProvider, SidebarInset } from "@/components/ui/sidebar";
+import { SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
+import { AppShell } from "@/components/app-shell";
 import { cookies } from "next/headers";
 
 export default async function AppLayout({
@@ -13,9 +14,7 @@ export default async function AppLayout({
   return (
     <SidebarProvider defaultOpen={defaultOpen}>
       <AppSidebar />
-      <SidebarInset className="flex flex-col h-full min-w-0">
-        {children}
-      </SidebarInset>
+      <AppShell>{children}</AppShell>
     </SidebarProvider>
   );
 }

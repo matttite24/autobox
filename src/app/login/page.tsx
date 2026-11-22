@@ -89,7 +89,7 @@ export default function LoginPage() {
               className="flex flex-col items-center gap-4"
               style={{ animation: "scaleIn 0.3s cubic-bezier(0.34,1.56,0.64,1)" }}
             >
-              <div className="text-emerald-500" style={{ animation: "popIn 0.4s cubic-bezier(0.34,1.56,0.64,1) 0.1s both" }}>
+              <div className="text-success-foreground" style={{ animation: "popIn 0.4s cubic-bezier(0.34,1.56,0.64,1) 0.1s both" }}>
                 <CheckmarkCircle02Icon className="size-24 drop-shadow-lg" />
               </div>
               <p className="text-lg font-semibold text-foreground">
@@ -126,7 +126,7 @@ export default function LoginPage() {
           {/* Form */}
           <form onSubmit={handleSubmit} className="px-8 py-6 space-y-4">
             {error && (
-              <div className="rounded-lg bg-destructive/10 border border-destructive/20 px-4 py-3 text-sm text-destructive">
+              <div className="rounded-lg bg-destructive/10 border border-destructive/20 px-4 py-3 text-sm text-destructive-foreground">
                 {error}
               </div>
             )}

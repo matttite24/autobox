@@ -10,7 +10,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { type TemplateRecord } from "@/lib/document-templates";
+import { type BlockTemplate } from "@/lib/block-templates";
 
 export function TemplatePickerDialog({
   open,
@@ -20,8 +20,8 @@ export function TemplatePickerDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  templates: TemplateRecord[];
-  onSelect: (template: TemplateRecord) => void;
+  templates: BlockTemplate[];
+  onSelect: (template: BlockTemplate) => void;
   }) {
   const [selectedId, setSelectedId] = useState(templates[0]?.id ?? "");
 
@@ -45,7 +45,7 @@ export function TemplatePickerDialog({
               }`}
             >
               <div className="font-medium">{template.name}</div>
-              <div className="text-xs text-muted-foreground">{template.kind} · {template.format}</div>
+              <div className="text-xs text-muted-foreground">{template.kind} · {template.blocks.length} bloques</div>
             </button>
           ))}
         </div>

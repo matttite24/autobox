@@ -9,6 +9,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { useAssetConfig } from "@/hooks/use-asset-config";
 
 type RelationResult = {
   client: {
@@ -46,6 +47,7 @@ function Section({
 
 export default function DiagnosticoPage() {
   const { orgId } = useOrg();
+  const assetConfig = useAssetConfig();
   const [documentId, setDocumentId] = useState("");
   const [submittedDocumentId, setSubmittedDocumentId] = useState("");
 
@@ -160,7 +162,7 @@ export default function DiagnosticoPage() {
               </Card>
 
               <Card className="p-5">
-                <Section title="Vehículos" emptyLabel="Sin vehículos relacionados.">
+                <Section title={assetConfig.assetLabelPlural} emptyLabel={`Sin ${assetConfig.assetLabelPlural.toLowerCase()} relacionados.`}>
                   <div className="space-y-2">
                     {result?.relatedVehicles.map((vehicle) => (
                       <div key={vehicle._id} className="flex items-center justify-between rounded-lg border px-3 py-2">
@@ -168,7 +170,7 @@ export default function DiagnosticoPage() {
                           <p className="font-medium">{vehicle.make} {vehicle.model}</p>
                           <p className="text-xs text-muted-foreground">{vehicle.plate}</p>
                         </div>
-                        <Badge variant="secondary">Vehículo</Badge>
+                        <Badge variant="secondary">{assetConfig.assetLabel}</Badge>
                       </div>
                     ))}
                   </div>

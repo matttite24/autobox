@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { toastManager } from "@/components/ui/toast";
 import { useOrg } from "@/components/providers/org-provider";
+import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 
 type ClientRole = "Cliente" | "Proveedor" | "Trabajador";
 
@@ -40,9 +41,11 @@ export type ClientDoc = {
   roles?: ClientRole[];
   name: string;
   documentId?: string;
-  email: string;
+  email?: string;
   phone?: string;
   company?: string;
+  address?: string;
+  notes?: string;
   baseSalary?: number;
   employmentStatus?: "Activo" | "Inactivo";
   hireDate?: number;
@@ -78,6 +81,8 @@ export function ClienteForm({ client, trigger, fixedType, open: openProp, onOpen
     email: client?.email || "",
     phone: client?.phone || "",
     company: client?.company || "",
+    address: client?.address || "",
+    notes: client?.notes || "",
     baseSalary: client?.baseSalary?.toString() || "0",
     employmentStatus: client?.employmentStatus || "Activo",
     hireDate: client?.hireDate ? new Date(client.hireDate).toISOString().slice(0, 10) : "",
@@ -94,6 +99,8 @@ export function ClienteForm({ client, trigger, fixedType, open: openProp, onOpen
     email: formData.email.trim(),
     phone: formData.phone.trim(),
     company: formData.company.trim(),
+    address: formData.address.trim(),
+    notes: formData.notes.trim(),
     baseSalary: Number(formData.baseSalary || "0"),
     employmentStatus: formData.employmentStatus as "Activo" | "Inactivo",
     hireDate: formData.hireDate ? new Date(formData.hireDate).getTime() : undefined,
@@ -107,12 +114,11 @@ export function ClienteForm({ client, trigger, fixedType, open: openProp, onOpen
       await removeClient({ id: client._id });
       toastManager.add({ type: "success", title: "Persona eliminada", description: "El registro ha sido eliminado correctamente." });
       setOpen(false);
-    } catch (err: any) {
-      console.error("Error deleting persona:", err);
+    } catch (error) {
       toastManager.add({
         type: "error",
-        title: "Error al eliminar",
-        description: err?.message || "Hubo un problema al eliminar la persona.",
+        title: "No se pudo eliminar",
+        description: errorMessage(error, "Hubo un problema al eliminar la persona."),
       });
     }
   };
@@ -138,6 +144,8 @@ export function ClienteForm({ client, trigger, fixedType, open: openProp, onOpen
           email: "",
           phone: "",
           company: "",
+          address: "",
+          notes: "",
           baseSalary: "0",
           employmentStatus: "Activo",
           hireDate: "",
@@ -146,12 +154,11 @@ export function ClienteForm({ client, trigger, fixedType, open: openProp, onOpen
         });
       }
       setOpen(false);
-    } catch (err: any) {
-      console.error("Error saving persona:", err);
+    } catch (error) {
       toastManager.add({
         type: "error",
-        title: "Error",
-        description: err?.message || `Hubo un problema al ${isEditing ? "actualizar" : "crear"} la persona.`,
+        title: `No se pudo ${isEditing ? "actualizar" : "crear"}`,
+        description: errorMessage(error, `Hubo un problema al ${isEditing ? "actualizar" : "crear"} la persona.`),
       });
     }
   };
@@ -169,11 +176,8 @@ export function ClienteForm({ client, trigger, fixedType, open: openProp, onOpen
           }
         />
       )}
-      <DrawerPopup
-        variant="inset"
-        className="max-w-md w-full h-full flex flex-col bg-background rounded-l-2xl border-l"
-      >
-        <DrawerHeader className="shrink-0 pt-6 pb-2 px-4 text-left">
+      <DrawerPopup variant="straight" className="w-full sm:max-w-md">
+        <DrawerHeader className="shrink-0 px-6 pb-3 pt-5 text-left">
           <DrawerTitle>{isEditing ? "Editar Persona" : "Nueva Persona"}</DrawerTitle>
           <DrawerDescription>
             {isEditing
@@ -183,7 +187,7 @@ export function ClienteForm({ client, trigger, fixedType, open: openProp, onOpen
         </DrawerHeader>
 
         <div className="flex-1 min-h-0 overflow-y-auto">
-          <form id={formId} onSubmit={handleSubmit} className="space-y-4 px-4 pb-4">
+          <form id={formId} onSubmit={handleSubmit} className="space-y-4 px-6 pb-4">
             {!fixedType && (
               <div className="space-y-2">
                 <Label>Roles</Label>
@@ -248,6 +252,7 @@ export function ClienteForm({ client, trigger, fixedType, open: openProp, onOpen
                 type="email"
                 value={formData.email}
                 onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                placeholder="correo@ejemplo.com (opcional)"
               />
             </div>
             <div className="space-y-2">
@@ -264,6 +269,25 @@ export function ClienteForm({ client, trigger, fixedType, open: openProp, onOpen
                 id={`${formId}-company`}
                 value={formData.company}
                 onChange={(e) => setFormData({ ...formData, company: e.target.value })}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor={`${formId}-address`}>Dirección</Label>
+              <Input
+                id={`${formId}-address`}
+                value={formData.address}
+                onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                placeholder="Calle, ciudad..."
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor={`${formId}-notes`}>Notas</Label>
+              <Textarea
+                id={`${formId}-notes`}
+                value={formData.notes}
+                onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
+                placeholder="Observaciones, preferencias, referencias..."
+                rows={3}
               />
             </div>
             {isTrabajador && (
@@ -325,7 +349,7 @@ export function ClienteForm({ client, trigger, fixedType, open: openProp, onOpen
           </form>
         </div>
 
-        <DrawerFooter className="sticky bottom-0 z-10 shrink-0 flex-row justify-between gap-2 px-4 py-4 border-t mt-4">
+        <DrawerFooter className="shrink-0 flex-row justify-between gap-2 border-t px-6 py-3">
           {isEditing ? (
             <AlertDialog>
               <AlertDialogTrigger render={<Button variant="destructive" type="button">Eliminar</Button>} />

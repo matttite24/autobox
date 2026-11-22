@@ -15,10 +15,10 @@
   --animate-toast-error-odd: toast-error-odd 0.28s cubic-bezier(0.5, 1, 0.89, 1);
   --animate-toast-error-even: toast-error-even 0.28s cubic-bezier(0.5, 1, 0.89, 1);
   --animate-sidebar-enter: sidebar-enter 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
-  --font-heading: var(--font-heading, ui-sans-serif, system-ui, sans-serif);
+  --font-heading: var(--font-geist-sans);
   --animate-caret-blink: 1s ease-out infinite caret-blink;
   --color-code-highlight: var(--code-highlight);
-  --code-foreground: var(--code-foreground);
+  --color-code-foreground: var(--code-foreground);
   --color-code: var(--code);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
@@ -56,6 +56,9 @@
   --color-info-foreground: var(--info-foreground);
   --color-info: var(--info);
   --color-destructive-foreground: var(--destructive-foreground);
+  /* Tipografía: escalones menores a text-xs para etiquetas densas (antes eran text-3xs/text-2xs sueltos) */
+  --text-3xs: 0.625rem;
+  --text-2xs: 0.6875rem;
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -151,13 +154,15 @@
 }
 
 :root {
+  color-scheme: light;
   --destructive-foreground: var(--color-red-700);
-  --info: var(--color-blue-500);
+  /* Rellenos (bg-*): lo bastante oscuros para texto blanco con contraste AA (>= 4.5:1) */
+  --info: var(--color-blue-600);
   --info-foreground: var(--color-blue-700);
-  --success: var(--color-emerald-500);
-  --success-foreground: var(--color-emerald-700);
+  --success: var(--color-emerald-800);
+  --success-foreground: var(--color-emerald-800);
   --warning: var(--color-amber-500);
-  --warning-foreground: var(--color-amber-700);
+  --warning-foreground: var(--color-amber-800);
   --background: var(--color-white);
   --foreground: var(--color-neutral-800);
   --card: var(--color-white);
@@ -169,37 +174,38 @@
   --secondary: --alpha(var(--color-black) / 4%);
   --secondary-foreground: var(--color-neutral-800);
   --muted: --alpha(var(--color-black) / 4%);
-  --muted-foreground: color-mix(in srgb, var(--color-neutral-500) 90%, var(--color-black));
+  --muted-foreground: color-mix(in srgb, var(--color-neutral-500) 85%, var(--color-black));
   --accent: --alpha(var(--color-black) / 4%);
   --accent-foreground: var(--color-neutral-800);
-  --destructive: var(--color-red-500);
+  --destructive: var(--color-red-600);
   --border: --alpha(var(--color-black) / 8%);
-  --input: --alpha(var(--color-black) / 10%);
-  --ring: var(--color-neutral-400);
+  --input: --alpha(var(--color-black) / 16%);
+  --ring: var(--color-neutral-500);
   --chart-1: var(--color-orange-600);
   --chart-2: var(--color-teal-600);
   --chart-3: var(--color-cyan-900);
   --chart-4: var(--color-amber-400);
   --chart-5: var(--color-amber-500);
   --radius: 0.625rem;
-  --sidebar: var(--color-neutral-50);
-  --sidebar-foreground: color-mix(in srgb, var(--color-neutral-800) 64%, var(--sidebar));
+  --sidebar: var(--color-neutral-100);
+  --sidebar-foreground: color-mix(in srgb, var(--color-neutral-800) 78%, var(--sidebar));
   --sidebar-primary: var(--color-neutral-800);
   --sidebar-primary-foreground: var(--color-neutral-50);
-  --sidebar-accent: --alpha(var(--color-black) / 4%);
+  --sidebar-accent: --alpha(var(--color-black) / 7%);
   --sidebar-accent-foreground: var(--color-neutral-800);
-  --sidebar-border: --alpha(var(--color-black) / 6%);
-  --sidebar-ring: var(--color-neutral-400);
+  --sidebar-border: --alpha(var(--color-black) / 8%);
+  --sidebar-ring: var(--color-neutral-500);
   --code: var(--color-white);
   --code-foreground: var(--foreground);
   --code-highlight: --alpha(var(--color-black) / 4%);
 }
 
 .dark {
+  color-scheme: dark;
   --destructive-foreground: var(--color-red-400);
-  --info: var(--color-blue-500);
+  --info: var(--color-blue-600);
   --info-foreground: var(--color-blue-400);
-  --success: var(--color-emerald-500);
+  --success: var(--color-emerald-700);
   --success-foreground: var(--color-emerald-400);
   --warning: var(--color-amber-500);
   --warning-foreground: var(--color-amber-400);
@@ -214,23 +220,23 @@
   --secondary: --alpha(var(--color-white) / 4%);
   --secondary-foreground: var(--color-neutral-100);
   --muted: --alpha(var(--color-white) / 4%);
-  --muted-foreground: color-mix(in srgb, var(--color-neutral-500) 90%, var(--color-white));
+  --muted-foreground: color-mix(in srgb, var(--color-neutral-500) 80%, var(--color-white));
   --accent: --alpha(var(--color-white) / 4%);
   --accent-foreground: var(--color-neutral-100);
-  --destructive: color-mix(in srgb, var(--color-red-500) 90%, var(--color-white));
+  --destructive: var(--color-red-600);
   --border: --alpha(var(--color-white) / 6%);
-  --input: --alpha(var(--color-white) / 8%);
+  --input: --alpha(var(--color-white) / 14%);
   --ring: var(--color-neutral-500);
   --chart-1: var(--color-blue-700);
   --chart-2: var(--color-emerald-500);
   --chart-3: var(--color-amber-500);
   --chart-4: var(--color-purple-500);
   --chart-5: var(--color-rose-500);
-  --sidebar: color-mix(in srgb, var(--color-neutral-950) 97%, var(--color-white));
+  --sidebar: var(--color-neutral-950);
   --sidebar-foreground: color-mix(in srgb, var(--color-neutral-100) 64%, var(--sidebar));
   --sidebar-primary: var(--color-neutral-100);
   --sidebar-primary-foreground: var(--color-neutral-800);
-  --sidebar-accent: --alpha(var(--color-white) / 4%);
+  --sidebar-accent: --alpha(var(--color-white) / 8%);
   --sidebar-accent-foreground: var(--color-neutral-100);
   --sidebar-border: --alpha(var(--color-white) / 5%);
   --sidebar-ring: var(--color-neutral-400);
@@ -250,11 +256,31 @@
     font-family: var(--font-mono);
   }
   html {
-    @apply font-sans font-sans font-mono;
+    @apply font-sans antialiased;
+  }
+}
+
+/* Respeta la preferencia de movimiento reducido del sistema */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 
 @layer components {
+  /* Movimiento ligero de íconos sin versión animada (NudgeIcon): solo al pasar el cursor o enfocar */
+  @keyframes icon-drive {
+    0%, 100% { transform: translateX(0); }
+    35% { transform: translateX(2.5px); }
+    65% { transform: translateX(-0.75px); }
+  }
+  [data-nudge="drive"][data-playing] { animation: icon-drive 0.7s ease-in-out; }
+
   .template-editor-content {
     line-height: 1.6;
   }

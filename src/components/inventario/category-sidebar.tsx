@@ -10,54 +10,19 @@ import {
   DrawerHeader,
   DrawerTitle,
   DrawerDescription,
-  DrawerPanel,
   DrawerFooter,
   DrawerClose,
 } from "@/components/ui/drawer";
 import {
+  Cancel01Icon,
   FolderOpenIcon,
   PencilEdit01Icon,
   Tag01Icon,
   PackageIcon,
-  Alert01Icon,
-  Task01Icon,
-  Clock01Icon,
   ContactBookIcon,
-  UserCircleIcon,
 } from "hugeicons-react";
 import { Id } from "@convex/_generated/dataModel";
 import type { Doc } from "@convex/_generated/dataModel";
-
-const SMART_FILTERS = [
-  {
-    id: "filter:sin-stock",
-    label: "Sin Stock",
-    icon: Alert01Icon,
-    color: "text-red-500",
-    activeBg: "bg-red-100 text-red-700 dark:bg-red-900/50 dark:text-red-300",
-  },
-  {
-    id: "filter:bajo-stock",
-    label: "Bajo Stock",
-    icon: Task01Icon,
-    color: "text-amber-500",
-    activeBg: "bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300",
-  },
-  {
-    id: "filter:sin-proveedor",
-    label: "Sin proveedor",
-    icon: UserCircleIcon,
-    color: "text-purple-500",
-    activeBg: "bg-purple-100 text-purple-700 dark:bg-purple-900/50 dark:text-purple-300",
-  },
-  {
-    id: "filter:nuevos",
-    label: "Recientes",
-    icon: Clock01Icon,
-    color: "text-sky-500",
-    activeBg: "bg-sky-100 text-sky-700 dark:bg-sky-900/50 dark:text-sky-300",
-  },
-] as const;
 
 type Supplier = Pick<Doc<"clients">, "_id" | "name">;
 
@@ -155,56 +120,36 @@ export function CategorySidebar({
       <div className="hidden md:flex h-full w-56 shrink-0">
         <div className="flex h-full w-full flex-col gap-5 p-0">
 
-          {/* Filtros rápidos */}
+          {/* Los filtros rápidos (sin stock, bajo stock…) viven en la segunda fila del encabezado */}
           <div className="flex flex-col gap-1.5">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground px-1">
-              Filtros
-            </h2>
             <div className="flex flex-col gap-0.5">
-              {SMART_FILTERS.map((filter) => {
-                const Icon = filter.icon;
-                const isActive = selectedCategoryId === filter.id;
-                return (
-                  <button
-                    key={filter.id}
-                    onClick={() => onSelectCategory(isActive ? "all" : filter.id)}
-                    className={cn(
-                      "flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm transition-colors w-full",
-                      isActive
-                        ? filter.activeBg + " font-medium"
-                        : "hover:bg-muted text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    <Icon className={cn("size-4 shrink-0", isActive ? "" : filter.color)} />
-                    <span className="truncate leading-none">{filter.label}</span>
-                  </button>
-                );
-              })}
-
               {/* Por Proveedor */}
               <button
                 onClick={() => setSupplierDrawerOpen(true)}
                 className={cn(
                   "flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm transition-colors w-full",
                   supplierFilter !== "all"
-                    ? "bg-indigo-100 text-indigo-700 dark:bg-indigo-900/50 dark:text-indigo-300 font-medium"
+                    ? "bg-info/10 text-info-foreground font-medium"
                     : "hover:bg-muted text-muted-foreground hover:text-foreground"
                 )}
               >
-                <ContactBookIcon className={cn("size-4 shrink-0", supplierFilter !== "all" ? "" : "text-indigo-500")} />
+                <ContactBookIcon className="size-4 shrink-0" />
                 <span className="flex-1 truncate leading-none">
                   {supplierFilter !== "all" && selectedSupplier
                     ? selectedSupplier.name
                     : "Por Proveedor"}
                 </span>
                 {supplierFilter !== "all" && (
-                  <button
+                  <span
+                    role="button"
+                    tabIndex={0}
                     onClick={(e) => { e.stopPropagation(); onSelectSupplier("all"); }}
-                    className="ml-auto text-xs leading-none hover:text-destructive transition-colors"
-                    aria-label="Quitar filtro"
+                    onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); onSelectSupplier("all"); } }}
+                    className="ml-auto rounded p-0.5 transition-colors hover:bg-foreground/10"
+                    aria-label="Quitar filtro de proveedor"
                   >
-                    ✕
-                  </button>
+                    <Cancel01Icon className="size-3.5" />
+                  </span>
                 )}
               </button>
             </div>
@@ -249,23 +194,27 @@ function CategoriesList({
       <div key={category._id} className="flex flex-col w-full">
         <div
           className={cn(
-            "group flex items-center justify-between px-2 py-1.5 rounded-md cursor-pointer transition-colors text-sm",
+            "group flex items-center justify-between rounded-md transition-colors text-sm",
             isSelected
-              ? "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300 font-medium"
+              ? "bg-info/10 text-info-foreground font-medium"
               : "hover:bg-muted text-muted-foreground hover:text-foreground"
           )}
-          style={{ paddingLeft: `${level * 16 + 8}px` }}
-          onClick={(e) => { e.stopPropagation(); onSelectCategory(category._id); }}
+          style={{ paddingLeft: `${level * 16}px` }}
         >
-          <div className="flex items-center gap-2 flex-1 overflow-hidden">
-            {hasChildren ? <FolderOpenIcon className="size-4 text-blue-500" /> : <Tag01Icon className="size-3.5 opacity-50 ml-0.5" />}
+          <button
+            type="button"
+            aria-pressed={isSelected}
+            onClick={() => onSelectCategory(category._id)}
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          >
+            {hasChildren ? <FolderOpenIcon className="size-4 shrink-0" /> : <Tag01Icon className="ml-0.5 size-3.5 shrink-0 opacity-50" />}
             <span className="truncate">{category.name}</span>
-          </div>
-          <div className="opacity-0 group-hover:opacity-100 transition-opacity" onClick={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}>
+          </button>
+          <div className="pr-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100" onClick={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}>
             <CategoryForm
               category={category}
               trigger={
-                <Button type="button" variant="ghost" size="icon-sm" className="h-6 w-6"
+                <Button type="button" variant="ghost" size="icon-sm" className="h-6 w-6" aria-label={`Editar categoría ${category.name}`}
                   onClick={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}>
                   <PencilEdit01Icon className="size-3.5" />
                 </Button>
@@ -293,7 +242,7 @@ function CategoriesList({
           className={cn(
             "flex items-center gap-2 px-2 py-1.5 rounded-md transition-colors text-sm w-full text-left",
             selectedCategoryId === "all"
-              ? "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300 font-medium"
+              ? "bg-info/10 text-info-foreground font-medium"
               : "hover:bg-muted text-muted-foreground hover:text-foreground"
           )}
           onClick={() => onSelectCategory("all")}

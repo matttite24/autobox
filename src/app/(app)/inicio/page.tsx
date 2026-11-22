@@ -1,125 +1,40 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import {
-  PlusSignIcon,
-  ContactBookIcon,
-  ShoppingCart01Icon,
-  Car01Icon,
-  Wrench01Icon,
-  Settings01Icon,
-  Task01Icon,
-  DashboardSpeed01Icon,
-  PaintBoardIcon,
-  Tag01Icon,
-} from "hugeicons-react";
 
+import { AppHeader } from "@/components/app-header";
 import { DailyCashWidget } from "@/components/finanzas/daily-cash-widget";
 import { RevenueChartWidget } from "@/components/reports/revenue-chart-widget";
 import { OnboardingChecklist } from "@/components/onboarding/onboarding-checklist";
 import { GreetingMessage } from "./greeting";
-import { SidebarTrigger } from "@/components/ui/sidebar";
+import { QuickActions } from "./quick-actions";
 
 export const metadata: Metadata = {
   title: "Inicio - Autobox",
   description: "Panel de inicio del sistema",
 };
 
-const quickActions = [
-  {
-    label: "Nueva orden",
-    href: "/ordenes?new=1",
-    icon: PlusSignIcon,
-    tone: "from-sky-500/15 to-sky-500/5",
-    description: "Crear una nueva orden de servicio",
-  },
-  {
-    label: "Nueva venta",
-    href: "/ventas?new=1",
-    icon: ShoppingCart01Icon,
-    tone: "from-emerald-500/15 to-emerald-500/5",
-    description: "Registrar una venta directa",
-  },
-  {
-    label: "Nueva persona",
-    href: "/clientes?new=1",
-    icon: ContactBookIcon,
-    tone: "from-amber-500/15 to-amber-500/5",
-    description: "Añadir cliente o proveedor",
-  },
-];
-
 export default function InicioPage() {
   return (
-    <main className="relative isolate flex min-h-screen flex-1 flex-col items-center px-4 py-8 sm:px-6">
-      <div className="absolute left-4 top-4 z-50 md:hidden">
-        <SidebarTrigger className="h-10 w-10 border bg-background/50 backdrop-blur-sm" />
-      </div>
+    // El contenedor del layout ya es el <main>: aquí solo se organiza el contenido
+    <div className="flex h-full min-w-0 flex-col">
+      <AppHeader title="Inicio" mobileTitle="Inicio" />
 
-      <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden opacity-[0.045] dark:opacity-[0.055]">
-        <Car01Icon          className="absolute text-foreground" style={{ width: 120, height: 120, top: "8%",  left: "6%" }} />
-        <Wrench01Icon       className="absolute text-foreground" style={{ width: 80,  height: 80,  top: "5%",  left: "38%" }} />
-        <Settings01Icon     className="absolute text-foreground" style={{ width: 100, height: 100, top: "12%", right: "8%" }} />
-        <DashboardSpeed01Icon className="absolute text-foreground" style={{ width: 90, height: 90, top: "42%", left: "3%" }} />
-        <Tag01Icon          className="absolute text-foreground" style={{ width: 70,  height: 70,  top: "38%", left: "28%" }} />
-        <Task01Icon         className="absolute text-foreground" style={{ width: 85,  height: 85,  top: "35%", right: "5%" }} />
-        <PaintBoardIcon     className="absolute text-foreground" style={{ width: 75,  height: 75,  bottom: "12%", left: "12%" }} />
-        <Car01Icon          className="absolute text-foreground" style={{ width: 60,  height: 60,  bottom: "8%",  left: "44%" }} />
-        <Wrench01Icon       className="absolute text-foreground" style={{ width: 95,  height: 95,  bottom: "10%", right: "6%" }} />
-      </div>
-
-      <div className="relative z-10 w-full max-w-4xl space-y-6 sm:space-y-8 pt-12 md:pt-8 pb-10">
-        <section
-          className="animate-in fade-in slide-in-from-bottom-4 duration-700"
-          style={{ animationFillMode: "both", animationDelay: "0ms" }}
-        >
-          <div className="text-left">
-            <h1 className="text-balance">
+      <div className="flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-5xl space-y-8 px-6 py-8">
+          <section className="flex flex-wrap items-end justify-between gap-4">
+            <h1>
               <GreetingMessage />
             </h1>
-          </div>
-        </section>
+            <QuickActions />
+          </section>
 
-        <section>
           <OnboardingChecklist />
-        </section>
 
-        <section className="grid gap-6 grid-cols-1 md:grid-cols-2 items-stretch">
-          <div
-            className="w-full animate-in fade-in slide-in-from-bottom-4 duration-700"
-            style={{ animationFillMode: "both", animationDelay: "160ms" }}
-          >
+          <div className="grid items-stretch gap-6 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
             <DailyCashWidget />
+            <RevenueChartWidget />
           </div>
-
-          <div className="flex flex-col gap-2.5 h-full justify-between">
-            {quickActions.map((action, index) => {
-              const Icon = action.icon;
-              return (
-                <Link
-                  key={action.label}
-                  href={action.href}
-                  className="group flex flex-1 items-center gap-3 rounded-[1.25rem] border border-border/60 bg-card px-4 py-3 transition-all duration-150 hover:border-primary/30 hover:shadow-sm animate-in fade-in slide-in-from-bottom-4 duration-700"
-                  style={{ animationFillMode: "both", animationDelay: `${160 + index * 80}ms` }}
-                >
-                  <div className={`flex size-10 shrink-0 items-center justify-center rounded-xl border border-border/60 bg-gradient-to-br ${action.tone} text-foreground`}>
-                    <Icon className="size-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-foreground">{action.label}</p>
-                    <p className="text-[13px] text-muted-foreground">{action.description}</p>
-                  </div>
-                </Link>
-              );
-            })}
-          </div>
-        </section>
-        <section
-          className="animate-in fade-in slide-in-from-bottom-4 duration-700"
-          style={{ animationFillMode: "both", animationDelay: "400ms" }}
-        >
-          <RevenueChartWidget />
-        </section>
+        </div>
       </div>
-    </main>
+    </div>
   );
 }

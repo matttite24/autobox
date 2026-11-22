@@ -44,6 +44,7 @@ import { useDebounce } from "@/hooks/use-debounce";
 import PresetCalendar from "@/components/p-calendar-21";
 import { TransactionDetailsSheet } from "@/components/finanzas/transaction-details-sheet";
 import { Calendar } from "@/components/ui/calendar";
+import * as money from "@convex/lib/money";
 
 type PaymentMethod = "Efectivo" | "Tarjeta" | "Transferencia" | "Banco";
 type TransactionKind = "Cobro" | "Egreso" | "Anticipo" | "Liquidación" | "Movimiento bancario" | "Ajuste" | "Pago" | "Gasto";
@@ -93,22 +94,18 @@ type PaymentNetworkItem = {
 };
 
 const KIND_COLORS: Record<TransactionKind, string> = {
-  Cobro: "border-emerald-500/30 bg-emerald-500/8",
-  Egreso: "border-rose-500/30 bg-rose-500/8",
-  Anticipo: "border-orange-500/30 bg-orange-500/8",
-  Pago: "border-rose-500/30 bg-rose-500/8",
-  Gasto: "border-rose-500/30 bg-rose-500/8",
-  "Liquidación": "border-cyan-500/30 bg-cyan-500/8",
-  "Movimiento bancario": "border-amber-500/30 bg-amber-500/8",
-  Ajuste: "border-zinc-500/30 bg-zinc-500/8",
+  Cobro: "border-success/30 bg-success/8",
+  Egreso: "border-destructive/30 bg-destructive/8",
+  Anticipo: "border-warning/30 bg-warning/8",
+  Pago: "border-destructive/30 bg-destructive/8",
+  Gasto: "border-destructive/30 bg-destructive/8",
+  "Liquidación": "border-info/30 bg-info/8",
+  "Movimiento bancario": "border-warning/30 bg-warning/8",
+  Ajuste: "border-border bg-muted",
 };
 
 function formatMoney(value: number) {
-  return new Intl.NumberFormat("es-EC", {
-    style: "currency",
-    currency: "USD",
-    maximumFractionDigits: 2,
-  }).format(value);
+  return money.format(value);
 }
 
 function methodLabel(method: PaymentMethod | "Banco") {
@@ -415,8 +412,8 @@ export default function FinanzasPage() {
               className={cn(
                 "flex flex-col gap-2 rounded-3xl border p-3 sm:p-4 transition-colors",
                 cashSessionState.open
-                  ? "border-emerald-500/20 bg-emerald-500/5"
-                  : "border-zinc-200 bg-zinc-100/70 text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/40 dark:text-zinc-400",
+                  ? "border-success/20 bg-success/5"
+                  : "border-border bg-muted/70 text-muted-foreground",
               )}
               role="button"
               tabIndex={0}
@@ -452,11 +449,11 @@ export default function FinanzasPage() {
 
               <div className="grid gap-2 sm:grid-cols-2">
                 <div className="rounded-xl border bg-muted/20 px-3 py-2">
-                  <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Efectivo</p>
+                  <p className="text-3xs uppercase tracking-wide text-muted-foreground">Efectivo</p>
                   <p className="mt-0.5 text-base font-semibold">{formatMoney(summary.efectivo)}</p>
                 </div>
                 <div className="rounded-xl border bg-muted/20 px-3 py-2">
-                  <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Saldo total</p>
+                  <p className="text-3xs uppercase tracking-wide text-muted-foreground">Saldo total</p>
                   <p className="mt-0.5 text-base font-semibold">{formatMoney(summary.closing)}</p>
                 </div>
               </div>
@@ -483,20 +480,20 @@ export default function FinanzasPage() {
                     <Badge
                       variant={bank.status === "Activo" ? "default" : "secondary"}
                       className={cn(
-                        "h-4.5 px-1.5 text-[8px]",
+                        "h-4.5 px-1.5 text-3xs",
                         bank.status === "Activo"
-                          ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                          : "border-zinc-500/30 bg-zinc-500/10 text-zinc-700 dark:text-zinc-300",
+                          ? "border-success/30 bg-success/10 text-success-foreground"
+                          : "border-border bg-muted text-foreground",
                       )}
                     >
                       {bank.status}
                     </Badge>
-                    <span className="text-[9px] uppercase tracking-wide text-muted-foreground">Saldo</span>
+                    <span className="text-3xs uppercase tracking-wide text-muted-foreground">Saldo</span>
                   </div>
                   <div className="mt-1 flex items-center justify-between gap-2">
                     <div className="min-w-0">
                       <p className="truncate text-[12px] font-semibold leading-tight">{bank.name}</p>
-                      <p className="mt-0.5 truncate text-[10px] text-muted-foreground">
+                      <p className="mt-0.5 truncate text-3xs text-muted-foreground">
                         {[bank.bankName, bank.accountNumber].filter(Boolean).join(" · ") || "Cuenta bancaria"}
                       </p>
                     </div>
@@ -550,7 +547,7 @@ export default function FinanzasPage() {
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
                       <p className="truncate text-[12px] font-semibold leading-tight">{network.name}</p>
-                      <p className="mt-0.5 truncate text-[10px] text-muted-foreground">
+                      <p className="mt-0.5 truncate text-3xs text-muted-foreground">
                         {network.alias || "Sin alias"} · Comisión {network.commissionRate.toFixed(2)}%
                       </p>
                     </div>
@@ -558,19 +555,19 @@ export default function FinanzasPage() {
                       {formatMoney(network.currentBalance ?? 0)}
                     </p>
                   </div>
-                  <div className="mt-1 flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
+                  <div className="mt-1 flex items-center justify-between gap-2 text-3xs text-muted-foreground">
                     <span
                       className={cn(
-                        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-medium",
+                        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-3xs font-medium",
                         network.status === "Activo"
-                          ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                          : "bg-zinc-500/10 text-zinc-700 dark:text-zinc-300",
+                          ? "bg-success/10 text-success-foreground"
+                          : "bg-muted text-foreground",
                       )}
                     >
                       <span
                         className={cn(
                           "size-1.5 rounded-full",
-                          network.status === "Activo" ? "bg-emerald-500" : "bg-zinc-400",
+                          network.status === "Activo" ? "bg-success" : "bg-muted-foreground/50",
                         )}
                       />
                       {network.status}
@@ -642,7 +639,7 @@ export default function FinanzasPage() {
                   </div>
                   <div className="flex items-center justify-between gap-4 sm:justify-end">
                     <div className="text-right">
-                      <p className={cn("text-lg font-semibold", tx.flow === "Ingreso" ? "text-emerald-600" : "text-rose-600")}>
+                      <p className={cn("text-lg font-semibold", tx.flow === "Ingreso" ? "text-success-foreground" : "text-destructive-foreground")}>
                         {tx.flow === "Ingreso" ? "+" : "-"}
                         {formatMoney(tx.amount)}
                       </p>
@@ -741,7 +738,7 @@ export default function FinanzasPage() {
                 <div className="grid gap-3 text-sm">
                   <div className="flex items-center justify-between gap-3">
                     <span className="text-muted-foreground">Efectivo del día</span>
-                    <span className="font-medium text-emerald-600">{formatMoney(summary.efectivo > 0 ? summary.efectivo : 0)}</span>
+                    <span className="font-medium text-success-foreground">{formatMoney(summary.efectivo > 0 ? summary.efectivo : 0)}</span>
                   </div>
                   <div className="mt-2 flex items-center justify-between gap-3 border-t pt-3">
                     <span className="font-medium">Saldo de cierre</span>
@@ -809,7 +806,7 @@ export default function FinanzasPage() {
                     </select>
                   </div>
                   <div className="rounded-2xl border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
-                    <span className="block text-[11px] uppercase tracking-wide text-muted-foreground/80">
+                    <span className="block text-2xs uppercase tracking-wide text-muted-foreground/80">
                       Saldo disponible
                     </span>
                     <span className="mt-1 block text-sm font-semibold text-foreground">

@@ -6,19 +6,17 @@ import { api } from "@convex/_generated/api";
 import { useOrg } from "@/components/providers/org-provider";
 import { cn } from "@/lib/utils";
 import { ArrowRight01Icon } from "hugeicons-react";
+import * as money from "@convex/lib/money";
 
-function formatMoney(value: number) {
-  return new Intl.NumberFormat("es-EC", {
-    style: "currency",
-    currency: "USD",
-    maximumFractionDigits: 2,
-  }).format(value);
-}
-
+/**
+ * Caja del día en una línea de lectura: estado, efectivo y saldo. Toda la tarjeta lleva a Finanzas.
+ * Con la caja abierta se tiñe de verde suave (es lo que importa saber al entrar); cerrada, queda neutra.
+ */
 export function DailyCashWidget() {
   const { orgId } = useOrg();
   const { isAuthenticated } = useConvexAuth();
 
+  // Día local del navegador
   const todayStart = new Date().setHours(0, 0, 0, 0);
   const todayEnd = new Date().setHours(23, 59, 59, 999);
 
@@ -34,54 +32,43 @@ export function DailyCashWidget() {
   const closing = dashboard?.totals?.closing ?? 0;
 
   return (
-    <Link href="/finanzas" className="group block w-full h-full focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-[1.25rem]">
-      <div
-        className={cn(
-          "flex flex-col gap-5 rounded-[1.25rem] border p-6 w-full shadow-sm h-full transition-colors",
-          isOpen
-            ? "border-emerald-500/20 bg-emerald-500/5 group-hover:border-emerald-500/40"
-            : "border-zinc-200 bg-zinc-100/70 text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/40 dark:text-zinc-400 group-hover:border-zinc-300 dark:group-hover:border-zinc-700"
-        )}
-      >
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1">
-            <p className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Caja diaria</p>
-            {isOpen && openingDate ? (
-              <div className="text-sm font-medium text-foreground">
-                <p>Abierta el {new Date(openingDate).toLocaleDateString("es-EC")}</p>
-                {openedBy ? <p className="text-xs text-muted-foreground font-normal">Por {openedBy}</p> : null}
-              </div>
-            ) : (
-              <p className="text-sm font-medium text-muted-foreground">La caja está cerrada.</p>
-            )}
-          </div>
-
-          <span className={cn(
-            "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium shrink-0",
-            isOpen
-              ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300"
-              : "bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400"
-          )}>
-            {isOpen ? "Abierta" : "Cerrada"}
-          </span>
+    <Link
+      href="/finanzas"
+      className={cn(
+        "group flex h-full flex-col gap-5 rounded-xl border p-5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50",
+        isOpen ? "border-success/25 bg-success/5 hover:border-success/40" : "bg-card hover:border-foreground/20",
+      )}
+    >
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h2 className="text-sm font-semibold">Caja diaria</h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {isOpen && openingDate
+              ? `Abierta el ${new Date(openingDate).toLocaleDateString("es-EC")}${openedBy ? ` por ${openedBy}` : ""}`
+              : "La caja está cerrada"}
+          </p>
         </div>
-
-        <div className="grid gap-3 grid-cols-2 mt-auto pt-2">
-          <div className="rounded-xl border border-border/60 bg-muted/20 px-4 py-3">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Efectivo hoy</p>
-            <p className="text-lg font-bold text-foreground mt-1">{formatMoney(efectivo)}</p>
-          </div>
-          <div className="rounded-xl border border-border/60 bg-muted/20 px-4 py-3">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Saldo actual</p>
-            <p className="text-lg font-bold text-foreground mt-1">{formatMoney(closing)}</p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-1.5 text-xs text-muted-foreground group-hover:text-foreground transition-colors mt-auto pt-1 border-t border-border/40">
-          <ArrowRight01Icon className="size-3.5" />
-          <span>{isOpen ? "Ir a Finanzas para gestionar la caja" : "Ir a Finanzas para abrir la caja"}</span>
-        </div>
+        <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium">
+          <span className={cn("size-1.5 rounded-full", isOpen ? "bg-success" : "bg-muted-foreground")} aria-hidden="true" />
+          {isOpen ? "Abierta" : "Cerrada"}
+        </span>
       </div>
+
+      <dl className="grid grid-cols-2 gap-4">
+        <div>
+          <dt className="text-xs text-muted-foreground">Efectivo hoy</dt>
+          <dd className="mt-0.5 text-xl font-semibold tabular-nums">{money.format(efectivo)}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted-foreground">Saldo actual</dt>
+          <dd className="mt-0.5 text-xl font-semibold tabular-nums">{money.format(closing)}</dd>
+        </div>
+      </dl>
+
+      <span className="mt-auto flex items-center gap-1.5 text-xs text-muted-foreground transition-colors group-hover:text-foreground">
+        {isOpen ? "Gestionar la caja en Finanzas" : "Abrir la caja en Finanzas"}
+        <ArrowRight01Icon className="size-3.5" aria-hidden="true" />
+      </span>
     </Link>
   );
 }

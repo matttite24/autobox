@@ -82,7 +82,7 @@ export function DatilInvoiceModal({
         <div className="space-y-3 rounded-lg border bg-muted/20 p-4 text-sm">
           <div className="flex items-center justify-between">
             <span className="font-medium">{label}</span>
-            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-emerald-700">
+            <span className="rounded-full bg-success/10 px-2 py-0.5 text-3xs font-semibold uppercase text-success-foreground">
               Facturar
             </span>
           </div>
@@ -98,7 +98,7 @@ export function DatilInvoiceModal({
         </div>
 
         {!(orgSettings?.datilApiKey && orgSettings?.datilCertPassword) && (
-          <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          <div className="rounded-md border border-warning/25 bg-warning/10 px-3 py-2 text-xs text-warning-foreground">
             Las credenciales de Datil no están configuradas.{" "}
             <a href="/ajustes?section=facturacion" className="font-medium underline underline-offset-2">
               Configúralas en Ajustes

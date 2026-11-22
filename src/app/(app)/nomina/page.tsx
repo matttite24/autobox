@@ -39,6 +39,7 @@ import {
 } from "@/components/ui/drawer";
 import { toastManager } from "@/components/ui/toast";
 import { Plus, Trash2 } from "lucide-react";
+import * as money from "@convex/lib/money";
 
 type Status = "Borrador" | "Confirmado" | "Pagado" | "Anulado";
 type PayrollRun = {
@@ -74,8 +75,8 @@ type PayrollPayment = {
 };
 type PayrollDetails = { run: PayrollRun; payments: PayrollPayment[]; banks: Bank[] };
 
-function money(value: number) {
-  return new Intl.NumberFormat("es-EC", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(value || 0);
+function formatCurrency(value: number) {
+  return money.format(value || 0);
 }
 
 function deductions(payment: PayrollPayment) {
@@ -299,21 +300,21 @@ export default function NominaPage() {
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Periodo</p>
+                      <p className="text-3xs uppercase tracking-wide text-muted-foreground">Periodo</p>
                       <h3 className="truncate text-sm font-semibold leading-tight">
                         {MONTHS[run.periodMonth - 1]} {run.periodYear}
                       </h3>
                     </div>
                     <Badge
                       variant={run.status === "Borrador" ? "secondary" : run.status === "Confirmado" ? "default" : "outline"}
-                      className="h-4.5 shrink-0 px-1.5 text-[8px]"
+                      className="h-4.5 shrink-0 px-1.5 text-3xs"
                     >
                       {run.status}
                     </Badge>
                   </div>
                   <div className="mt-3 flex items-center justify-between gap-3 text-sm">
                     <span className="text-muted-foreground">Total a pagar</span>
-                    <span className="font-semibold">{money(run.totalNet)}</span>
+                    <span className="font-semibold">{formatCurrency(run.totalNet)}</span>
                   </div>
                   <div className="mt-1 flex items-center justify-between gap-3 text-xs text-muted-foreground">
                     <span>Creado</span>
@@ -350,11 +351,11 @@ export default function NominaPage() {
                       </Badge>
                     </div>
                     <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
-                      <span>Sueldos {money(details.run.totalSalary)}</span>
-                      <span>Ingresos {money(details.run.totalIncome)}</span>
-                      <span>Descuentos {money(details.run.totalManualDeductions)}</span>
-                      <span>Anticipos {money(details.run.totalAdvances)}</span>
-                      <span className="font-medium text-foreground">Neto {money(details.run.totalNet)}</span>
+                      <span>Sueldos {formatCurrency(details.run.totalSalary)}</span>
+                      <span>Ingresos {formatCurrency(details.run.totalIncome)}</span>
+                      <span>Descuentos {formatCurrency(details.run.totalManualDeductions)}</span>
+                      <span>Anticipos {formatCurrency(details.run.totalAdvances)}</span>
+                      <span className="font-medium text-foreground">Neto {formatCurrency(details.run.totalNet)}</span>
                     </div>
                   </div>
                   <div className="flex flex-wrap items-start gap-2 lg:justify-end">
@@ -377,10 +378,10 @@ export default function NominaPage() {
                 {pagedPayments.map((payment) => (
                   <div key={payment._id} className="grid min-w-[820px] grid-cols-[1.4fr_.7fr_.7fr_.9fr_.8fr_.8fr_1fr] items-center border-b px-3 py-2 text-sm">
                     <span className="font-medium">{payment.workerName}</span>
-                    <span>{money(payment.salaryAmount)}</span>
-                    <span>{money(payment.incomeAmount)}</span>
-                    <span>{money(deductions(payment))}</span>
-                    <span>{money(payment.netAmount)}</span>
+                    <span>{formatCurrency(payment.salaryAmount)}</span>
+                    <span>{formatCurrency(payment.incomeAmount)}</span>
+                    <span>{formatCurrency(deductions(payment))}</span>
+                    <span>{formatCurrency(payment.netAmount)}</span>
                     <Badge>{payment.status}</Badge>
                     <div className="flex justify-end gap-2">
                       <Button size="sm" variant="outline" onClick={() => openPayment(payment)}>Abrir</Button>
@@ -569,7 +570,7 @@ export default function NominaPage() {
             <div className="grid gap-2">
               <div className="flex items-center justify-between gap-3">
                 <Label>Movimientos registrados</Label>
-                <span className="text-xs text-muted-foreground">Neto {money(selectedPayment?.netAmount ?? 0)}</span>
+                <span className="text-xs text-muted-foreground">Neto {formatCurrency(selectedPayment?.netAmount ?? 0)}</span>
               </div>
               {(selectedPayment?.adjustments ?? []).length || (selectedPayment?.advances ?? []).length ? (
                 [...(selectedPayment?.adjustments ?? []).map((item, index) => ({
@@ -614,14 +615,14 @@ export default function NominaPage() {
                         className="mt-0.5"
                       />
                     ) : (
-                      <span className={cn("mt-1 size-2 rounded-full", item.kind === "Ingreso" ? "bg-emerald-500" : "bg-destructive")} />
+                      <span className={cn("mt-1 size-2 rounded-full", item.kind === "Ingreso" ? "bg-success" : "bg-destructive")} />
                     )}
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start justify-between gap-3">
                         <span className="truncate">
                           {item.kind}: {item.title}
                         </span>
-                        <strong>{money(item.amount)}</strong>
+                        <strong>{formatCurrency(item.amount)}</strong>
                       </div>
                       {item.kind === "Anticipo" ? (
                         <p className="text-xs text-muted-foreground">{item.status}</p>
@@ -650,7 +651,7 @@ export default function NominaPage() {
             <Card className="rounded-2xl border bg-muted/20 p-4 text-sm shadow-none">
               <div className="flex items-center justify-between gap-3">
                 <span className="text-muted-foreground">Neto a pagar</span>
-                <strong className="text-base">{money(payingPayment?.netAmount ?? 0)}</strong>
+                <strong className="text-base">{formatCurrency(payingPayment?.netAmount ?? 0)}</strong>
               </div>
             </Card>
             {(payingPayment?.netAmount ?? 0) > 0 && (

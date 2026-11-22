@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useCallback, useRef } from "react";
+import { useAssetConfig } from "@/hooks/use-asset-config";
 import {
   type AnyBlock,
   type BlockTemplate,
@@ -29,30 +30,13 @@ import {
   type TicketFooterConfig,
   BLOCK_META,
   makeBlock,
-  generateHtmlFromBlocks,
-  defaultOrderBlocks,
-  defaultCotizacionBlocks,
-  defaultSaleBlocks,
-  defaultLabelBlocks,
-  defaultTicketBlocks,
-  DOC_SHARED_CSS,
-  TICKET_PRINT_CSS,
-  LABEL_PRINT_CSS,
-  JSBARCODE_INIT_SCRIPT,
 } from "@/lib/block-templates";
-import { Button } from "@/components/ui/button";
+import { BlockList, type PrintContext } from "./block-renderer";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 
 // ---- helpers ----------------------------------------------------------------
@@ -69,6 +53,7 @@ function Toggle({ label, checked, onChange }: { label: string; checked: boolean;
 }
 
 function BlockConfigEditor({ block, onChange }: { block: AnyBlock; onChange: (cfg: AnyBlock["config"]) => void }) {
+  const assetConfig = useAssetConfig();
   const update = useCallback(
     (patch: Partial<AnyBlock["config"]>) => onChange({ ...block.config, ...patch } as AnyBlock["config"]),
     [block.config, onChange],
@@ -141,7 +126,7 @@ function BlockConfigEditor({ block, onChange }: { block: AnyBlock; onChange: (cf
           <Toggle label="Marca" checked={cfg.showMake} onChange={(v) => update({ showMake: v })} />
           <Toggle label="Modelo" checked={cfg.showModel} onChange={(v) => update({ showModel: v })} />
           <Toggle label="Año" checked={cfg.showYear} onChange={(v) => update({ showYear: v })} />
-          <Toggle label="Placa" checked={cfg.showPlate} onChange={(v) => update({ showPlate: v })} />
+          <Toggle label={assetConfig.identifierLabel} checked={cfg.showPlate} onChange={(v) => update({ showPlate: v })} />
           <Toggle label="Color" checked={cfg.showColor} onChange={(v) => update({ showColor: v })} />
           <Toggle label="VIN / Chasis" checked={cfg.showVin} onChange={(v) => update({ showVin: v })} />
           <Toggle label="Kilometraje de ingreso" checked={cfg.showMileage} onChange={(v) => update({ showMileage: v })} />
@@ -336,7 +321,7 @@ function BlockConfigEditor({ block, onChange }: { block: AnyBlock; onChange: (cf
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-muted-foreground">Firmante {i + 1}</span>
                   {cfg.slots.length > 1 && (
-                    <button type="button" onClick={() => update({ slots: cfg.slots.filter((_, idx) => idx !== i) })} className="text-xs text-muted-foreground hover:text-destructive">×</button>
+                    <button type="button" onClick={() => update({ slots: cfg.slots.filter((_, idx) => idx !== i) })} className="text-xs text-muted-foreground hover:text-destructive-foreground">×</button>
                   )}
                 </div>
                 <Input value={slot.label} onChange={(e) => updateSlot(i, { label: e.target.value })} className="h-7 text-xs" placeholder="Etiqueta" />
@@ -530,7 +515,7 @@ function BlockCard({
         <div className="flex items-center gap-0.5 shrink-0">
           <button type="button" onClick={onMoveUp} disabled={index === 0} className="rounded p-1 text-muted-foreground hover:text-foreground disabled:opacity-25" aria-label="Subir">↑</button>
           <button type="button" onClick={onMoveDown} disabled={index === total - 1} className="rounded p-1 text-muted-foreground hover:text-foreground disabled:opacity-25" aria-label="Bajar">↓</button>
-          <button type="button" onClick={onDelete} className="rounded p-1 text-muted-foreground hover:text-destructive" aria-label="Eliminar">×</button>
+          <button type="button" onClick={onDelete} className="rounded p-1 text-muted-foreground hover:text-destructive-foreground" aria-label="Eliminar">×</button>
         </div>
       </div>
 
@@ -593,7 +578,7 @@ function AddBlockModal({
                           className="flex flex-col items-start rounded-xl border bg-background px-3 py-2.5 text-left transition-colors hover:border-primary/50 hover:bg-primary/5 active:scale-[0.98]"
                         >
                           <div className="text-sm font-medium leading-tight">{meta.label}</div>
-                          <div className="text-[11px] text-muted-foreground mt-0.5 leading-tight">{meta.description}</div>
+                          <div className="text-2xs text-muted-foreground mt-0.5 leading-tight">{meta.description}</div>
                         </button>
                       );
                     })}
@@ -608,183 +593,76 @@ function AddBlockModal({
   );
 }
 
-// ---- HTML preview -----------------------------------------------------------
+// ---- live preview -------------------------------------------------------------
 
-function HtmlPreview({ html, kind }: { html: string; kind: TemplateKind }) {
+// Sample data so the editor preview renders something realistic without a real order/sale.
+const SAMPLE_CONTEXT: PrintContext = {
+  organization: { name: "Mi Empresa", fiscalName: "Mi Empresa S.A." },
+  client: { name: "Juan Pérez", documentId: "0102030405", phone: "0991234567", email: "juan@example.com", company: "Transportes JP" },
+  vehicle: { make: "Toyota", model: "Corolla", year: 2020, plate: "PBA-1234", color: "Blanco", vin: "1HGCM82633A004352" },
+  order: { number: 42, status: "En proceso", createdAt: "01/07/2026 09:00", updatedAt: "01/07/2026 10:30", mileage: 45000, symptoms: "Ruido en frenos delanteros", inspection: "Pastillas desgastadas", nextMileage: 50000 },
+  sale: { number: 42, status: "Pagado", createdAt: "01/07/2026 09:00", updatedAt: "01/07/2026 10:30" },
+  document: { number: 42, createdAt: "01/07/2026 09:00", status: "Pagado" },
+  items: [
+    { id: "1", type: "part", description: "Pastillas de freno", quantity: 2, unitPrice: 25, total: 50 },
+    { id: "2", type: "labor", description: "Mano de obra instalación", quantity: 1, unitPrice: 20, total: 20 },
+  ],
+  payments: [{ id: "1", method: "Efectivo", amount: 70, reference: "" }],
+  totals: { subtotal: "70.00", iva: "8.40", total: "78.40", paid: "70.00", balance: "8.40" },
+  facturacion: { status: "Facturado", label: "Factura", invoiceId: "001-001-000000123" },
+  product: { name: "Filtro de aceite", sku: "SKU-001", code: "COD-001", location: "A1", category: "Filtros", description: "Filtro de aceite universal", salePrice: "$8.50", costPrice: "$5.00" },
+};
+
+function LivePreview({ blocks, kind, opts }: { blocks: AnyBlock[]; kind: TemplateKind; opts?: { identifierLabel?: string; assetLabel?: string } }) {
   const isTicket = kind === "ticket";
   const isLabel = kind === "etiqueta";
-  const needsBarcode = isLabel;
 
-  const bodyStyles = isTicket
-    ? "margin:0;background:#f0f0f0;display:flex;justify-content:center;padding:12px;"
+  const bodyClass = isTicket || isLabel
+    ? "flex h-full items-start justify-center overflow-auto bg-muted/40 p-4"
+    : "h-full overflow-auto bg-[#e9e9e6] p-5";
+
+  const wrapperStyle = isTicket
+    ? { width: "80mm", background: "white", padding: 4, boxShadow: "0 2px 12px rgba(0,0,0,0.12)" }
     : isLabel
-    ? "margin:0;background:#f0f0f0;display:flex;justify-content:center;padding:16px;"
-    : "margin:0;background:#e9e9e6;padding:20px;";
-
-  const wrapperOpen = isTicket
-    ? `<div style="width:80mm;background:white;padding:4px;box-shadow:0 2px 12px rgba(0,0,0,0.12);">`
-    : isLabel
-    ? `<div style="width:62mm;min-height:29mm;background:white;box-shadow:0 2px 12px rgba(0,0,0,0.12);overflow:hidden;">`
-    : `<div class="doc-shell">`;
-
-  const extraCss = isTicket ? TICKET_PRINT_CSS : isLabel ? LABEL_PRINT_CSS : "";
-
-  // Preview uses sample values so barcodes render visually
-  const previewHtml = html
-    .replace(/data-value="\{\{product\.sku\}\}"/g, 'data-value="SKU-001"')
-    .replace(/data-value="\{\{product\.code\}\}"/g, 'data-value="COD-001"');
-
-  const srcDoc = [
-    `<!DOCTYPE html><html><head><meta charset="utf-8"><style>`,
-    `body { ${bodyStyles} }`,
-    isTicket || isLabel ? "" : DOC_SHARED_CSS,
-    extraCss,
-    `</style></head><body>`,
-    wrapperOpen,
-    previewHtml,
-    `</div>`,
-    needsBarcode ? `<script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.12.3/dist/JsBarcode.all.min.js"></script>` : "",
-    needsBarcode ? JSBARCODE_INIT_SCRIPT : "",
-    `</body></html>`,
-  ].join("\n");
+    ? { width: "62mm", minHeight: "29mm", background: "white", boxShadow: "0 2px 12px rgba(0,0,0,0.12)", overflow: "hidden" as const }
+    : undefined;
 
   return (
-    <iframe
-      srcDoc={srcDoc}
-      className="h-full w-full rounded-xl border bg-muted/20"
-      title="Vista previa"
-      // allow-scripts needed for JsBarcode to run in the preview iframe
-      sandbox={needsBarcode ? "allow-scripts" : "allow-same-origin"}
-    />
-  );
-}
-
-// ---- new template dialog ----------------------------------------------------
-
-function NewTemplateDialog({
-  open,
-  onClose,
-  onCreate,
-}: {
-  open: boolean;
-  onClose: () => void;
-  onCreate: (tpl: BlockTemplate) => void;
-}) {
-  const [name, setName] = useState("Plantilla nueva");
-  const [kind, setKind] = useState<TemplateKind>("orden");
-
-  const handleCreate = () => {
-    const defaultBlocksMap: Record<TemplateKind, () => AnyBlock[]> = {
-      orden: defaultOrderBlocks,
-      cotizacion: defaultCotizacionBlocks,
-      venta: defaultSaleBlocks,
-      etiqueta: defaultLabelBlocks,
-      ticket: defaultTicketBlocks,
-      custom: () => [],
-    };
-    onCreate({
-      id: `tpl-${Math.random().toString(36).slice(2, 9)}`,
-      name: name.trim() || "Plantilla nueva",
-      kind,
-      blocks: defaultBlocksMap[kind](),
-    });
-    onClose();
-  };
-
-  return (
-    <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
-      <DialogContent className="max-w-sm w-full">
-        <DialogHeader>
-          <DialogTitle className="text-sm font-semibold">Nueva plantilla</DialogTitle>
-        </DialogHeader>
-        <div className="space-y-4 pt-1">
-          <div className="space-y-1.5">
-            <Label className="text-xs text-muted-foreground">Nombre</Label>
-            <Input value={name} onChange={(e) => setName(e.target.value)} className="h-9" autoFocus />
-          </div>
-          <div className="space-y-1.5">
-            <Label className="text-xs text-muted-foreground">Tipo</Label>
-            <div className="grid grid-cols-3 gap-1.5">
-              {(["orden", "cotizacion", "venta", "etiqueta", "ticket", "custom"] as TemplateKind[]).map((k) => (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => setKind(k)}
-                  className={cn(
-                    "rounded-xl border px-2 py-2 text-xs font-medium capitalize transition-colors",
-                    kind === k ? "border-primary bg-primary/10 text-primary" : "border-border hover:border-muted-foreground/40",
-                  )}
-                >
-                  {KIND_LABELS[k]}
-                </button>
-              ))}
-            </div>
-            <p className="text-[11px] text-muted-foreground">
-              {kind === "ticket" ? "Formato para impresora térmica de 80mm." : kind === "etiqueta" ? "Etiqueta de producto para inventario." : kind === "cotizacion" ? "Proforma / cotización sin pagos." : kind === "custom" ? "Sin bloques por defecto." : `Plantilla para documentos de ${kind}.`}
-            </p>
-          </div>
-          <div className="flex justify-end gap-2 pt-1">
-            <Button type="button" variant="outline" size="sm" onClick={onClose}>Cancelar</Button>
-            <Button type="button" size="sm" onClick={handleCreate}>Crear plantilla</Button>
-          </div>
+    <div className={`${bodyClass} w-full rounded-xl border`}>
+      {isTicket || isLabel ? (
+        <div style={wrapperStyle}>
+          <BlockList blocks={blocks} kind={kind} context={SAMPLE_CONTEXT} opts={opts} />
         </div>
-      </DialogContent>
-    </Dialog>
+      ) : (
+        <div className="doc-shell mx-auto max-w-[210mm] overflow-hidden rounded-sm bg-white shadow-[0_8px_30px_rgba(0,0,0,0.08)]">
+          <BlockList blocks={blocks} kind={kind} context={SAMPLE_CONTEXT} opts={opts} />
+        </div>
+      )}
+    </div>
   );
 }
 
 // ---- main component ---------------------------------------------------------
 
-const KIND_LABELS: Record<TemplateKind, string> = {
-  orden: "Orden de trabajo",
-  cotizacion: "Cotización",
-  venta: "Venta",
-  etiqueta: "Etiqueta",
-  ticket: "Ticket térmico",
-  custom: "Libre",
-};
-
 type Props = {
-  templates: BlockTemplate[];
-  onChange: (templates: BlockTemplate[]) => void;
+  template: BlockTemplate;
+  onChange: (template: BlockTemplate) => void;
 };
 
-export function BlockEditor({ templates, onChange }: Props) {
-  const [activeId, setActiveId] = useState<string>(templates[0]?.id ?? "");
+export function TemplateEditor({ template, onChange }: Props) {
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
   const [addBlockOpen, setAddBlockOpen] = useState(false);
-  const [newTplOpen, setNewTplOpen] = useState(false);
   const blockListRef = useRef<HTMLDivElement>(null);
-
-  const active = templates.find((t) => t.id === activeId) ?? templates[0];
-
-  const updateTemplate = useCallback(
-    (patch: Partial<BlockTemplate>) => {
-      onChange(templates.map((t) => (t.id === active?.id ? { ...t, ...patch } : t)));
-    },
-    [active?.id, templates, onChange],
-  );
+  const assetConfig = useAssetConfig();
 
   const updateBlocks = useCallback(
-    (blocks: AnyBlock[]) => updateTemplate({ blocks }),
-    [updateTemplate],
+    (blocks: AnyBlock[]) => onChange({ ...template, blocks }),
+    [template, onChange],
   );
-
-  if (!active) {
-    return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-4 text-muted-foreground">
-        <p className="text-sm">No hay plantillas. Crea una nueva para empezar.</p>
-        <Button type="button" onClick={() => setNewTplOpen(true)}>Nueva plantilla</Button>
-        <NewTemplateDialog open={newTplOpen} onClose={() => setNewTplOpen(false)} onCreate={(tpl) => { onChange([...templates, tpl]); setActiveId(tpl.id); }} />
-      </div>
-    );
-  }
-
-  const html = generateHtmlFromBlocks(active.blocks, active.kind);
 
   const addBlock = (type: BlockType) => {
     const block = makeBlock(type);
-    updateBlocks([...active.blocks, block as AnyBlock]);
+    updateBlocks([...template.blocks, block as AnyBlock]);
     setSelectedBlockId(block.id);
     setTimeout(() => {
       blockListRef.current?.scrollTo({ top: blockListRef.current.scrollHeight, behavior: "smooth" });
@@ -792,7 +670,7 @@ export function BlockEditor({ templates, onChange }: Props) {
   };
 
   const moveBlock = (index: number, dir: -1 | 1) => {
-    const next = [...active.blocks];
+    const next = [...template.blocks];
     const target = index + dir;
     if (target < 0 || target >= next.length) return;
     [next[index], next[target]] = [next[target], next[index]];
@@ -800,103 +678,35 @@ export function BlockEditor({ templates, onChange }: Props) {
   };
 
   const deleteBlock = (id: string) => {
-    updateBlocks(active.blocks.filter((b) => b.id !== id));
+    updateBlocks(template.blocks.filter((b) => b.id !== id));
     if (selectedBlockId === id) setSelectedBlockId(null);
   };
 
   const changeBlockConfig = (id: string, cfg: AnyBlock["config"]) => {
-    updateBlocks(active.blocks.map((b) => (b.id === id ? ({ ...b, config: cfg } as AnyBlock) : b)));
-  };
-
-  const deleteTemplate = () => {
-    const next = templates.filter((t) => t.id !== active.id);
-    onChange(next);
-    setActiveId(next[0]?.id ?? "");
+    updateBlocks(template.blocks.map((b) => (b.id === id ? ({ ...b, config: cfg } as AnyBlock) : b)));
   };
 
   return (
     <div className="flex flex-1 min-h-0 flex-col gap-3">
-
-      {/* ---- top bar: selector + actions ---- */}
-      <div className="flex items-center gap-2 shrink-0">
-        <div className="flex-1 min-w-0">
-          <Select value={activeId} onValueChange={(v: string | null) => { if (v) { setActiveId(v); setSelectedBlockId(null); } }}>
-            <SelectTrigger className="h-9 text-sm">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {templates.map((tpl) => (
-                <SelectItem key={tpl.id} value={tpl.id}>
-                  <span className="font-medium">{tpl.name}</span>
-                  <span className="ml-2 text-xs text-muted-foreground">{KIND_LABELS[tpl.kind]}</span>
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        <Button type="button" variant="outline" size="sm" className="h-9 shrink-0" onClick={() => setNewTplOpen(true)}>
-          Nueva
-        </Button>
-
-        {active.kind === "custom" && templates.length > 1 && (
-          <Button type="button" variant="outline" size="sm" className="h-9 shrink-0 text-destructive hover:text-destructive" onClick={deleteTemplate}>
-            Eliminar
-          </Button>
-        )}
-      </div>
-
-      {/* ---- name + kind row ---- */}
-      <div className="flex items-center gap-2 shrink-0">
-        <Input
-          value={active.name}
-          onChange={(e) => updateTemplate({ name: e.target.value })}
-          className="h-8 flex-1 text-sm font-medium"
-          placeholder="Nombre de la plantilla"
-        />
-        <div className="flex items-center gap-1 rounded-lg border bg-muted/20 px-1 py-1 shrink-0">
-          {(["orden", "cotizacion", "venta", "etiqueta", "ticket", "custom"] as TemplateKind[]).map((k) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => {
-                const defaultBlocksMap: Record<TemplateKind, () => AnyBlock[]> = {
-                  orden: defaultOrderBlocks, cotizacion: defaultCotizacionBlocks,
-                  venta: defaultSaleBlocks,
-                  etiqueta: defaultLabelBlocks, ticket: defaultTicketBlocks, custom: () => active.blocks,
-                };
-                updateTemplate({ kind: k, blocks: active.blocks.length === 0 ? defaultBlocksMap[k]() : active.blocks });
-              }}
-              className={cn(
-                "rounded-md px-2.5 py-0.5 text-xs transition-colors",
-                active.kind === k ? "bg-primary text-primary-foreground font-medium shadow-sm" : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {KIND_LABELS[k]}
-            </button>
-          ))}
-        </div>
-      </div>
-
       {/* ---- body: builder + preview ---- */}
-      <div className="grid flex-1 min-h-0 grid-cols-[380px_minmax(0,1fr)] gap-3">
+      <div className="grid flex-1 min-h-0 grid-cols-1 gap-3 lg:grid-cols-[380px_minmax(0,1fr)]">
 
         {/* ---- left: block builder ---- */}
         <div className="flex flex-col min-h-0 rounded-2xl border bg-background overflow-hidden">
           {/* block list */}
           <div ref={blockListRef} className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2">
-            {active.blocks.length === 0 ? (
+            {template.blocks.length === 0 ? (
               <div className="flex h-40 flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed text-sm text-muted-foreground">
                 <span>Sin bloques</span>
                 <span className="text-xs">Usa el botón de abajo para agregar</span>
               </div>
             ) : (
-              active.blocks.map((block, index) => (
+              template.blocks.map((block, index) => (
                 <BlockCard
                   key={block.id}
                   block={block}
                   index={index}
-                  total={active.blocks.length}
+                  total={template.blocks.length}
                   selected={selectedBlockId === block.id}
                   onSelect={() => setSelectedBlockId(selectedBlockId === block.id ? null : block.id)}
                   onMoveUp={() => moveBlock(index, -1)}
@@ -925,15 +735,15 @@ export function BlockEditor({ templates, onChange }: Props) {
         <div className="flex flex-col min-h-0 gap-2">
           <div className="flex items-center justify-between shrink-0">
             <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Vista previa</p>
-            {active.kind === "ticket" && (
-              <span className="rounded-full bg-amber-100 text-amber-700 px-2 py-0.5 text-[10px] font-medium">80mm térmico</span>
+            {template.kind === "ticket" && (
+              <span className="rounded-full bg-warning/10 text-warning-foreground px-2 py-0.5 text-3xs font-medium">80mm térmico</span>
             )}
-            {active.kind === "etiqueta" && (
-              <span className="rounded-full bg-blue-100 text-blue-700 px-2 py-0.5 text-[10px] font-medium">62×29mm</span>
+            {template.kind === "etiqueta" && (
+              <span className="rounded-full bg-info/10 text-info-foreground px-2 py-0.5 text-3xs font-medium">62×29mm</span>
             )}
           </div>
           <div className="flex-1 min-h-0">
-            <HtmlPreview html={html} kind={active.kind} />
+            <LivePreview blocks={template.blocks} kind={template.kind} opts={{ identifierLabel: assetConfig.identifierLabel, assetLabel: assetConfig.assetLabel }} />
           </div>
         </div>
       </div>
@@ -942,16 +752,8 @@ export function BlockEditor({ templates, onChange }: Props) {
       <AddBlockModal
         open={addBlockOpen}
         onClose={() => setAddBlockOpen(false)}
-        kind={active.kind}
+        kind={template.kind}
         onAdd={addBlock}
-      />
-      <NewTemplateDialog
-        open={newTplOpen}
-        onClose={() => setNewTplOpen(false)}
-        onCreate={(tpl) => {
-          onChange([...templates, tpl]);
-          setActiveId(tpl.id);
-        }}
       />
     </div>
   );

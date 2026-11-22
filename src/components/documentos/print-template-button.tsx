@@ -1,25 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useQuery } from "convex/react";
-import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
+import { PrinterIcon } from "hugeicons-react";
 import { TemplatePickerDialog } from "./template-picker-dialog";
-import { defaultBlockTemplates, generateHtmlFromBlocks } from "@/lib/block-templates";
-import { type TemplateRecord } from "@/lib/document-templates";
-
-function resolveTemplates(htmlTemplates: TemplateRecord[] | undefined | null): TemplateRecord[] {
-  if (htmlTemplates && htmlTemplates.length > 0) return htmlTemplates;
-  return defaultBlockTemplates().map((tpl) => ({
-    id: tpl.id,
-    name: tpl.name,
-    kind: tpl.kind,
-    format: "html" as const,
-    content: generateHtmlFromBlocks(tpl.blocks, tpl.kind),
-    updatedAt: Date.now(),
-  }));
-}
+import { resolveTemplates } from "@/lib/block-templates";
+import { useDocumentTemplates } from "@/hooks/use-document-templates";
 
 function PrintingOverlay({ onDismiss }: { onDismiss: () => void }) {
   useEffect(() => {
@@ -37,9 +24,9 @@ function PrintingOverlay({ onDismiss }: { onDismiss: () => void }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
-      <div className="flex flex-col items-center gap-3 rounded-xl bg-white px-8 py-6 shadow-2xl dark:bg-zinc-900">
-        <div className="size-8 animate-spin rounded-full border-2 border-zinc-200 border-t-zinc-700 dark:border-zinc-700 dark:border-t-zinc-300" />
-        <p className="text-sm font-medium text-zinc-700 dark:text-zinc-300">Preparando documento...</p>
+      <div className="flex flex-col items-center gap-3 rounded-xl bg-popover px-8 py-6 shadow-2xl">
+        <div className="size-8 animate-spin rounded-full border-2 border-border border-t-foreground" />
+        <p className="text-sm font-medium text-foreground">Preparando documento...</p>
       </div>
     </div>
   );
@@ -59,22 +46,28 @@ export function PrintTemplateButton({
   id,
   orgId,
   label = "Imprimir",
-  variant = "outline",
+  variant = "secondary",
+  iconOnly = false,
+  alsoKinds = [],
 }: {
   kind: "orden" | "cotizacion" | "venta" | "compra" | "etiqueta" | "ticket";
   id: string;
   orgId: string;
   label?: string;
-  variant?: "outline" | "ghost" | "default";
+  variant?: "outline" | "ghost" | "default" | "secondary";
+  /** Solo el ícono (el texto queda como nombre accesible), para pies de panel con poco espacio. */
+  iconOnly?: boolean;
+  /** Otros tipos de documento que se ofrecen en el mismo selector (p. ej. la venta también como ticket). */
+  alsoKinds?: Array<"ticket">;
 }) {
-  const settings = useQuery(api.organizations.settings, orgId ? { orgId: orgId as Id<"organizations"> } : "skip");
+  const { templates: savedTemplates } = useDocumentTemplates(orgId ? (orgId as Id<"organizations">) : null);
   const [open, setOpen] = useState(false);
   const [printing, setPrinting] = useState(false);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
-  const allTemplates = resolveTemplates(settings?.templates);
+  const allTemplates = resolveTemplates(savedTemplates);
   const templateKind = KIND_TO_TEMPLATE[kind] ?? "custom";
   // Filter templates matching this kind (fall back to all if none match)
-  const matchingTemplates = allTemplates.filter((t) => t.kind === templateKind);
+  const matchingTemplates = allTemplates.filter((t) => t.kind === templateKind || (alsoKinds as string[]).includes(t.kind));
   const templates = matchingTemplates.length > 0 ? matchingTemplates : allTemplates;
 
   useEffect(() => {
@@ -120,9 +113,15 @@ export function PrintTemplateButton({
   return (
     <>
       {printing && <PrintingOverlay onDismiss={() => setPrinting(false)} />}
-      <Button variant={variant} className="w-full" onClick={() => setOpen(true)}>
-        {label}
-      </Button>
+      {iconOnly ? (
+        <Button variant={variant} size="icon" aria-label={label} title={label} className="text-muted-foreground" onClick={() => setOpen(true)}>
+          <PrinterIcon className="size-4" />
+        </Button>
+      ) : (
+        <Button variant={variant} className="w-full" onClick={() => setOpen(true)}>
+          <PrinterIcon className="mr-2 h-4 w-4" /> {label}
+        </Button>
+      )}
       <TemplatePickerDialog
         open={open}
         onOpenChange={setOpen}
@@ -130,7 +129,9 @@ export function PrintTemplateButton({
         onSelect={(template) => {
           setOpen(false);
           setPrinting(true);
-          printInFrame(`/documentos/imprimir?kind=${kind}&id=${id}&templateId=${template.id}`);
+          // Una plantilla de ticket se imprime con el contexto de ticket aunque el botón sea de otro documento
+          const printKind = (alsoKinds as string[]).includes(template.kind) ? template.kind : kind;
+          printInFrame(`/documentos/imprimir?kind=${printKind}&id=${id}&templateId=${template.id}`);
         }}
       />
     </>

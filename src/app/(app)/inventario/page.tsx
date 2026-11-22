@@ -6,24 +6,19 @@ import { useQuery, useMutation } from "convex/react";
 import { api } from "@convex/_generated/api";
 import { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { toastManager } from "@/components/ui/toast";
 import { CategorySidebar } from "@/components/inventario/category-sidebar";
 import { usePagination } from "@/hooks/use-pagination";
 import { PaginationBar } from "@/components/pagination-bar";
 import { AppHeader } from "@/components/app-header";
-import { SearchFilterBar } from "@/components/search-filter-bar";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { FilterChips } from "@/components/list-toolbar";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
-import { 
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@/components/ui/menu";
+import {
   AlertDialog,
-  AlertDialogTrigger,
   AlertDialogPopup,
   AlertDialogHeader,
   AlertDialogTitle,
@@ -32,19 +27,46 @@ import {
   AlertDialogClose,
 } from "@/components/ui/alert-dialog";
 import {
-  PackageIcon,
   Alert01Icon,
-  PencilEdit01Icon,
+  Cancel01Icon,
   Delete02Icon,
+  MoreHorizontalIcon,
+  PackageIcon,
+  PencilEdit01Icon,
   PlusSignIcon,
-  Tag01Icon,
-  Refresh01Icon,
+  SlidersHorizontalIcon,
+  TransactionHistoryIcon,
 } from "hugeicons-react";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useOrg } from "@/components/providers/org-provider";
-import { InventoryForm } from "@/components/inventario/inventory-form";
+import { InventoryForm, type InventoryDoc } from "@/components/inventario/inventory-form";
+import { InventoryDetails } from "@/components/inventario/inventory-details";
 import { ImportCSVDialog } from "@/components/inventario/import-csv-dialog";
+import { AdjustmentDialog, type AdjustableItem } from "@/components/inventario/adjustment-dialog";
+import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
+import { stockLevel } from "@convex/lib/stockLevel";
 import { useNewShortcut } from "@/hooks/use-new-shortcut";
 import { useDebounce } from "@/hooks/use-debounce";
+import { cn } from "@/lib/utils";
+import * as money from "@convex/lib/money";
+
+type SmartFilter = "sin-stock" | "bajo-stock" | "inactivos" | "sin-costo" | "sin-proveedor" | "nuevos";
+
+const QUICK_FILTERS = [
+  { value: "all", label: "Todos los productos" },
+  { value: "filter:sin-stock", label: "Sin stock", dot: "bg-destructive" },
+  { value: "filter:bajo-stock", label: "Bajo stock", dot: "bg-warning" },
+  { value: "filter:sin-proveedor", label: "Sin proveedor" },
+  { value: "filter:nuevos", label: "Recientes" },
+];
+
+const snapshot = (i: Pick<InventoryDoc, "_id" | "name" | "sku" | "code" | "quantity">): AdjustableItem => ({
+  _id: i._id,
+  name: i.name,
+  sku: i.sku,
+  code: i.code ?? "",
+  quantity: i.quantity,
+});
 
 export default function InventarioPage() {
   const { orgId } = useOrg();
@@ -54,75 +76,47 @@ export default function InventarioPage() {
   const debouncedSearchTerm = useDebounce(searchTerm, 350);
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [supplierFilter, setSupplierFilter] = useState<Id<"clients"> | "all">("all");
-  const [selectedItem, setSelectedItem] = useState<{
-    _id: Id<"inventory">;
-    orgId: Id<"organizations">;
-    name: string;
-    sku?: string;
-    code: string;
-    description?: string;
-    categoryId: Id<"categories">;
-    quantity: number;
-    minQuantity?: number;
-    costPrice?: number;
-    salePrice: number;
-    supplier?: string;
-    supplierIds?: Id<"clients">[];
-    location?: string;
-    status: "Activo" | "Inactivo";
-  } | null>(null);
+  const [selectedItem, setSelectedItem] = useState<InventoryDoc | null>(null);
+  const [editing, setEditing] = useState<InventoryDoc | null>(null);
+  const [toDelete, setToDelete] = useState<InventoryDoc | null>(null);
   const [newFormOpen, setNewFormOpen] = useState(() => searchParams.get("new") === "1");
 
-  const [shouldLoad, setShouldLoad] = useState(true);
-
-  useEffect(() => {
-    if (debouncedSearchTerm.trim() !== "") {
-      setShouldLoad(true);
-    }
-  }, [debouncedSearchTerm]);
+  // Selección para ajustes de inventario: se guarda la foto del producto (no solo el id) para que sobreviva a
+  // cambios de página y de filtro. `adjustTarget` es el ajuste de un solo producto desde su ficha o su menú.
+  const [selected, setSelected] = useState<Map<Id<"inventory">, AdjustableItem>>(new Map());
+  const [adjustTarget, setAdjustTarget] = useState<AdjustableItem[] | null>(null);
 
   const categories = useQuery(api.categories.list, orgId ? { orgId } : "skip");
   const suppliers = useQuery(api.clients.get, orgId ? { orgId, type: "Proveedor" } : "skip");
 
   const isSmartFilter = categoryFilter.startsWith("filter:");
 
-  const items = useQuery(
-    api.inventory.get,
-    orgId && shouldLoad ? {
-      orgId,
-      categoryId: (!isSmartFilter && categoryFilter !== "all") ? (categoryFilter as Id<"categories">) : undefined,
-      supplierId: supplierFilter !== "all" ? supplierFilter : undefined,
-      searchTerm: debouncedSearchTerm,
-    } : "skip"
+  // Búsqueda y filtros se resuelven en el servidor, que entrega el catálogo por tandas de 200
+  const [limit, setLimit] = useState(200);
+  const result = useQuery(
+    api.inventory.list,
+    orgId
+      ? {
+          limit,
+          orgId,
+          categoryId: !isSmartFilter && categoryFilter !== "all" ? (categoryFilter as Id<"categories">) : undefined,
+          supplierId: supplierFilter !== "all" ? supplierFilter : undefined,
+          searchTerm: debouncedSearchTerm,
+          filter: isSmartFilter ? (categoryFilter.slice("filter:".length) as SmartFilter) : undefined,
+        }
+      : "skip",
   );
 
-  const THIRTY_DAYS = 30 * 24 * 60 * 60 * 1000;
-  const now = Date.now();
-
-  const filteredItems = isSmartFilter && items
-    ? items.filter((item) => {
-        switch (categoryFilter) {
-          case "filter:sin-stock":    return item.quantity === 0;
-          case "filter:bajo-stock":  return item.quantity > 0 && !!item.minQuantity && item.quantity <= item.minQuantity;
-          case "filter:inactivos":   return item.status === "Inactivo";
-          case "filter:sin-costo":   return !item.costPrice || item.costPrice === 0;
-          case "filter:sin-proveedor": return !item.supplier && (!item.supplierIds || item.supplierIds.length === 0);
-          case "filter:nuevos":      return (now - item.createdAt) <= THIRTY_DAYS;
-          default: return true;
-        }
-      })
-    : items;
-
-  const { page, setPage, totalPages, paginatedItems, total } = usePagination(filteredItems, 20);
-
+  const items = result?.items;
+  const { page, setPage, totalPages, paginatedItems, total } = usePagination(items, 20);
   const supplierMap = new Map(suppliers?.map((s) => [s._id, s.name]) ?? []);
+  const categoryMap = new Map(categories?.map((c) => [c._id, c.name]) ?? []);
 
   const itemIdParam = searchParams.get("itemId") as Id<"inventory"> | null;
   const itemFromUrl = useQuery(api.inventory.getById, itemIdParam ? { id: itemIdParam } : "skip");
 
   useEffect(() => {
-    const isNew = searchParams.get("new") === "1";
-    if (isNew) {
+    if (searchParams.get("new") === "1") {
       queueMicrotask(() => setNewFormOpen(true));
       router.replace("/inventario", { scroll: false });
     }
@@ -132,215 +126,235 @@ export default function InventarioPage() {
 
   useEffect(() => {
     if (!itemFromUrl || selectedItem) return;
-    queueMicrotask(() => setSelectedItem(itemFromUrl));
+    queueMicrotask(() => setSelectedItem(itemFromUrl as InventoryDoc));
     router.replace("/inventario", { scroll: false });
   }, [itemFromUrl, selectedItem, router]);
 
   const removeItem = useMutation(api.inventory.remove);
 
-  const handleDelete = async (id: Id<"inventory">) => {
+  const toggleSelected = (item: InventoryDoc) => {
+    setSelected((prev) => {
+      const next = new Map(prev);
+      if (next.has(item._id)) next.delete(item._id);
+      else next.set(item._id, snapshot(item));
+      return next;
+    });
+  };
+
+  const pageItems = (paginatedItems ?? []) as InventoryDoc[];
+  const allPageSelected = pageItems.length > 0 && pageItems.every((i) => selected.has(i._id));
+
+  const togglePageSelected = () => {
+    setSelected((prev) => {
+      const next = new Map(prev);
+      if (allPageSelected) for (const i of pageItems) next.delete(i._id);
+      else for (const i of pageItems) next.set(i._id, snapshot(i));
+      return next;
+    });
+  };
+
+  const handleDelete = async (item: InventoryDoc) => {
     try {
-      await removeItem({ id });
-      toastManager.add({ type: "success", title: "Eliminado", description: "El artículo ha sido borrado del inventario." });
-    } catch {
-      toastManager.add({ type: "error", title: "Error", description: "No se pudo eliminar el artículo." });
+      await removeItem({ id: item._id });
+      toastManager.add({ type: "success", title: "Producto eliminado", description: item.name });
+    } catch (error) {
+      toastManager.add({ type: "error", title: "No se pudo eliminar", description: errorMessage(error, "Inténtalo de nuevo.") });
     }
   };
+
+  const filtering = Boolean(debouncedSearchTerm.trim() || categoryFilter !== "all" || supplierFilter !== "all");
+  const clearFilters = () => {
+    setSearchTerm("");
+    setCategoryFilter("all");
+    setSupplierFilter("all");
+  };
+
+  // Con otra búsqueda o filtro se vuelve a la primera tanda
+  const filterKey = `${debouncedSearchTerm}|${categoryFilter}|${supplierFilter}`;
+  const [lastFilterKey, setLastFilterKey] = useState(filterKey);
+  if (filterKey !== lastFilterKey) {
+    setLastFilterKey(filterKey);
+    setLimit(200);
+  }
 
   if (!orgId) return null;
 
   return (
-    <div className="flex flex-col h-[100dvh] w-full min-w-0 overflow-hidden">
+    <div className="flex flex-col h-full w-full min-w-0 overflow-hidden">
       <AppHeader
         title="Almacén"
         mobileTitle="Almacén"
-        toolbar={
-          <SearchFilterBar
-            value={searchTerm}
-            onValueChange={setSearchTerm}
-            placeholder="Buscar producto..."
-            isActive={!!searchTerm.trim() || categoryFilter !== "all" || supplierFilter !== "all"}
-            onClear={() => {
-              setSearchTerm("");
-              setCategoryFilter("all");
-              setSupplierFilter("all");
-              setShouldLoad(true);
-            }}
+        stacked
+        search={{ value: searchTerm, onChange: setSearchTerm, placeholder: "Buscar productos..." }}
+        filtersActive={filtering}
+        onClearFilters={clearFilters}
+        filters={
+          <FilterChips
+            label="Filtros rápidos de productos"
+            value={categoryFilter}
+            onChange={setCategoryFilter}
+            clearValue="all"
+            options={QUICK_FILTERS.filter((option) => option.value !== "all")}
           />
         }
+        view={
+          <>
+            <Button variant="outline" size="icon" onClick={() => router.push("/inventario/ajustes")} title="Historial de ajustes" aria-label="Historial de ajustes">
+              <TransactionHistoryIcon className="size-4" />
+            </Button>
+            <ImportCSVDialog orgId={orgId} />
+            <Button size="sm" className="shrink-0 gap-2" onClick={() => setNewFormOpen(true)} aria-label="Nuevo producto">
+              <PlusSignIcon className="size-4" />
+              <span className="hidden sm:inline">Nuevo Producto</span>
+            </Button>
+          </>
+        }
       >
-        <Button
-          variant="outline"
-          size="icon"
-          onClick={() => setShouldLoad(true)}
-          disabled={shouldLoad && items === undefined}
-          title="Cargar / Actualizar Inventario"
-          aria-label="Cargar / Actualizar Inventario"
-        >
-          <Refresh01Icon className={`size-4 ${shouldLoad && items === undefined ? "animate-spin" : ""}`} />
-        </Button>
-        <ImportCSVDialog orgId={orgId} />
-        <Button size="sm" className="shrink-0 gap-2" onClick={() => setNewFormOpen(true)} aria-label="Nuevo producto">
-          <PlusSignIcon className="size-4" />
-          <span className="hidden sm:inline">Nuevo Producto</span>
-        </Button>
       </AppHeader>
 
       <main className="flex-1 min-w-0 flex flex-col overflow-hidden">
-        <div className="flex-1 overflow-y-auto p-6">
-          <div className="flex w-full gap-4 min-h-0">
+        <div className="flex flex-1 min-h-0">
+          <div className="hidden shrink-0 overflow-y-auto border-r py-4 pl-6 pr-4 md:block">
             <CategorySidebar
               selectedCategoryId={categoryFilter}
               supplierFilter={supplierFilter}
               suppliers={suppliers ?? []}
               categories={categories ?? []}
-              onSelectCategory={(val) => {
-                setCategoryFilter(val);
-                setShouldLoad(true);
-              }}
-              onSelectSupplier={(val) => {
-                setSupplierFilter(val);
-                setShouldLoad(true);
-              }}
+              onSelectCategory={setCategoryFilter}
+              onSelectSupplier={setSupplierFilter}
             />
+          </div>
 
-            <div className="flex-1 flex flex-col min-w-0 gap-3">
-            <div className="rounded-md border bg-card overflow-auto">
+          <div className="flex min-w-0 flex-1 flex-col overflow-y-auto pb-6">
+            {/* En pantallas estrechas el panel lateral no cabe: los filtros pasan a un selector */}
+            <div className="p-4 md:hidden">
+              <Select
+                value={categoryFilter}
+                onValueChange={(value) => value && setCategoryFilter(value)}
+                items={[...QUICK_FILTERS, ...(categories ?? []).map((c) => ({ value: c._id as string, label: c.name }))]}
+              >
+                <SelectTrigger aria-label="Filtrar productos"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {QUICK_FILTERS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
+                  {(categories ?? []).map((c) => <SelectItem key={c._id} value={c._id}>{c.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+
             <Table>
-              <TableHeader>
+              <TableHeader className="[&_th]:bg-muted/72 [&_th]:font-semibold [&_th]:text-foreground/80 [&_th:first-child]:pl-6 [&_th:last-child]:pr-6">
                 <TableRow>
-                  <TableHead>SKU</TableHead>
-                  <TableHead>Nombre</TableHead>
-                  <TableHead>Categoría / Proveedor</TableHead>
-                  <TableHead className="text-right">Precio Venta</TableHead>
+                  <TableHead className="w-10">
+                    <label className="-m-2.5 flex cursor-pointer items-center justify-center p-2.5">
+                      <Checkbox
+                        aria-label="Seleccionar página para ajuste"
+                        checked={allPageSelected}
+                        indeterminate={!allPageSelected && pageItems.some((i) => selected.has(i._id))}
+                        onCheckedChange={togglePageSelected}
+                      />
+                    </label>
+                  </TableHead>
+                  <TableHead className="hidden sm:table-cell">SKU</TableHead>
+                  <TableHead>Producto</TableHead>
+                  <TableHead className="hidden lg:table-cell">Categoría</TableHead>
+                  <TableHead className="text-right">Precio</TableHead>
                   <TableHead className="text-center">Stock</TableHead>
-                  <TableHead className="text-center">Estado</TableHead>
-                  <TableHead className="text-right">Acciones</TableHead>
+                  <TableHead className="w-12"><span className="sr-only">Acciones</span></TableHead>
                 </TableRow>
               </TableHeader>
-              <TableBody>
-                {!shouldLoad ? (
-                  <TableRow>
-                    <TableCell colSpan={7} className="h-64 text-center text-muted-foreground">
-                      <PackageIcon className="size-16 mx-auto mb-4 opacity-20" />
-                      <h3 className="text-lg font-medium text-foreground">Almacén no cargado</h3>
-                      <p className="mt-2 text-sm max-w-sm mx-auto mb-4">Presiona &quot;Cargar Datos&quot; o busca un producto específico para no sobrecargar la página.</p>
-                      <Button onClick={() => setShouldLoad(true)} variant="secondary">
-                        <Refresh01Icon className="size-4 mr-2" /> Cargar Inventario
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ) : items === undefined ? (
-                  Array.from({ length: 10 }).map((_, i) => (
+              <TableBody className="[&_td]:py-3 [&_td:first-child]:pl-6 [&_td:last-child]:pr-6">
+                {items === undefined ? (
+                  Array.from({ length: 8 }, (_, i) => (
                     <TableRow key={i}>
-                      <TableCell><Skeleton className="h-4 w-16" /></TableCell>
-                      <TableCell><Skeleton className="h-4 w-40" /><Skeleton className="h-3 w-24 mt-2" /></TableCell>
-                      <TableCell><Skeleton className="h-5 w-24 rounded-md" /></TableCell>
-                      <TableCell><div className="flex justify-end"><Skeleton className="h-4 w-20" /></div></TableCell>
-                      <TableCell><div className="flex justify-center"><Skeleton className="h-6 w-12 rounded-full" /></div></TableCell>
-                      <TableCell><div className="flex justify-center"><Skeleton className="h-5 w-16 rounded-md" /></div></TableCell>
-                      <TableCell><div className="flex justify-end gap-2"><Skeleton className="h-8 w-8 rounded-md" /><Skeleton className="h-8 w-8 rounded-md" /></div></TableCell>
+                      <TableCell colSpan={7}><Skeleton className="h-4 w-full max-w-md" /></TableCell>
                     </TableRow>
                   ))
                 ) : items.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={7} className="h-24 text-center text-muted-foreground">
-                      <PackageIcon className="size-12 mx-auto mb-3 opacity-20" />
-                      <p>No se encontraron artículos.</p>
+                      <div className="flex flex-col items-center gap-2 py-6">
+                        {filtering ? (
+                          <>
+                            <p>Sin coincidencias con los filtros actuales.</p>
+                            <Button variant="outline" size="sm" onClick={clearFilters}>Limpiar filtros</Button>
+                          </>
+                        ) : (
+                          <>
+                            <PackageIcon className="size-8 opacity-30" />
+                            <p>Aún no hay productos en el almacén.</p>
+                            <Button variant="outline" size="sm" onClick={() => setNewFormOpen(true)}>Crear el primer producto</Button>
+                          </>
+                        )}
+                      </div>
                     </TableCell>
                   </TableRow>
                 ) : (
-                  (paginatedItems ?? []).map((item) => {
-                    const isLowStock = item.minQuantity !== undefined && item.quantity <= item.minQuantity;
-
+                  pageItems.map((item) => {
+                    const level = stockLevel(item);
+                    const supplierNames = (item.supplierIds ?? []).map((sid) => supplierMap.get(sid) ?? "Proveedor eliminado");
                     return (
-                      <TableRow 
-                        key={item._id}
-                        onClick={() => setSelectedItem(item)}
-                        className="cursor-pointer hover:bg-muted/50"
-                      >
-                        <TableCell className="font-mono text-xs">{item.sku ?? item.code}</TableCell>
-                        <TableCell className="font-medium">
-                          <div className="flex flex-col">
-                            <span>{item.name}</span>
-                            {item.description && (
-                              <span className="text-xs text-muted-foreground truncate max-w-[200px]">{item.description}</span>
-                            )}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex flex-col gap-1">
-                            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-secondary text-secondary-foreground text-xs font-medium w-fit">
-                              <Tag01Icon className="size-3" />
-                              {categories?.find(c => c._id === item.categoryId)?.name || "Sin categoría"}
-                            </span>
-                            {(item.supplierIds ?? []).length > 0 && (
-                              <div className="flex flex-wrap gap-1">
-                                {(item.supplierIds ?? []).map((sid) => (
-                                  <span
-                                    key={sid}
-                                    className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300 text-[10px] font-medium"
-                                  >
-                                    {supplierMap.get(sid) ?? "Proveedor eliminado"}
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-right font-semibold">
-                          ${item.salePrice.toFixed(2)}
-                        </TableCell>
-                        <TableCell className="text-center">
-                          <div className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-full font-medium ${
-                            isLowStock ? "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400" : "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400"
-                          }`}>
-                            {isLowStock && <Alert01Icon className="size-3.5" />}
-                            {item.quantity}
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-center">
-                          <span className={`text-xs px-2 py-1 rounded-md ${
-                            item.status === "Activo" ? "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400" : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-400"
-                          }`}>
-                            {item.status}
-                          </span>
-                        </TableCell>
-                        <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
-                          <div className="flex items-center justify-end gap-2">
-                            <InventoryForm
-                              item={item}
-                              mode="edit"
-                              trigger={
-                                <Button variant="ghost" size="icon-sm" className="h-8 w-8 text-muted-foreground hover:text-foreground">
-                                  <PencilEdit01Icon className="size-4" />
-                                </Button>
-                              }
+                      <TableRow key={item._id} className="cursor-pointer hover:bg-muted/40">
+                        <TableCell className="relative z-10">
+                          <label className="-m-2.5 flex cursor-pointer items-center justify-center p-2.5">
+                            <Checkbox
+                              aria-label={`Seleccionar ${item.name} para ajuste`}
+                              checked={selected.has(item._id)}
+                              onCheckedChange={() => toggleSelected(item)}
                             />
-
-                            <AlertDialog>
-                              <AlertDialogTrigger render={
-                                <Button variant="ghost" size="icon-sm" className="h-8 w-8 text-destructive/80 hover:text-destructive hover:bg-destructive/10">
-                                  <Delete02Icon className="size-4" />
-                                </Button>
-                              } />
-                              <AlertDialogPopup>
-                                <AlertDialogHeader>
-                                  <AlertDialogTitle>¿Eliminar artículo?</AlertDialogTitle>
-                                  <AlertDialogDescription>
-                                    Estás a punto de eliminar <strong>{item.name}</strong> del inventario de forma permanente. Esta acción no se puede deshacer.
-                                  </AlertDialogDescription>
-                                </AlertDialogHeader>
-                                <AlertDialogFooter>
-                                  <AlertDialogClose render={<Button variant="ghost">Cancelar</Button>} />
-                                  <AlertDialogClose
-                                    render={<Button variant="ghost" className="bg-destructive hover:bg-destructive/90 text-white">Sí, eliminar</Button>}
-                                    onClick={() => handleDelete(item._id)}
-                                  />
-                                </AlertDialogFooter>
-                              </AlertDialogPopup>
-                            </AlertDialog>
+                          </label>
+                        </TableCell>
+                        <TableCell className="hidden font-mono text-xs text-muted-foreground sm:table-cell">{item.sku ?? item.code}</TableCell>
+                        <TableCell>
+                          <div className="flex min-w-0 flex-col">
+                            {/* El botón se estira sobre la fila: toda la fila abre la ficha y es operable con teclado */}
+                            <button
+                              type="button"
+                              onClick={() => setSelectedItem(item)}
+                              aria-haspopup="dialog"
+                              className="flex w-fit items-center gap-2 rounded-sm text-left font-medium outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/50"
+                            >
+                              {item.name}
+                              {item.status === "Inactivo" && <Badge variant="secondary" size="sm">Inactivo</Badge>}
+                            </button>
+                            {item.description && <span className="max-w-xs truncate text-xs text-muted-foreground">{item.description}</span>}
                           </div>
+                        </TableCell>
+                        <TableCell className="hidden lg:table-cell">
+                          <div className="flex flex-col">
+                            <span className="text-sm">{categoryMap.get(item.categoryId) ?? "Sin categoría"}</span>
+                            {supplierNames.length > 0 && <span className="max-w-[12rem] truncate text-xs text-muted-foreground">{supplierNames.join(", ")}</span>}
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-right font-semibold tabular-nums">{money.format(item.salePrice)}</TableCell>
+                        <TableCell className="text-center">
+                          {/* Solo se destaca lo que pide atención: sin stock o por debajo del mínimo */}
+                          <div className="flex flex-col items-center leading-tight">
+                            <span
+                              className={cn(
+                                "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-medium tabular-nums",
+                                level === "out" && "bg-destructive/10 text-destructive-foreground",
+                                level === "low" && "bg-warning/10 text-warning-foreground",
+                              )}
+                            >
+                              {level !== "ok" && <Alert01Icon className="size-3.5" aria-hidden="true" />}
+                              {item.quantity}
+                            </span>
+                            <span className="mt-0.5 text-2xs text-muted-foreground">
+                              {level === "out" ? "Sin stock" : level === "low" ? `Bajo · mín. ${item.minQuantity}` : item.minQuantity ? `mín. ${item.minQuantity}` : ""}
+                            </span>
+                          </div>
+                        </TableCell>
+                        <TableCell className="relative z-10 text-right">
+                          <Menu>
+                            <MenuTrigger render={<Button type="button" variant="ghost" size="icon-sm" aria-label={`Más acciones de ${item.name}`} className="text-muted-foreground" />}>
+                              <MoreHorizontalIcon className="size-4" />
+                            </MenuTrigger>
+                            <MenuPopup align="end" side="bottom">
+                              <MenuItem onClick={() => setEditing(item)}><PencilEdit01Icon /> Editar</MenuItem>
+                              <MenuItem onClick={() => setAdjustTarget([snapshot(item)])}><SlidersHorizontalIcon /> Ajustar stock</MenuItem>
+                              <MenuItem variant="destructive" onClick={() => setToDelete(item)}><Delete02Icon /> Eliminar</MenuItem>
+                            </MenuPopup>
+                          </Menu>
                         </TableCell>
                       </TableRow>
                     );
@@ -348,22 +362,79 @@ export default function InventarioPage() {
                 )}
               </TableBody>
             </Table>
-            </div>
-            </div>
           </div>
         </div>
+
+        {selected.size > 0 && (
+          <div className="flex shrink-0 items-center gap-3 border-t bg-muted/40 px-6 py-3">
+            <p className="text-sm">
+              <span className="font-semibold">{selected.size}</span> {selected.size === 1 ? "producto seleccionado" : "productos seleccionados"}
+            </p>
+            <Button variant="ghost" size="sm" className="gap-1.5 text-xs text-muted-foreground" onClick={() => setSelected(new Map())}>
+              <Cancel01Icon className="size-3.5" />
+              Limpiar
+            </Button>
+            <Button size="sm" className="ml-auto gap-2" onClick={() => setAdjustTarget(Array.from(selected.values()))}>
+              <SlidersHorizontalIcon className="size-4" />
+              Ajustar inventario ({selected.size})
+            </Button>
+          </div>
+        )}
+        {result?.hasMore && (
+          <div className="flex shrink-0 items-center justify-center gap-3 border-t bg-muted/30 px-6 py-2 text-sm text-muted-foreground">
+            Se muestran los primeros {result.items.length} productos.
+            <Button variant="outline" size="sm" onClick={() => setLimit((current) => Math.min(current + 200, 2000))}>
+              Cargar más
+            </Button>
+          </div>
+        )}
         <div className="border-t bg-background px-6 py-4 shrink-0">
           <PaginationBar page={page} totalPages={totalPages} onPageChange={setPage} total={total} pageSize={20} />
         </div>
       </main>
 
-      <InventoryForm
-        item={selectedItem ?? undefined}
-        mode="view"
+      <InventoryDetails
+        item={selectedItem}
         open={!!selectedItem}
         onOpenChange={(open) => !open && setSelectedItem(null)}
+        onEdit={(item) => { setSelectedItem(null); setEditing(item); }}
+        onAdjust={(item) => { setSelectedItem(null); setAdjustTarget([snapshot(item)]); }}
       />
       <InventoryForm open={newFormOpen} onOpenChange={setNewFormOpen} />
+      {/* Una sola instancia de edición para toda la lista; la clave reinicia el formulario al cambiar de producto */}
+      {editing && (
+        <InventoryForm key={editing._id} item={editing} mode="edit" open onOpenChange={(open) => !open && setEditing(null)} />
+      )}
+      <AdjustmentDialog
+        orgId={orgId}
+        items={adjustTarget ?? []}
+        open={adjustTarget !== null}
+        onOpenChange={(open) => !open && setAdjustTarget(null)}
+        onDone={() => {
+          setAdjustTarget(null);
+          setSelected(new Map());
+        }}
+      />
+
+      <AlertDialog open={toDelete !== null} onOpenChange={(open) => !open && setToDelete(null)}>
+        <AlertDialogPopup>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Eliminar producto?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Se eliminará <strong>{toDelete?.name}</strong> del almacén de forma permanente
+              {toDelete && toDelete.quantity > 0 ? <> junto con sus <strong>{toDelete.quantity}</strong> unidades en stock</> : null}.
+              Si solo quieres dejar de usarlo, márcalo como inactivo desde su edición. Esta acción no se puede deshacer.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogClose render={<Button variant="ghost" type="button">Cancelar</Button>} />
+            <AlertDialogClose
+              render={<Button variant="destructive" type="button">Sí, eliminar</Button>}
+              onClick={() => toDelete && handleDelete(toDelete)}
+            />
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
     </div>
   );
 }

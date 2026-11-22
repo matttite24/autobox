@@ -11,12 +11,15 @@ import { FiscalSettingsSection } from "@/components/ajustes/fiscal-settings-sect
 import { InventarioSettingsSection } from "@/components/ajustes/inventario-settings-section";
 import { FinanzasSettingsSection } from "@/components/ajustes/finanzas-settings-section";
 import { PerfilSettingsSection } from "@/components/ajustes/perfil-settings-section";
+import { ActivoSettingsSection } from "@/components/ajustes/activo-settings-section";
 import { Button } from "@/components/ui/button";
 import { FloppyDiskIcon } from "hugeicons-react";
+import { useAssetConfig } from "@/hooks/use-asset-config";
 
 function AjustesPage() {
   const { orgId } = useOrg();
   const searchParams = useSearchParams();
+  const assetConfig = useAssetConfig();
   const org = useQuery(api.organizations.current, {});
   const settings = useQuery(api.organizations.settings, orgId ? { orgId } : "skip");
   const banks = useQuery(api.banks.get, orgId ? { orgId } : "skip");
@@ -35,7 +38,9 @@ function AjustesPage() {
         ? "ajustes-facturacion-form"
         : section === "inventario"
           ? "ajustes-inventario-form"
-          : null;
+          : section === "activo"
+            ? "ajustes-activo-form"
+            : null;
 
   const bank = settings ?? {
     commercialName: org?.name || "Taller Principal",
@@ -144,6 +149,48 @@ function AjustesPage() {
           onSaveDatil={async (config) => {
             if (!orgId) return;
             await saveDatilConfig({ orgId, ...config });
+          }}
+        />
+        <ActivoSettingsSection
+          visible={section === "activo"}
+          formId="ajustes-activo-form"
+          title="Configuración del Activo"
+          description="Personaliza cómo llamas a los activos y qué datos registras."
+          assetConfig={assetConfig}
+          onSave={async (config) => {
+            if (!orgId) return;
+            await saveSettings({
+              orgId,
+              commercialName: bank.commercialName,
+              fiscalName,
+              ruc: settings?.ruc,
+              address: settings?.address,
+              contact: settings?.contact,
+              website: settings?.website,
+              legalRepresentative: settings?.legalRepresentative,
+              taxRate: bank.taxRate,
+              zeroTaxRate: bank.zeroTaxRate,
+              roundingMode: bank.roundingMode,
+              currency: bank.currency,
+              enabledPaymentMethods: bank.enabledPaymentMethods,
+              profitPlans: bank.profitPlans,
+              defaultProfitPlanId: bank.defaultProfitPlanId,
+              allowNegativeStock: settings?.allowNegativeStock,
+              assetConfig: {
+                assetLabel: config.assetLabel,
+                assetLabelPlural: config.assetLabelPlural,
+                assetIcon: config.assetIcon,
+                identifierLabel: config.identifierLabel,
+                useIdentifier: config.useIdentifier,
+                useYear: config.useYear,
+                useColor: config.useColor,
+                useVIN: config.useVIN,
+                useSerial: config.useSerial,
+                useMileage: config.useMileage,
+                useEngineSize: config.useEngineSize,
+                useTireSize: config.useTireSize,
+              },
+            });
           }}
         />
         <InventarioSettingsSection

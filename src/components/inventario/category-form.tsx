@@ -124,6 +124,7 @@ export function CategoryForm({
     }
   };
 
+  type TriggerProps = { onClick?: (e: React.MouseEvent) => void };
   // Filter out the current category and its children to prevent cyclic dependencies if editing
   const availableParents = (allCategories || []).filter(c => {
     if (isEditing && c._id === category._id) return false;
@@ -136,9 +137,9 @@ export function CategoryForm({
     <Dialog open={open} onOpenChange={setOpen}>
       {trigger ? (
         React.isValidElement(trigger)
-          ? React.cloneElement(trigger as React.ReactElement<any>, {
+          ? React.cloneElement(trigger as React.ReactElement<TriggerProps>, {
               onClick: (e: React.MouseEvent) => {
-                (trigger as React.ReactElement<any>).props?.onClick?.(e);
+                (trigger as React.ReactElement<TriggerProps>).props?.onClick?.(e);
                 if (!e.defaultPrevented) {
                   setTimeout(() => setOpen(true), 0);
                 }
@@ -201,7 +202,7 @@ export function CategoryForm({
               <Button
                 type="button"
                 variant="ghost"
-                className="mr-auto text-destructive hover:text-destructive"
+                className="mr-auto text-destructive-foreground hover:text-destructive-foreground"
                 onClick={handleDelete}
                 disabled={(categoryItems?.length ?? 0) > 0}
               >
@@ -214,7 +215,7 @@ export function CategoryForm({
               </span>
             )}
             <DialogClose render={<Button type="button" variant="ghost">Cancelar</Button>} />
-            <Button type="submit" className="bg-blue-600 hover:bg-blue-700 text-white">
+            <Button type="submit" className="bg-info hover:bg-info/90 text-white">
               {isEditing ? "Guardar Cambios" : "Crear Categoría"}
             </Button>
           </DialogFooter>

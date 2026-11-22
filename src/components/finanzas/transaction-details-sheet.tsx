@@ -17,6 +17,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import * as money from "@convex/lib/money";
 
 type FinanceTransaction = {
   id: string;
@@ -47,11 +48,7 @@ type TransactionDetailsSheetProps = {
 };
 
 function formatMoney(value: number) {
-  return new Intl.NumberFormat("es-EC", {
-    style: "currency",
-    currency: "USD",
-    maximumFractionDigits: 2,
-  }).format(value);
+  return money.format(value);
 }
 
 export function TransactionDetailsSheet({
@@ -152,7 +149,7 @@ export function TransactionDetailsSheet({
                           : "Caja / Banco según medio"}
                       </p>
                     </div>
-                    <p className={transaction.flow === "Ingreso" ? "font-semibold text-emerald-600" : "font-semibold text-rose-600"}>
+                    <p className={transaction.flow === "Ingreso" ? "font-semibold text-success-foreground" : "font-semibold text-destructive-foreground"}>
                       {transaction.flow === "Ingreso" ? "Debe" : "Haber"} {formatMoney(transaction.amount)}
                     </p>
                   </div>
@@ -161,7 +158,7 @@ export function TransactionDetailsSheet({
                       <p className="font-medium">Contrapartida</p>
                       <p className="text-muted-foreground">{transaction.kind} desde {transaction.source}</p>
                     </div>
-                    <p className={transaction.flow === "Ingreso" ? "font-semibold text-rose-600" : "font-semibold text-emerald-600"}>
+                    <p className={transaction.flow === "Ingreso" ? "font-semibold text-destructive-foreground" : "font-semibold text-success-foreground"}>
                       {transaction.flow === "Ingreso" ? "Haber" : "Debe"} {formatMoney(transaction.amount)}
                     </p>
                   </div>

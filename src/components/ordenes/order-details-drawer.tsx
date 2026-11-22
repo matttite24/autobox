@@ -1,17 +1,25 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useDeferredOpen } from "@/hooks/use-deferred-open";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
-import { Id } from "@convex/_generated/dataModel";
+import { Id, type Doc } from "@convex/_generated/dataModel";
 import { VehicleDetailsSheet } from "../vehiculos/vehicle-details-sheet";
 import { ClientDetailsSheet } from "../clientes/client-details-sheet";
-import { OrderPaymentsDrawer } from "./order-payments-drawer";
-import { OrderAddItemDrawer } from "./order-add-item-drawer";
-import { OrderMileageDrawer } from "./order-mileage-drawer";
+import { OrderPaymentsPanel } from "./order-payments-drawer";
+import { ItemSearchBar } from "./add-item/item-search-bar";
+import { ItemKindIcon, itemKind } from "./add-item/item-kind";
+import type { OrderItem } from "./add-item/types";
+import { InventoryItemEditor } from "./edit-item/inventory-item-editor";
+import { CustomItemEditor } from "./edit-item/custom-item-editor";
+import { OrderMileagePanel } from "./order-mileage-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card, CardHeader, CardContent } from "@/components/ui/card";
+import { Textarea } from "@/components/ui/textarea";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@/components/ui/menu";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
+import { useAssetConfig } from "@/hooks/use-asset-config";
 import {
   Drawer,
   DrawerClose,
@@ -35,47 +43,21 @@ import { FinancialSummaryFooter } from "@/components/ui/financial-summary-footer
 import { toastManager } from "@/components/ui/toast";
 import { DatilInvoiceModal } from "@/components/facturacion/datil-invoice-modal";
 import { PrintTemplateButton } from "@/components/documentos/print-template-button";
-import {
-  Car01Icon,
-  UserIcon,
-  UserSettings01Icon,
-  Alert01Icon,
-  PlusSignIcon,
-  Delete02Icon,
-  PencilEdit01Icon,
-  Cancel01Icon,
-  Wallet02Icon,
-  DashboardSpeed01Icon,
-  NoteEditIcon,
-  Note01Icon,
-  FloppyDiskIcon,
-  ClipboardIcon,
-} from "hugeicons-react";
+import { Cancel01Icon, MoreHorizontalIcon, Delete02Icon, FloppyDiskIcon, Note01Icon, NoteEditIcon, PencilEdit01Icon, PlusSignIcon, UserIcon, UserSettings01Icon } from "hugeicons-react";
+import { InsetPanel } from "@/components/ordenes/inset-panel";
+import { ORDER_STATUS_ACCENT, ORDER_STATUS_ACTION } from "@/components/ordenes/order-status-badge";
+import { OrderStatusProgress } from "./order-status-progress";
+import { useOrderStatusFlow } from "./use-order-status-flow";
+import { OrderAssignment } from "./order-assignment";
+import { formatDelivery } from "@/lib/format-delivery";
+import * as money from "@convex/lib/money";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Badge } from "@/components/ui/badge";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@/components/ui/tooltip";
 import { OrdenForm } from "@/components/ordenes/orden-form";
 import { LineItemsTable } from "@/components/ui/line-items-table";
-
-const STATUS_COLORS: Record<string, string> = {
-  "Pendiente": "bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-500/20 dark:text-slate-300 dark:border-slate-500/30",
-  "En Progreso": "bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-500/20 dark:text-blue-300 dark:border-blue-500/30",
-  "Listo": "bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/30",
-  "Entregado": "bg-indigo-100 text-indigo-700 border-indigo-200 dark:bg-indigo-500/20 dark:text-indigo-300 dark:border-indigo-500/30",
-};
-
-const STATUS_LABELS: Record<string, string> = {
-  "Pendiente": "Recepción",
-  "En Progreso": "En Reparación",
-  "Listo": "Terminado",
-  "Entregado": "Entregado",
-};
-
-type OrderItem = {
-  id: string;
-  type: "part" | "labor" | "service";
-  description: string;
-  quantity: number;
-  unitPrice: number;
-  total: number;
-};
 
 type OrderPayment = {
   id: string;
@@ -90,13 +72,6 @@ type VehicleSummary = {
   model?: string;
 };
 
-type ClientSummary = {
-  name?: string;
-  documentId?: string;
-  email?: string;
-  phone?: string;
-};
-
 type OrderDetails = {
   _id: Id<"work_orders">;
   orgId: Id<"organizations">;
@@ -104,10 +79,10 @@ type OrderDetails = {
   status: "Pendiente" | "En Progreso" | "Listo" | "Entregado" | "Completada" | "Cancelada";
   clientId: Id<"clients">;
   clientName: string;
-  clientData?: Record<string, unknown> | null;
+  clientData?: Doc<"clients"> | null;
   vehicleId?: Id<"vehicles">;
   vehicle?: string;
-  vehicleData?: { make?: string; model?: string; plate?: string; color?: string; } | null;
+  vehicleData?: Doc<"vehicles"> | null;
   symptoms?: string;
   symptomsChecked?: number[];
   issue?: string;
@@ -121,9 +96,23 @@ type OrderDetails = {
   assignedWorkerId?: Id<"clients">;
   assignedWorkerData?: { name: string; jobTitle?: string } | null;
   estimatedDeliveryDate?: number;
+  shortages?: { inventoryId: Id<"inventory">; name: string; available: number; required: number }[];
 };
 
-export function OrderDetailsDrawer({ order, trigger, initialOpen = false }: { order: OrderDetails, trigger?: React.ReactNode, initialOpen?: boolean }) {
+export function OrderDetailsDrawer({
+  order,
+  trigger,
+  initialOpen = false,
+  open: controlledOpen,
+  onOpenChange: onControlledOpenChange,
+}: {
+  order: OrderDetails;
+  trigger?: React.ReactElement;
+  initialOpen?: boolean;
+  /** Modo controlado: permite abrir el panel desde fuera sin envolver la tarjeta en un trigger. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}) {
   const updateItems = useMutation(api.work_orders.updateItems);
   const updateSymptoms = useMutation(api.work_orders.updateSymptoms);
   const updateInspection = useMutation(api.work_orders.updateInspection);
@@ -131,18 +120,55 @@ export function OrderDetailsDrawer({ order, trigger, initialOpen = false }: { or
   const updateStatus = useMutation(api.work_orders.updateStatus);
   const removeWorkOrder = useMutation(api.work_orders.remove);
   const settings = useQuery(api.organizations.settings, order?.orgId ? { orgId: order.orgId } : "skip");
-  const [mainOpen, setMainOpen] = useState(initialOpen);
+  const config = useAssetConfig();
+  // Productos que no alcanzan con el stock actual: vienen con la orden desde el tablero (solo en Recepción)
+  const requestMissingParts = useMutation(api.work_orders.requestMissingParts);
+  const [requestingParts, setRequestingParts] = useState(false);
+  const shortages = new Map((order?.shortages ?? []).map((row) => [row.inventoryId, row] as const));
+  const handleRequestParts = async () => {
+    setRequestingParts(true);
+    try {
+      const { created, withoutSupplier } = await requestMissingParts({ id: order._id });
+      const summary = created.map((c) => `${c.supplierName} (${c.items} ${c.items === 1 ? "producto" : "productos"})`).join(", ");
+      toastManager.add({
+        type: created.length > 0 ? "success" : "warning",
+        title: created.length > 0 ? "Compras en borrador creadas" : "No se pudo crear ninguna compra",
+        description: [
+          created.length > 0 ? `${summary}. Revísalas en Compras.` : "",
+          withoutSupplier.length > 0 ? `Sin proveedor asignado: ${withoutSupplier.join(", ")}.` : "",
+        ].filter(Boolean).join(" "),
+      });
+    } catch (error) {
+      toastManager.add({ type: "error", title: "No se pudo pedir", description: errorMessage(error, "Inténtalo de nuevo.") });
+    } finally {
+      setRequestingParts(false);
+    }
+  };
+  const flow = useOrderStatusFlow({ orderId: order._id, status: order.status, assetLabel: config.assetLabel });
+  const [internalOpen, setInternalOpen] = useState(initialOpen);
+  // En modo controlado, la instancia puede montarse ya abierta (un solo panel para todo el tablero): se difiere para que anime
+  const deferredOpen = useDeferredOpen(controlledOpen);
+  const mainOpen = deferredOpen ?? internalOpen;
+  const setMainOpen = (next: boolean) => {
+    if (!next) {
+      setTab("trabajos");
+      setEditingItemId(null);
+      setIsAddingSymptom(false);
+      setNewSymptomText("");
+      setIsEditingInspection(false);
+    }
+    setInternalOpen(next);
+    onControlledOpenChange?.(next);
+  };
   const [vehicleSheetOpen, setVehicleSheetOpen] = useState(false);
   const [clientSheetOpen, setClientSheetOpen] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [isAddingSymptom, setIsAddingSymptom] = useState(false);
   const [newSymptomText, setNewSymptomText] = useState("");
-  const [addItemOpen, setAddItemOpen] = useState(false);
-  const [itemToEdit, setItemToEdit] = useState<OrderItem | null>(null);
-  const [paymentOpen, setPaymentOpen] = useState(false);
-  const [mileageOpen, setMileageOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [tab, setTab] = useState("trabajos");
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [motivosOpen, setMotivosOpen] = useState(false);
   const [isEditingInspection, setIsEditingInspection] = useState(false);
   const [inspectionText, setInspectionText] = useState(order.inspection || "");
 
@@ -161,16 +187,15 @@ export function OrderDetailsDrawer({ order, trigger, initialOpen = false }: { or
         return;
       }
       
-      if (mainOpen && !addItemOpen && (e.key === 'a' || e.key === 'A')) {
+      if (mainOpen && tab === "trabajos" && (e.key === 'a' || e.key === 'A')) {
         e.preventDefault();
-        setItemToEdit(null);
-        setAddItemOpen(true);
+        searchInputRef.current?.focus();
       }
     };
 
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [mainOpen, addItemOpen]);
+  }, [mainOpen, tab]);
 
   const handleAddSymptom = async () => {
     if (!newSymptomText.trim()) return;
@@ -232,261 +257,253 @@ export function OrderDetailsDrawer({ order, trigger, initialOpen = false }: { or
     }
   };
 
-  const subtotal = items.reduce((acc, item) => acc + item.total, 0);
+  // Repuestos (inventario y manuales) por un lado; servicios y mano de obra por el otro, cada uno con su subtotal
+  const itemGroups = [
+    { key: "parts", title: "Repuestos", list: items.filter((item) => item.type === "part") },
+    { key: "services", title: "Servicios y mano de obra", list: items.filter((item) => item.type !== "part") },
+  ];
   const taxRate = settings?.taxRate ?? 15;
-  const iva = subtotal * (taxRate / 100);
-  const total = subtotal + iva;
-  const totalPagado = payments.reduce((acc, payment) => acc + payment.amount, 0);
-  const balance = total - totalPagado;
+  const { subtotal, tax: iva, total } = money.withTax(money.sum(items.map((item) => item.total)), taxRate);
+  const balance = money.sub(total, money.sum(payments.map((payment) => payment.amount)));
   const isFacturada = order.facturacionStatus === "enviada";
+  const symptomsList = (order.symptoms || order.issue || "")
+    .split("\n")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const editingItem = items.find((i) => i.id === editingItemId) ?? null;
+  const totalSymptoms = symptomsList.length;
+  const completedSymptoms = (order.symptomsChecked ?? []).filter((idx) => idx < totalSymptoms).length;
 
   return (
     <>
       <Drawer position="right" open={mainOpen} onOpenChange={setMainOpen}>
-        {trigger && <DrawerTrigger render={trigger as any} nativeButton={false} />}
-        <DrawerPopup variant="inset" className="max-w-xl">
+        {trigger && <DrawerTrigger render={trigger} nativeButton={false} />}
+        <DrawerPopup variant="straight" className="w-full sm:max-w-3xl">
+        {/* Franja del color del estado actual */}
+        <div className={`absolute inset-x-0 top-0 z-10 h-1 ${ORDER_STATUS_ACCENT[order.status] ?? "bg-muted-foreground"}`} aria-hidden="true" />
+
         
         {/* Main Drawer Header */}
-        <DrawerHeader className="border-b pb-3">
-          <div className="flex justify-between items-start">
-            <div className="flex flex-col gap-1.5">
+        <DrawerHeader className="gap-1 px-6 pb-3 pt-4">
+          <div className="flex items-center gap-3">
+            <OrderStatusProgress status={order.status} className="flex-1" onStepClick={flow.canRevert ? (step) => flow.revertTo(step as Parameters<typeof flow.revertTo>[0]) : undefined} />
+            <div className="flex items-center">
+              {order.status !== "Cancelada" && (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Editar orden"
+                        className="text-muted-foreground"
+                        onClick={() => { setMainOpen(false); setIsEditing(true); }}
+                      />
+                    }
+                  >
+                    <PencilEdit01Icon className="size-5" />
+                  </TooltipTrigger>
+                  <TooltipPopup>Editar orden</TooltipPopup>
+                </Tooltip>
+              )}
+
+              <DrawerClose
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Cerrar panel"
+                    className="text-muted-foreground"
+                  />
+                }
+              >
+                <Cancel01Icon className="size-5" />
+              </DrawerClose>
+            </div>
+          </div>
+
+          <div>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <DrawerTitle className="flex items-center gap-2 text-lg">
                 Orden de Trabajo #{order.number || "?"}
-              <span className={`text-[10px] px-1.5 py-0.5 rounded-full uppercase tracking-widest font-semibold border ${STATUS_COLORS[order.status] || 'bg-muted text-muted-foreground'}`}>
-                  {STATUS_LABELS[order.status] || order.status}
-                </span>
                 {isFacturada && (
-                  <span className="text-[10px] px-1.5 py-0.5 rounded-full uppercase tracking-widest font-semibold border bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/30">
-                    {order.facturacionLabel || "Facturado"}
-                  </span>
+                  <Badge variant="success">{order.facturacionLabel || "Facturado"}</Badge>
                 )}
               </DrawerTitle>
               
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                <button
+                <Button variant="ghost" size="xs"
+                  type="button"
                   onClick={() => { if (order.vehicleData) setVehicleSheetOpen(true); }}
-                  className={`flex items-center gap-1 transition-colors ${order.vehicleData ? "hover:text-primary cursor-pointer" : "cursor-default"}`}
+                  className="h-auto px-1 py-0.5 text-xs text-muted-foreground" disabled={!order.vehicleData}
                 >
-                  <Car01Icon className="h-3.5 w-3.5" />
+                  <config.AssetIcon className="h-3.5 w-3.5" />
                   <span className="font-medium text-foreground">
                     {order.vehicleData ? `${order.vehicleData.make} ${order.vehicleData.model}` : order.vehicle}
                   </span>
-                  {order.vehicleData?.plate && (
+                  {config.useIdentifier && order.vehicleData?.plate && (
                     <span className="font-mono bg-muted/50 px-1 rounded border uppercase">{order.vehicleData.plate}</span>
                   )}
-                </button>
-                <button
+                </Button>
+                <Button variant="ghost" size="xs"
+                  type="button"
                   onClick={() => { if (order.clientData) setClientSheetOpen(true); }}
-                  className={`flex items-center gap-1 transition-colors ${order.clientData ? "hover:text-primary cursor-pointer" : "cursor-default"}`}
+                  className="h-auto px-1 py-0.5 text-xs text-muted-foreground" disabled={!order.clientData}
                 >
                   <UserIcon className="h-3.5 w-3.5" />
                   <span className="font-medium text-foreground">{order.clientName}</span>
-                </button>
+                </Button>
               </div>
 
-            </div>
-
-            <div className="flex items-center">
-              <button 
-                title="Seguimiento de Aceite" 
-                onClick={() => { setMileageOpen(true); }}
-                className="p-1.5 text-muted-foreground hover:bg-amber-500/10 hover:text-amber-600 dark:hover:text-amber-500 rounded-md transition-colors mt-0.5"
-              >
-                <DashboardSpeed01Icon className="h-5 w-5" />
-              </button>
-              {order.status !== "Cancelada" && (
-                <button 
-                  title="Editar Orden" 
-                  onClick={() => { setMainOpen(false); setIsEditing(true); }}
-                  className="p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground rounded-md transition-colors mt-0.5"
-                >
-                  <PencilEdit01Icon className="h-5 w-5" />
-                </button>
-              )}
-              
-
-              <DrawerClose render={
-                <button title="Cerrar Panel" className="p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground rounded-md transition-colors mt-0.5 ml-1">
-                  <Cancel01Icon className="h-5 w-5" />
-                </button>
-              } />
             </div>
           </div>
         </DrawerHeader>
 
         {/* Main Drawer Content */}
-        <DrawerPanel className="overflow-y-auto space-y-6 !pt-4">
+        <Tabs value={tab} onValueChange={(value) => setTab(value as string)} className="flex min-h-0 flex-1 flex-col gap-0">
+          <TabsList variant="underline" className="w-full shrink-0 justify-start bg-muted/72 px-4 *:data-active:font-semibold">
+            <TabsTab value="trabajos" className="grow-0">
+              Trabajos
+              <Badge variant={shortages.size > 0 ? "warning" : "secondary"} size="sm" className="tabular-nums" title={shortages.size > 0 ? "Hay repuestos que no alcanzan" : undefined}>
+                {shortages.size > 0 ? `${items.length} · !` : items.length}
+              </Badge>
+            </TabsTab>
+            <TabsTab value="ingreso" className="grow-0">
+              Ingreso
+              <Badge variant={totalSymptoms > 0 && completedSymptoms === totalSymptoms ? "success" : "secondary"} size="sm" className="tabular-nums">
+                {completedSymptoms}/{totalSymptoms}
+              </Badge>
+            </TabsTab>
+            <TabsTab value="aceite" className="grow-0">
+              Aceite
+              {order.nextMileage !== undefined && (
+                <Badge variant="warning" size="sm" className="tabular-nums">
+                  {order.nextMileage.toLocaleString()} km
+                </Badge>
+              )}
+            </TabsTab>
+            <TabsTab value="pagos" className="grow-0">
+              Pagos
+              <Badge variant={balance <= 0 && total > 0 ? "success" : "secondary"} size="sm" className="tabular-nums">
+                {payments.length}
+              </Badge>
+            </TabsTab>
+          </TabsList>
+
+          <TabsPanel value="trabajos" className="flex min-h-0 flex-col">
+            <DrawerPanel className="overflow-y-auto space-y-6 !pt-4">
 
           {/* Items List */}
           <div className="space-y-4">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="font-semibold text-lg">Cotización / Trabajos</h3>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setItemToEdit(null);
-                  setAddItemOpen(true);
-                }}
-                disabled={order.status === "Completada" || order.status === "Cancelada"}
-              >
-                <PlusSignIcon className="h-3.5 w-3.5 mr-1" />
-                Añadir Ítem
-              </Button>
-            </div>
-            
-            {items.length === 0 ? (
+            {shortages.size > 0 && order.status !== "Cancelada" && (
+              <Alert variant="warning">
+                <AlertTitle>Esperando repuestos</AlertTitle>
+                <AlertDescription>
+                  {[...shortages.values()].map((row) => (
+                    <span key={row.inventoryId}>
+                      {row.name}: disponible {row.available}, requerido {row.required}
+                    </span>
+                  ))}
+                </AlertDescription>
+                <AlertAction>
+                  <Button type="button" size="sm" variant="outline" disabled={requestingParts} onClick={handleRequestParts}>
+                    {requestingParts ? "Creando..." : "Pedir a proveedor"}
+                  </Button>
+                </AlertAction>
+              </Alert>
+            )}
+            <ItemSearchBar
+              target={{ entityId: order._id, entityType: "order", orgId: order.orgId, items, orderStatus: order.status }}
+              disabled={order.status === "Completada" || order.status === "Cancelada" || editingItem !== null}
+              inputRef={searchInputRef}
+            >
+            {editingItem ? (
+              editingItem.inventoryId ? (
+                <InventoryItemEditor
+                  key={editingItem.id}
+                  target={{ entityId: order._id, entityType: "order", orgId: order.orgId, items, orderStatus: order.status }}
+                  item={editingItem}
+                  onClose={() => setEditingItemId(null)}
+                  onRemove={order.status !== "Completada" ? handleRemoveItem : undefined}
+                />
+              ) : (
+                <CustomItemEditor
+                  key={editingItem.id}
+                  target={{ entityId: order._id, entityType: "order", orgId: order.orgId, items, orderStatus: order.status }}
+                  item={editingItem}
+                  onClose={() => setEditingItemId(null)}
+                  onRemove={order.status !== "Completada" ? handleRemoveItem : undefined}
+                />
+              )
+            ) : items.length === 0 ? (
               <p className="text-sm text-muted-foreground text-center py-8 border border-dashed rounded-lg bg-muted/20">
                 No hay repuestos ni mano de obra agregados a esta orden.
               </p>
             ) : (
-            <LineItemsTable
-              items={items}
-              editable={order.status !== "Cancelada" && order.status !== "Completada"}
-              onItemClick={(item) => {
-                if (order.status !== "Cancelada") {
-                  setItemToEdit(item);
-                  setAddItemOpen(true);
-                }
-              }}
-              onRemoveItem={order.status !== "Cancelada" && order.status !== "Completada" ? handleRemoveItem : undefined}
-              onQuantitySubmit={order.status !== "Cancelada" && order.status !== "Completada" ? handleQuantitySubmit : undefined}
-              onUnitPriceSubmit={order.status !== "Cancelada" && order.status !== "Completada" ? handleUnitPriceSubmit : undefined}
-              showType
-              getUnitPrice={(item) => item.unitPrice}
-              getTotal={(item) => item.total}
-            />
+              <div className="space-y-6">
+                {itemGroups.map(({ key, title, list }) =>
+                  list.length === 0 ? null : (
+                    <section key={key} className="space-y-2">
+                      <div className="flex items-baseline justify-between gap-3 px-1">
+                        <h4 className="text-sm font-semibold">{title}</h4>
+                        <span className="text-xs text-muted-foreground">
+                          Subtotal <span className="ml-1 text-sm font-semibold tabular-nums text-foreground">{money.format(money.sum(list.map((i) => i.total)))}</span>
+                        </span>
+                      </div>
+                      <LineItemsTable
+                        className="[&_th]:font-semibold [&_th]:text-foreground/80"
+                        items={list}
+                        editable={order.status !== "Cancelada" && order.status !== "Completada"}
+                        onItemClick={(item) => {
+                          if (order.status === "Cancelada") return;
+                          // Todos los ítems se editan en línea, en lugar de la lista
+                          setEditingItemId(item.id);
+                        }}
+                        onRemoveItem={order.status !== "Cancelada" && order.status !== "Completada" ? handleRemoveItem : undefined}
+                        onQuantitySubmit={order.status !== "Cancelada" && order.status !== "Completada" ? handleQuantitySubmit : undefined}
+                        onUnitPriceSubmit={order.status !== "Cancelada" && order.status !== "Completada" ? handleUnitPriceSubmit : undefined}
+                        getPricePrefix={(item) => <ItemKindIcon kind={itemKind(item)} />}
+                        getDescriptionBadge={(item) => {
+                          const shortage = item.inventoryId ? shortages.get(item.inventoryId) : undefined;
+                          return shortage ? (
+                            <Badge variant="warning" size="sm" title={`Disponible ${shortage.available} · requerido ${shortage.required}`}>
+                              Esperando repuesto
+                            </Badge>
+                          ) : null;
+                        }}
+                        getUnitPrice={(item) => item.unitPrice}
+                        getTotal={(item) => item.total}
+                      />
+                    </section>
+                  ),
+                )}
+              </div>
             )}
+            </ItemSearchBar>
           </div>
           
-        </DrawerPanel>
+                    </DrawerPanel>
+          </TabsPanel>
 
-        {/* Fila sobre el footer: técnico + entrega + ver motivos */}
-        <div className="shrink-0 flex items-center gap-3 text-xs text-muted-foreground border-t px-4 py-2 flex-wrap">
-          {order.assignedWorkerData && (
-            <span className="flex items-center gap-1">
-              <UserSettings01Icon className="h-3.5 w-3.5 shrink-0" />
-              <span>Técnico</span>
-              <span className="text-foreground font-medium">{order.assignedWorkerData.name}</span>
-            </span>
-          )}
-          {order.estimatedDeliveryDate && (
-            <span className="flex items-center gap-1 text-amber-600 dark:text-amber-400">
-              <span className="font-medium">Entrega</span>
-              <span>{new Date(order.estimatedDeliveryDate).toLocaleDateString("es-EC", { weekday: "short", day: "2-digit", month: "short" })}</span>
-            </span>
-          )}
-          <button
-            onClick={() => setMotivosOpen(true)}
-            className="ml-auto flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
-          >
-            <ClipboardIcon className="h-3.5 w-3.5" />
-            Ver datos
-          </button>
-        </div>
+          <TabsPanel value="ingreso" className="flex min-h-0 flex-col">
+            <DrawerPanel className="overflow-y-auto space-y-6 !pt-4">
 
-        {/* Main Drawer Footer */}
-        <DrawerFooter className="border-t pt-4">
-          <FinancialSummaryFooter
-            subtotal={subtotal}
-            iva={iva}
-            balance={balance}
-            taxRate={taxRate}
-          >
-              <Button
-                className="w-full"
-                variant={balance > 0 ? "default" : "secondary"}
-                onClick={() => setPaymentOpen(true)}
-                disabled={order.status === "Cancelada"}
-              >
-                <Wallet02Icon className="mr-2 h-4 w-4" /> Pagos
-              </Button>
 
-              <PrintTemplateButton kind="orden" id={String(order._id)} orgId={String(order.orgId)} label="Imprimir" />
-
-              {order.status === "Completada" && (
-                <DatilInvoiceModal
+              {/* Asignación */}
+              <section className="space-y-3">
+                <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  <UserSettings01Icon className="h-3.5 w-3.5" /> Asignación
+                </p>
+                <OrderAssignment
+                  orderId={order._id}
                   orgId={order.orgId}
-                  sourceType="orden"
-                  sourceId={String(order._id)}
-                  label={`Orden #${order.number || "?"}`}
-                  title="Enviar orden a facturar"
-                  summary={[
-                    { label: "Cliente", value: order.clientName },
-                    { label: "Vehículo", value: order.vehicleData ? `${(order.vehicleData as VehicleSummary).make ?? ""} ${(order.vehicleData as VehicleSummary).model ?? ""}`.trim() : order.vehicle || "N/A" },
-                    { label: "Total", value: `$${total.toFixed(2)}` },
-                    { label: "Saldo", value: `$${balance.toFixed(2)}` },
-                  ]}
-                  trigger={<Button className="w-full">Facturar</Button>}
+                  assignedWorkerId={order.assignedWorkerId}
+                  estimatedDeliveryDate={order.estimatedDeliveryDate}
+                  disabled={order.status === "Cancelada"}
                 />
-              )}
-
-              <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-                <Button
-                  type="button"
-                  className="w-full text-destructive hover:bg-destructive/10 border-destructive/20"
-                  variant="outline"
-                  onClick={() => setConfirmOpen(true)}
-                >
-                  {order.status === "Cancelada" ? (
-                    <><Delete02Icon className="mr-2 h-4 w-4" /> Eliminar</>
-                  ) : (
-                    <><Cancel01Icon className="mr-2 h-4 w-4" /> Anular</>
-                  )}
-                </Button>
-                <AlertDialogPopup>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>{order.status === "Cancelada" ? "¿Eliminar orden de trabajo?" : "¿Anular Orden?"}</AlertDialogTitle>
-                    <AlertDialogDescription>
-                      {order.status === "Cancelada" 
-                        ? "Esta acción es irreversible. Se eliminará el registro, junto con todos sus repuestos y servicios cotizados." 
-                        : "Esta acción marcará la orden de trabajo como anulada. Ya no se podrán hacer modificaciones. ¿Estás seguro de continuar?"}
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogClose render={<Button variant="ghost" type="button">Regresar</Button>} />
-                    <AlertDialogClose
-                      render={<Button variant="destructive" type="button">{order.status === "Cancelada" ? "Sí, eliminar" : "Sí, anular"}</Button>}
-                      onClick={async () => {
-                        try {
-                          if (order.status === "Cancelada") {
-                            await removeWorkOrder({ id: order._id });
-                            toastManager.add({ type: "success", title: "Orden eliminada", description: "La orden ha sido borrada exitosamente." });
-                            setMainOpen(false);
-                          } else {
-                            await updateStatus({ id: order._id, status: "Cancelada" });
-                            toastManager.add({ type: "success", title: "Orden anulada" });
-                          }
-                        } catch {
-                          toastManager.add({ type: "error", title: "Error", description: order.status === "Cancelada" ? "No se pudo eliminar la orden" : "No se pudo anular la orden" });
-                        }
-                        setConfirmOpen(false);
-                      }}
-                    />
-                  </AlertDialogFooter>
-                </AlertDialogPopup>
-              </AlertDialog>
-          </FinancialSummaryFooter>
-        </DrawerFooter>
-        </DrawerPopup>
-
-        {/* Sub-drawer: Datos de ingreso */}
-        <Drawer position="right" open={motivosOpen} onOpenChange={(v) => { setMotivosOpen(v); if (!v) { setIsAddingSymptom(false); setNewSymptomText(""); setIsEditingInspection(false); } }}>
-          <DrawerPopup variant="inset" className="max-w-sm">
-            <DrawerHeader className="border-b pb-3">
-              <div className="flex items-center justify-between">
-                <DrawerTitle className="flex items-center gap-2 text-base">
-                  <ClipboardIcon className="h-4 w-4 text-muted-foreground" />
-                  Datos de ingreso
-                </DrawerTitle>
-                <DrawerClose render={
-                  <button className="p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground rounded-md transition-colors">
-                    <Cancel01Icon className="h-4 w-4" />
-                  </button>
-                } />
-              </div>
-            </DrawerHeader>
-            <DrawerPanel className="overflow-y-auto p-4 space-y-6 !pt-4">
+              </section>
 
               {/* Motivos */}
               <div>
@@ -495,12 +512,9 @@ export function OrderDetailsDrawer({ order, trigger, initialOpen = false }: { or
                     <Note01Icon className="h-3.5 w-3.5" /> Motivos de ingreso
                   </p>
                   {order.status !== "Cancelada" && !isAddingSymptom && (
-                    <button
-                      onClick={() => setIsAddingSymptom(true)}
-                      className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
-                    >
+                    <Button type="button" variant="ghost" size="xs" className="text-muted-foreground" onClick={() => setIsAddingSymptom(true)}>
                       <PlusSignIcon className="h-3.5 w-3.5" /> Añadir
-                    </button>
+                    </Button>
                   )}
                 </div>
 
@@ -513,27 +527,18 @@ export function OrderDetailsDrawer({ order, trigger, initialOpen = false }: { or
                       const checked = (order.symptomsChecked ?? []).includes(i);
                       return (
                         <div
-                          key={i}
+                          key={`${i}-${clean}`}
                           className={`flex items-center gap-3 rounded-lg border px-3 py-2.5 text-sm transition-colors ${checked ? "bg-muted/60 border-muted" : "bg-muted/30"}`}
                         >
-                          <button
-                            onClick={async () => {
+                          <Checkbox
+                            checked={checked}
+                            aria-label={`Marcar motivo: ${clean}`}
+                            onCheckedChange={async () => {
                               const current = order.symptomsChecked ?? [];
                               const next = checked ? current.filter(n => n !== i) : [...current, i];
                               await updateSymptomsChecked({ id: order._id, symptomsChecked: next });
                             }}
-                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition-colors ${
-                              checked
-                                ? "border-emerald-500 bg-emerald-500 text-white"
-                                : "border-muted-foreground/40 hover:border-emerald-400"
-                            }`}
-                          >
-                            {checked && (
-                              <svg className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth={3} viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                              </svg>
-                            )}
-                          </button>
+                          />
                           <span className={`leading-snug flex-1 ${checked ? "line-through text-muted-foreground" : ""}`}>
                             {clean}
                           </span>
@@ -577,23 +582,20 @@ export function OrderDetailsDrawer({ order, trigger, initialOpen = false }: { or
                     <NoteEditIcon className="h-3.5 w-3.5" /> Inspección inicial
                   </p>
                   {order.status !== "Cancelada" && !isEditingInspection && (
-                    <button
-                      onClick={() => { setInspectionText(order.inspection || ""); setIsEditingInspection(true); }}
-                      className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
-                    >
+                    <Button type="button" variant="ghost" size="xs" className="text-muted-foreground" onClick={() => { setInspectionText(order.inspection || ""); setIsEditingInspection(true); }}>
                       <PencilEdit01Icon className="h-3.5 w-3.5" /> Editar
-                    </button>
+                    </Button>
                   )}
                 </div>
 
                 {isEditingInspection ? (
                   <div className="space-y-2">
-                    <textarea
+                    <Textarea
                       value={inspectionText}
                       onChange={(e) => setInspectionText(e.target.value)}
-                      placeholder="Describe la inspección inicial del vehículo..."
+                      placeholder={`Describe la inspección inicial del ${config.assetLabel.toLowerCase()}...`}
                       rows={5}
-                      className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring resize-none"
+                      className="[&_textarea]:resize-none"
                       autoFocus
                     />
                     <div className="flex justify-end gap-2">
@@ -614,50 +616,174 @@ export function OrderDetailsDrawer({ order, trigger, initialOpen = false }: { or
                     </div>
                   </div>
                 ) : order.inspection ? (
-                  <div className="rounded-lg border bg-muted/30 px-3 py-3 text-sm leading-relaxed whitespace-pre-line">
+                  <InsetPanel className="px-3 py-3 text-sm leading-relaxed whitespace-pre-line">
                     {order.inspection}
-                  </div>
+                  </InsetPanel>
                 ) : (
                   <div className="rounded-lg border border-dashed px-3 py-4 text-center text-sm text-muted-foreground">
                     Sin inspección registrada.{" "}
                     {order.status !== "Cancelada" && (
-                      <button onClick={() => { setInspectionText(""); setIsEditingInspection(true); }} className="underline hover:text-foreground transition-colors">Añadir</button>
+                      <Button type="button" variant="link" size="xs" onClick={() => { setInspectionText(""); setIsEditingInspection(true); }}>Añadir</Button>
                     )}
                   </div>
                 )}
               </div>
 
+                        </DrawerPanel>
+          </TabsPanel>
+
+          <TabsPanel value="aceite" className="flex min-h-0 flex-col">
+            <DrawerPanel className="overflow-y-auto !pt-4">
+              <OrderMileagePanel
+                orderId={order._id}
+                currentMileage={order.mileage}
+                nextMileage={order.nextMileage}
+                disabled={order.status === "Cancelada"}
+              />
             </DrawerPanel>
-          </DrawerPopup>
-        </Drawer>
+          </TabsPanel>
 
-        <OrderAddItemDrawer
-          entityId={order._id}
-          entityType="order"
-          orgId={order.orgId}
-          items={items}
-          open={addItemOpen}
-          onOpenChange={setAddItemOpen}
-          orderStatus={order.status}
-          itemToEdit={itemToEdit}
-        />
+          <TabsPanel value="pagos" className="flex min-h-0 flex-col">
+            <DrawerPanel className="overflow-y-auto !pt-4">
+              {order.status === "Cancelada" ? (
+                <p className="rounded-lg border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
+                  Orden anulada: no se pueden registrar pagos.
+                </p>
+              ) : (
+                <OrderPaymentsPanel
+                  entityId={order._id}
+                  entityType="order"
+                  payments={payments}
+                  saldo={balance}
+                  layout="inline"
+                />
+              )}
+            </DrawerPanel>
+          </TabsPanel>
+        </Tabs>
 
-        <OrderPaymentsDrawer
-          entityId={order._id}
-          entityType="order"
-          payments={payments}
-          saldo={balance}
-          open={paymentOpen}
-          onOpenChange={setPaymentOpen}
-        />
+        {/* Resumen de asignación siempre visible; se edita en la pestaña Ingreso */}
+        {(order.assignedWorkerData || order.estimatedDeliveryDate) && (
+          <div className="shrink-0 flex flex-wrap items-center gap-x-4 gap-y-1 border-t bg-muted/72 px-4 py-2 text-xs">
+            {order.assignedWorkerData && (
+              <span className="flex items-center gap-1 text-muted-foreground">
+                <UserSettings01Icon className="h-3.5 w-3.5 shrink-0" />
+                <span>Técnico:</span>
+                <span className="font-medium text-foreground">{order.assignedWorkerData.name}</span>
+              </span>
+            )}
+            {order.estimatedDeliveryDate && (
+              <span className="flex items-center gap-1 text-warning-foreground">
+                <span className="font-medium">Entrega:</span>
+                <span>{formatDelivery(order.estimatedDeliveryDate)}</span>
+              </span>
+            )}
+            {order.status !== "Cancelada" && (
+              <Button type="button" variant="ghost" size="xs" className="ml-auto text-muted-foreground" onClick={() => setTab("ingreso")}>
+                Editar
+              </Button>
+            )}
+          </div>
+        )}
 
-        <OrderMileageDrawer 
-          orderId={order._id}
-          currentMileage={order.mileage}
-          nextMileage={order.nextMileage}
-          open={mileageOpen}
-          onOpenChange={setMileageOpen}
-        />
+        {/* Main Drawer Footer */}
+        <DrawerFooter className="border-t py-3">
+          <FinancialSummaryFooter
+            layout="inline"
+            subtotal={subtotal}
+            iva={iva}
+            balance={balance}
+            taxRate={taxRate}
+          >
+            <Menu>
+              <MenuTrigger
+                render={
+                  <Button type="button" variant="ghost" size="icon" aria-label="Más acciones" className="text-muted-foreground" />
+                }
+              >
+                <MoreHorizontalIcon className="size-5" />
+              </MenuTrigger>
+              <MenuPopup align="start" side="top">
+                <MenuItem variant="destructive" onClick={() => setConfirmOpen(true)}>
+                  {order.status === "Cancelada" ? (
+                    <><Delete02Icon /> Eliminar orden</>
+                  ) : (
+                    <><Cancel01Icon /> Anular orden</>
+                  )}
+                </MenuItem>
+              </MenuPopup>
+            </Menu>
+
+            <div className="w-28">
+              <PrintTemplateButton kind="orden" id={String(order._id)} orgId={String(order.orgId)} label="Imprimir" variant={flow.primary || order.status === "Completada" ? "outline" : "default"} />
+            </div>
+
+            {order.status === "Completada" && (
+              <DatilInvoiceModal
+                  orgId={order.orgId}
+                  sourceType="orden"
+                  sourceId={String(order._id)}
+                  label={`Orden #${order.number || "?"}`}
+                  title="Enviar orden a facturar"
+                  summary={[
+                    { label: "Cliente", value: order.clientName },
+                    { label: config.assetLabel, value: order.vehicleData ? `${(order.vehicleData as VehicleSummary).make ?? ""} ${(order.vehicleData as VehicleSummary).model ?? ""}`.trim() : order.vehicle || "N/A" },
+                    { label: "Total", value: money.format(total) },
+                    { label: "Saldo", value: money.format(balance) },
+                  ]}
+                  trigger={<Button>Facturar</Button>}
+                />
+            )}
+
+            {flow.primary && (
+              <Button type="button" className={ORDER_STATUS_ACTION[flow.primary.target]} onClick={flow.primary.run}>
+                {flow.primary.label} →
+              </Button>
+            )}
+          </FinancialSummaryFooter>
+        </DrawerFooter>
+
+        <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+          <AlertDialogPopup>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>{order.status === "Cancelada" ? "¿Eliminar orden de trabajo?" : "¿Anular Orden?"}</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      {order.status === "Cancelada" 
+                        ? "Esta acción es irreversible. Se eliminará el registro, junto con todos sus repuestos y servicios cotizados." 
+                        : "Esta acción marcará la orden de trabajo como anulada. Ya no se podrán hacer modificaciones. ¿Estás seguro de continuar?"}
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogClose render={<Button variant="ghost" type="button">Regresar</Button>} />
+                    <AlertDialogClose
+                      render={<Button variant="destructive" type="button">{order.status === "Cancelada" ? "Sí, eliminar" : "Sí, anular"}</Button>}
+                      onClick={async () => {
+                        try {
+                          if (order.status === "Cancelada") {
+                            await removeWorkOrder({ id: order._id });
+                            toastManager.add({ type: "success", title: "Orden eliminada", description: "La orden ha sido borrada exitosamente." });
+                            setMainOpen(false);
+                          } else {
+                            await updateStatus({ id: order._id, status: "Cancelada" });
+                            toastManager.add({ type: "success", title: "Orden anulada" });
+                          }
+                        } catch {
+                          toastManager.add({ type: "error", title: "Error", description: order.status === "Cancelada" ? "No se pudo eliminar la orden" : "No se pudo anular la orden" });
+                        }
+                        setConfirmOpen(false);
+                      }}
+                    />
+                  </AlertDialogFooter>
+                </AlertDialogPopup>
+        </AlertDialog>
+        {flow.dialogs}
+        </DrawerPopup>
+
+        {/* Sub-drawer: Datos de ingreso */}
+
+
+
+
       </Drawer>
 
       <OrdenForm 
@@ -671,14 +797,14 @@ export function OrderDetailsDrawer({ order, trigger, initialOpen = false }: { or
       />
 
       <VehicleDetailsSheet 
-        vehicle={order.vehicleData as any} 
-        client={order.clientData as any}
+        vehicle={order.vehicleData ?? null} 
+        client={order.clientData ?? null}
         open={vehicleSheetOpen} 
         onOpenChange={setVehicleSheetOpen} 
       />
 
       <ClientDetailsSheet 
-        client={order.clientData as any}
+        client={order.clientData ?? null}
         open={clientSheetOpen} 
         onOpenChange={setClientSheetOpen} 
       />

@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
 import { GeistSans } from 'geist/font/sans';
 import { GeistMono } from 'geist/font/mono';
 import { GeistPixelSquare, GeistPixelGrid, GeistPixelCircle, GeistPixelTriangle, GeistPixelLine } from 'geist/font/pixel';
@@ -11,8 +10,6 @@ import { ConvexAuthNextjsServerProvider } from "@convex-dev/auth/nextjs/server";
 import { ThemeProvider } from "@/components/theme-provider";
 import { OrgProvider } from "@/components/providers/org-provider";
 
-
-const interHeading = Inter({subsets:['latin'],variable:'--font-heading'});
 
 export const metadata: Metadata = {
   title: "Autobox",
@@ -28,14 +25,14 @@ export default function RootLayout({
     <html
       lang="es"
       suppressHydrationWarning
-      className={cn("h-full", "antialiased", GeistSans.variable, GeistMono.variable, GeistPixelSquare.variable, GeistPixelGrid.variable, GeistPixelCircle.variable, GeistPixelTriangle.variable, GeistPixelLine.variable, interHeading.variable)}
+      className={cn("h-full", "antialiased", GeistSans.variable, GeistMono.variable, GeistPixelSquare.variable, GeistPixelGrid.variable, GeistPixelCircle.variable, GeistPixelTriangle.variable, GeistPixelLine.variable)}
     >
       <body className="min-h-full flex flex-col font-sans">
         <ThemeProvider>
           <ConvexAuthNextjsServerProvider>
             <ConvexClientProvider>
               <OrgProvider>
-                <ToastProvider position="top-center">
+                <ToastProvider position="bottom-left">
                   <AnchoredToastProvider>
                     {children}
                   </AnchoredToastProvider>
