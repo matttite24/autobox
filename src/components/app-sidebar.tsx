@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import {
   Sidebar,
@@ -80,6 +80,7 @@ const HISTORIAL_SUB = [
 
 const FINANZAS_SUB = [
   { title: "Movimientos", url: "/finanzas" },
+  { title: "Cierres de caja", url: "/finanzas/cajas" },
   { title: "Conciliación", url: "/finanzas/conciliacion" },
   { title: "Nómina",      url: "/nomina" },
 ];

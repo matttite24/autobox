@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { api } from "@convex/_generated/api";

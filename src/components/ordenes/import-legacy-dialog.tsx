@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache";
 import readXlsxFile from "read-excel-file/browser";
 import { Delete02Icon, Upload01Icon } from "hugeicons-react";
 import { api } from "@convex/_generated/api";

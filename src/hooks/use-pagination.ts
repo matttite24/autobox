@@ -1,15 +1,17 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
-export function usePagination<T>(items: T[] | undefined, pageSize = 20) {
-  const [page, setPage] = useState(1);
-
-  // Reset to first page when the dataset changes (search/filter)
-  useEffect(() => {
-    setPage(1);
-  }, [items]);
+/**
+ * `resetKey` son la búsqueda y los filtros: al cambiar se vuelve a la primera página. Que los datos se actualicen
+ * (un ajuste, un cobro, otra persona editando) no mueve de página.
+ */
+export function usePagination<T>(items: T[] | undefined, pageSize = 20, resetKey: unknown = "") {
+  const key = JSON.stringify(resetKey);
+  const [state, setState] = useState({ key, page: 1 });
+  if (state.key !== key) setState({ key, page: 1 });
+  const setPage = (page: number) => setState({ key, page });
 
   const totalPages = items ? Math.max(1, Math.ceil(items.length / pageSize)) : 1;
-  const safePage = Math.min(page, totalPages);
+  const safePage = Math.min(state.key === key ? state.page : 1, totalPages);
   const paginatedItems = items?.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   return {

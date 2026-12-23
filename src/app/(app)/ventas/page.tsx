@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import { useOrg } from "@/components/providers/org-provider";
 import { AppHeader } from "@/components/app-header";
@@ -112,7 +112,7 @@ export default function VentasPage() {
   const openSale = (id: Id<"sales">) => { setSelectedSaleId(id); setIsDetailsOpen(true); };
   // El detalle completo se pide solo para la venta abierta; la lista lleva únicamente el resumen
   const selectedSale = useQuery(api.sales.getById, selectedSaleId ? { id: selectedSaleId } : "skip") ?? null;
-  const { page, setPage, totalPages, paginatedItems: pagedSales, total } = usePagination(filteredSales, 20);
+  const { page, setPage, totalPages, paginatedItems: pagedSales, total } = usePagination(filteredSales, 20, [debouncedSearch, statusFilter, dateRange]);
 
   if (!orgId) return null;
 
@@ -132,7 +132,7 @@ export default function VentasPage() {
               <Popover>
                 <PopoverTrigger
                   render={
-                    <Button variant={dateRange?.from ? "secondary" : "outline"} size="sm" className="gap-1.5 rounded-full px-3" aria-label="Filtrar por fecha">
+                    <Button variant={dateRange?.from ? "secondary" : "outline"} size="sm" className="gap-1.5 rounded-full px-3 before:rounded-full" aria-label="Filtrar por fecha">
                       <Calendar01Icon className="size-4" />
                       {dateRange?.from ? (
                         <span className="text-xs tabular-nums">

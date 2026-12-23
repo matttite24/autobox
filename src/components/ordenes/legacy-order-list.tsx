@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import type { DateRange } from "react-day-picker";
@@ -61,7 +61,7 @@ export function LegacyOrderList({ origin }: { origin: ReactNode }) {
         (!term || o.search.includes(term)),
     );
   }, [indexed, state, year, dateRange, term]);
-  const { page, setPage, totalPages, paginatedItems, total } = usePagination(visible, 20);
+  const { page, setPage, totalPages, paginatedItems, total } = usePagination(visible, 20, [term, state, year, dateRange]);
   const filtering = Boolean(term || state !== "Todas" || year || dateRange?.from);
   const clear = () => { setSearch(""); setState("Todas"); setYear(0); setDateRange(undefined); };
   // El calendario salta al año elegido, sin retroceder mes a mes
@@ -85,17 +85,17 @@ export function LegacyOrderList({ origin }: { origin: ReactNode }) {
         filters={
           <>
             {origin}
-            <div className="w-32 shrink-0">
+            <div className="w-36 shrink-0">
               <SelectField label="Estado de la orden" value={state} options={STATES} onChange={setState} />
             </div>
-            <div className="w-36 shrink-0">
+            <div className="w-44 shrink-0">
               <SelectField label="Año" value={year} options={[{ value: 0, label: "Todos los años" }, ...years.map((y) => ({ value: y, label: String(y) }))]} onChange={chooseYear} />
             </div>
             <div className="flex shrink-0 items-center gap-1">
               <Popover>
                 <PopoverTrigger
                   render={
-                    <Button variant={dateRange?.from ? "secondary" : "outline"} size="sm" className="gap-1.5 rounded-full px-3" aria-label="Filtrar por fecha">
+                    <Button variant={dateRange?.from ? "secondary" : "outline"} size="sm" className="gap-1.5 rounded-full px-3 before:rounded-full" aria-label="Filtrar por fecha">
                       <Calendar01Icon className="size-4" />
                       {dateRange?.from ? (
                         <span className="text-xs tabular-nums">

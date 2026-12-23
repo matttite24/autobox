@@ -208,7 +208,12 @@ export default defineSchema({
     openedBy: v.optional(v.string()),
     openedAt: v.number(),
     closedAt: v.optional(v.number()),
-    closingAmount: v.optional(v.number()),
+    closingAmount: v.optional(v.number()), // efectivo contado y retirado
+    // Arqueo
+    expectedAmount: v.optional(v.number()),
+    difference: v.optional(v.number()), // contado − esperado
+    closedBy: v.optional(v.string()),
+    closingNotes: v.optional(v.string()),
     status: v.union(v.literal("open"), v.literal("closed")),
   })
     .index("by_org_and_status", ["orgId", "status"])

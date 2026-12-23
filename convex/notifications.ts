@@ -1,3 +1,4 @@
+import { ecuadorDayStart } from "./lib/dates";
 import { query } from "./_generated/server";
 import { v } from "convex/values";
 import { requireOrgAccess } from "./access";
@@ -41,8 +42,7 @@ export const get = query({
     const assetLabel = settings?.assetConfig?.assetLabel ?? "Vehículo";
 
     // ── 1. Caja abierta sin cerrar (abierta en un día anterior) ──────────────
-    const startOfToday = new Date();
-    startOfToday.setHours(0, 0, 0, 0);
+    const startOfToday = ecuadorDayStart(Date.now());
 
     const openSessions = await ctx.db
       .query("cash_sessions")
@@ -52,7 +52,7 @@ export const get = query({
       .collect();
 
     for (const session of openSessions) {
-      if (session.openedAt < startOfToday.getTime()) {
+      if (session.openedAt < startOfToday) {
         notifications.push({
           id: `caja-${session._id}`,
           kind: "caja_abierta",

@@ -1,7 +1,7 @@
 "use client";
 
 import { LegacyOrdersSection } from "@/components/ordenes/legacy-orders-section";
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import { ClienteForm, ClientDoc } from "./cliente-form";
 import { useOrg } from "@/components/providers/org-provider";

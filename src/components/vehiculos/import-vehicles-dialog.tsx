@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { autoMapVehicles, buildVehicles, VEHICLE_FIELDS, type VehicleFieldKey, type VehicleMapping } from "@convex/lib/importVehicles";

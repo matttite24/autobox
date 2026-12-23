@@ -267,6 +267,20 @@
   }
 }
 
+/* Carga de datos: el skeleton aparece solo si la espera se nota, y el contenido entra con un fundido corto */
+@keyframes soft-in {
+  from { opacity: 0; }
+}
+
+[data-slot="skeleton"] {
+  animation: skeleton 2s -1s infinite linear, soft-in 200ms ease-out 150ms backwards;
+}
+
+[data-slot="table-body"] > tr:not(:has([data-slot="skeleton"])),
+.soft-in {
+  animation: soft-in 180ms ease-out backwards;
+}
+
 /* Respeta la preferencia de movimiento reducido del sistema */
 @media (prefers-reduced-motion: reduce) {
   *,

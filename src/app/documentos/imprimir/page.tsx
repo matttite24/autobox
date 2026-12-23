@@ -1,17 +1,18 @@
 "use client";
 
 import { Suspense, useEffect, useRef } from "react";
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache";
 import type { Id } from "@convex/_generated/dataModel";
 import { useSearchParams } from "next/navigation";
 import { api } from "@convex/_generated/api";
 import { A4Document, A4_CSS, type A4Data } from "@/components/documentos/a4-document";
+import { CashDocument } from "@/components/documentos/cash-document";
 import { LabelDocument } from "@/components/documentos/label-document";
 import type { LineItem, Payment } from "@/components/documentos/types";
 import { TicketDocument } from "@/components/documentos/ticket-document";
 import * as money from "@convex/lib/money";
 
-type Kind = "orden" | "cotizacion" | "venta" | "etiqueta";
+type Kind = "orden" | "cotizacion" | "venta" | "etiqueta" | "caja";
 
 function DocumentPrintPage() {
   const params = useSearchParams();
@@ -26,7 +27,8 @@ function DocumentPrintPage() {
   const order = useQuery(api.work_orders.getById, (kind === "orden" || kind === "cotizacion") && id ? { id: id as Id<"work_orders"> } : "skip");
   const sale = useQuery(api.sales.getById, kind === "venta" && id ? { id: id as Id<"sales"> } : "skip");
   const product = useQuery(api.inventory.getById, isLabel && id ? { id: id as Id<"inventory"> } : "skip");
-  const source = isLabel ? product : kind === "venta" ? sale : order;
+  const cash = useQuery(api.cashSessions.get, kind === "caja" && id ? { id: id as Id<"cash_sessions"> } : "skip");
+  const source = kind === "caja" ? cash : isLabel ? product : kind === "venta" ? sale : order;
   const settings = useQuery(api.organizations.settings, source ? { orgId: source.orgId } : "skip");
 
   const ready = Boolean(kind && source && settings !== undefined);
@@ -84,7 +86,7 @@ function DocumentPrintPage() {
       location: source.location,
       price: money.format(source.salePrice ?? 0),
     };
-  } else if (kind !== "etiqueta" && "clientData" in source) {
+  } else if (kind !== "etiqueta" && kind !== "caja" && "clientData" in source) {
     const items: LineItem[] = source.items ?? [];
     const payments: Payment[] = kind === "cotizacion" ? [] : (source.payments ?? []);
     const taxRate = settings?.taxRate ?? 15;
@@ -160,6 +162,8 @@ function DocumentPrintPage() {
         <div className="h-fit shadow-md print:shadow-none">
           <TicketDocument ref={ticketRef} data={ticket} width={width} />
         </div>
+      ) : kind === "caja" && "movements" in source ? (
+        <CashDocument data={{ workshop: organization.name, ...source }} />
       ) : label ? (
         <div className="h-fit shadow-md print:shadow-none">
           <LabelDocument {...label} />

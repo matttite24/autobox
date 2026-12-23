@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import type { DateRange } from "react-day-picker";
@@ -164,7 +164,7 @@ export default function ComprasPage() {
     });
   }, [scoped, status, sort]);
 
-  const { page, setPage, totalPages, paginatedItems, total } = usePagination(visible, 20);
+  const { page, setPage, totalPages, paginatedItems, total } = usePagination(visible, 20, [debouncedSearch, status, sort, section, dateRange]);
 
   const filtering = Boolean(debouncedSearch.trim() || dateRange?.from || (section === "compras" && status !== "todas"));
   const clearFilters = () => { setSearch(""); setDateRange(undefined); setStatus("todas"); setPage(1); };
@@ -199,7 +199,7 @@ export default function ComprasPage() {
               <Popover>
                 <PopoverTrigger
                   render={
-                    <Button variant={dateRange?.from ? "secondary" : "outline"} size="sm" className="gap-1.5 rounded-full px-3" aria-label="Filtrar por fecha">
+                    <Button variant={dateRange?.from ? "secondary" : "outline"} size="sm" className="gap-1.5 rounded-full px-3 before:rounded-full" aria-label="Filtrar por fecha">
                       <Calendar01Icon className="size-4" />
                       {dateRange?.from ? (
                         <span className="text-xs tabular-nums">

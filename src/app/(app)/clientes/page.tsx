@@ -1,6 +1,5 @@
 "use client";
 
-import { useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
 import { useOrg } from "@/components/providers/org-provider";
 import { ClienteForm, ClientDoc } from "@/components/clientes/cliente-form";
@@ -22,6 +21,7 @@ import { useNewShortcut } from "@/hooks/use-new-shortcut";
 import { usePagination } from "@/hooks/use-pagination";
 import { PaginationBar } from "@/components/pagination-bar";
 import { useDebounce } from "@/hooks/use-debounce";
+import { useStableQuery } from "@/hooks/use-stable-query";
 import { PencilEdit01Icon, UserGroupIcon } from "hugeicons-react";
 import { HoverIcon } from "@/components/icons/hover-icon";
 import { Add01Icon as AnimatedAddIcon } from "@/components/icons/add-0-1";
@@ -45,7 +45,7 @@ export default function ClientesPage() {
   const debouncedSearchTerm = useDebounce(searchTerm);
 
   // Búsqueda y tipo se resuelven en el servidor (sin tildes ni mayúsculas)
-  const allClients = useQuery(
+  const allClients = useStableQuery(
     api.clients.get,
     orgId
       ? { orgId, type: typeFilter === "Todos" ? undefined : typeFilter, searchTerm: debouncedSearchTerm.trim() || undefined }
@@ -77,7 +77,7 @@ export default function ClientesPage() {
   }, [clientId, isNew, allClients, router]);
 
   useNewShortcut(() => setNewFormOpen(true));
-  const { page, setPage, totalPages, paginatedItems: pagedClients, total } = usePagination(clients, 20);
+  const { page, setPage, totalPages, paginatedItems: pagedClients, total } = usePagination(clients, 20, [debouncedSearchTerm, typeFilter]);
 
   return (
     <div className="flex flex-col h-full w-full min-w-0 overflow-hidden">

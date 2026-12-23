@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useQuery, useConvexAuth } from "convex/react";
+import { useConvexAuth } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import { useOrg } from "@/components/providers/org-provider";
 import { cn } from "@/lib/utils";
@@ -28,7 +29,7 @@ export function DailyCashWidget() {
   const isOpen = dashboard?.session?.status === "open";
   const openingDate = dashboard?.session?.openingDate;
   const openedBy = dashboard?.session?.openedBy;
-  const efectivo = dashboard?.totals?.efectivo ?? 0;
+  const entradas = dashboard?.totals?.sessionIn ?? 0;
   const closing = dashboard?.totals?.closing ?? 0;
 
   return (
@@ -56,11 +57,11 @@ export function DailyCashWidget() {
 
       <dl className="grid grid-cols-2 gap-4">
         <div>
-          <dt className="text-xs text-muted-foreground">Efectivo hoy</dt>
-          <dd className="mt-0.5 text-xl font-semibold tabular-nums">{money.format(efectivo)}</dd>
+          <dt className="text-xs text-muted-foreground">Entradas</dt>
+          <dd className="mt-0.5 text-xl font-semibold tabular-nums">{money.format(entradas)}</dd>
         </div>
         <div>
-          <dt className="text-xs text-muted-foreground">Saldo actual</dt>
+          <dt className="text-xs text-muted-foreground">Saldo en caja</dt>
           <dd className="mt-0.5 text-xl font-semibold tabular-nums">{money.format(closing)}</dd>
         </div>
       </dl>

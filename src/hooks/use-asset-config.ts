@@ -1,4 +1,4 @@
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import { useOrg } from "@/components/providers/org-provider";
 import { Bicycle01Icon, Bus01Icon, Car01Icon, ComputerIcon, Motorbike01Icon, PackageIcon, TruckIcon } from "hugeicons-react";

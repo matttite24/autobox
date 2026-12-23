@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useCallback, useState } from "react";
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import { useOrg } from "@/components/providers/org-provider";
 import { AppHeader } from "@/components/app-header";
@@ -145,7 +145,7 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
   // Se conserva la última fila abierta mientras el panel anima su cierre
   const drawerOrder = orders?.find((o) => o._id === lastOpenedId) ?? null;
   const activeList = activeTab === "historial" ? sortedOrders : sortedCotizaciones;
-  const { page, setPage, totalPages, paginatedItems: pagedOrders, total } = usePagination(activeList, 20);
+  const { page, setPage, totalPages, paginatedItems: pagedOrders, total } = usePagination(activeList, 20, [debouncedSearch, statusFilter, dateRange, activeTab]);
 
   useEffect(() => {
     const orderParam = searchParams.get("orderId");
@@ -186,7 +186,7 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
               <Popover>
                 <PopoverTrigger
                   render={
-                    <Button variant={dateRange?.from ? "secondary" : "outline"} size="sm" className="gap-1.5 rounded-full px-3" aria-label="Filtrar por fecha">
+                    <Button variant={dateRange?.from ? "secondary" : "outline"} size="sm" className="gap-1.5 rounded-full px-3 before:rounded-full" aria-label="Filtrar por fecha">
                       <Calendar01Icon className="size-4" />
                       {dateRange?.from ? (
                         <span className="text-xs tabular-nums">

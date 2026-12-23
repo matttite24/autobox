@@ -2,6 +2,7 @@
 
 import { ConvexReactClient } from "convex/react";
 import { ConvexAuthNextjsProvider } from "@convex-dev/auth/nextjs";
+import { ConvexQueryCacheProvider } from "convex-helpers/react/cache";
 import { ReactNode } from "react";
 
 /**
@@ -23,5 +24,12 @@ const convexLogger = {
 const convex = new ConvexReactClient(process.env.NEXT_PUBLIC_CONVEX_URL!, { logger: convexLogger });
 
 export function ConvexClientProvider({ children }: { children: ReactNode }) {
-  return <ConvexAuthNextjsProvider client={convex}>{children}</ConvexAuthNextjsProvider>;
+  return (
+    <ConvexAuthNextjsProvider client={convex}>
+      {/* Las consultas siguen vivas unos minutos al salir de una pantalla: al volver los datos ya están. */}
+      <ConvexQueryCacheProvider expiration={5 * 60_000} maxIdleEntries={60}>
+        {children}
+      </ConvexQueryCacheProvider>
+    </ConvexAuthNextjsProvider>
+  );
 }

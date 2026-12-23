@@ -3,6 +3,10 @@ import { v, ConvexError } from "convex/values";
 import { Id } from "./_generated/dataModel";
 import { api } from "./_generated/api";
 import { requireOrgAccess, requireDocAccess } from "./access";
+import { getAuthUserId } from "@convex-dev/auth/server";
+import { recalcPayment } from "./payroll";
+import { assertCashAvailable, cashBalance, sessionMovements } from "./lib/cash";
+import { hasRole } from "./lib/roles";
 import * as money from "./lib/money";
 import { isLiveTransaction, REVERSAL_PREFIX } from "./lib/transactions";
 
@@ -27,6 +31,11 @@ async function adjustBankBalance(
     currentBalance: money.add(bank.currentBalance ?? bank.initialBalance ?? 0, delta),
     updatedAt: Date.now(),
   });
+}
+
+/** Fondo de apertura y retiro de cierre: los únicos movimientos de caja que llevan la sesión como origen. */
+function isCashBookkeeping(tx: { source: string; sourceId?: string }) {
+  return tx.source === "Caja diaria" && tx.sourceId !== undefined;
 }
 
 async function adjustPaymentNetworkBalance(
@@ -119,6 +128,10 @@ async function recordMovement(
 
   if (duplicate) {
     return duplicate._id;
+  }
+
+  if (args.method === "Efectivo" && args.flow === "Salida" && session) {
+    await assertCashAvailable(ctx, args.orgId, session._id, storedAmount);
   }
 
   const sessionId = session?._id ?? null;
@@ -328,6 +341,11 @@ export const reverseTransaction = mutation({
     const fromClosedSession = tx.method === "Efectivo" && tx.sessionId !== undefined && tx.sessionId !== openSessionId;
     let resultId = tx._id;
 
+    // La devolución sale de la caja actual: sin una abierta, el dinero no quedaría en ningún arqueo
+    if (fromClosedSession && !openSessionId) throw new ConvexError("Abre la caja para anular un pago en efectivo.");
+
+    if (fromClosedSession && tx.flow === "Ingreso") await assertCashAvailable(ctx, tx.orgId, openSessionId!, tx.amount);
+
     if (fromClosedSession) {
       resultId = await ctx.db.insert("finance_transactions", {
         orgId: tx.orgId,
@@ -386,7 +404,9 @@ export const annulMovement = mutation({
       throw new ConvexError(`Este movimiento viene de ${tx.sourceModule}: quita el pago desde ese documento.`);
     }
     if (tx.sourceModule === "nomina" && tx.sourceId) throw new ConvexError("Este pago se anula desde Nómina.");
-    if (tx.source === "Caja diaria" && tx.sourceId) throw new ConvexError("La apertura y el cierre de caja no se anulan.");
+    if ((tx.source === "Caja diaria" || tx.source === "Arqueo de caja") && tx.sourceId) {
+      throw new ConvexError("La apertura, el arqueo y el cierre de caja no se anulan.");
+    }
     if (tx.method === "Efectivo") {
       const openSessionId = await getOpenSessionId(ctx, tx.orgId);
       if (!openSessionId) throw new ConvexError("Abre la caja para anular un movimiento en efectivo.");
@@ -397,7 +417,15 @@ export const annulMovement = mutation({
       if (advance && advance.status !== "Pendiente" && advance.status !== "Anulado") {
         throw new ConvexError("El anticipo ya está en una nómina: quítalo de ahí primero.");
       }
-      if (advance) await ctx.db.patch(advance._id, { status: "Anulado", updatedAt: Date.now() });
+      if (advance) {
+        await ctx.db.patch(advance._id, { status: "Anulado", updatedAt: Date.now() });
+        // Si estaba cargado en una nómina en borrador, deja de descontarse
+        const links = await ctx.db.query("payroll_payment_advances").withIndex("by_advanceId", (q) => q.eq("advanceId", advance._id)).collect();
+        for (const link of links) {
+          await ctx.db.delete(link._id);
+          await recalcPayment(ctx, link.paymentId);
+        }
+      }
     }
     return await ctx.runMutation(api.finances.reverseTransaction, args);
   },
@@ -436,14 +464,18 @@ export const getDashboard = query({
 
     // Saldo real de caja: todas las transacciones de la sesión activa, sin filtro de fecha
     let sessionClosing = 0;
+    let sessionIn = 0;
+    let sessionOut = 0;
     if (session) {
       const sessionTxs = await ctx.db
         .query("finance_transactions")
         .withIndex("by_org_and_sessionId", (q) => q.eq("orgId", args.orgId).eq("sessionId", session._id))
         .collect();
-      sessionClosing = sessionTxs
-        .filter((tx) => tx.status === "Confirmada" && tx.method === "Efectivo")
-        .reduce((sum, tx) => money.add(sum, tx.flow === "Ingreso" ? tx.amount : -tx.amount), 0);
+      const cash = sessionTxs.filter((tx) => tx.status === "Confirmada" && tx.method === "Efectivo");
+      sessionClosing = cashBalance(cash);
+      // Lo que entró y salió durante la sesión, sin contar el fondo inicial
+      sessionIn = money.sum(cash.filter((tx) => tx.flow === "Ingreso" && !isCashBookkeeping(tx)).map((tx) => tx.amount));
+      sessionOut = money.sum(cash.filter((tx) => tx.flow === "Salida" && !isCashBookkeeping(tx)).map((tx) => tx.amount));
     }
 
     const bankNameById = new Map(banks.map((bank) => [String(bank._id), bank] as const));
@@ -462,6 +494,8 @@ export const getDashboard = query({
           source: tx.source,
           sourceModule: tx.sourceModule ?? "manual",
           sourceId: tx.sourceId,
+          // Fondo de apertura o retiro de cierre: mueve la caja, pero no es ingreso ni gasto del taller
+          bookkeeping: isCashBookkeeping(tx),
           bankId: tx.bankId ? String(tx.bankId) : undefined,
           bankName: tx.bankId ? bankNameById.get(String(tx.bankId))?.name : undefined,
           bankAccountNumber: tx.bankId ? bankNameById.get(String(tx.bankId))?.accountNumber : undefined,
@@ -495,8 +529,8 @@ export const getDashboard = query({
 
     const totals = transactions.reduce(
       (acc, tx) => {
-        if (tx.flow === "Ingreso") acc.ingresos += tx.amount;
-        if (tx.flow === "Salida") acc.gastos += tx.amount;
+        if (tx.flow === "Ingreso" && !tx.bookkeeping) acc.ingresos = money.add(acc.ingresos, tx.amount);
+        if (tx.flow === "Salida" && !tx.bookkeeping) acc.gastos = money.add(acc.gastos, tx.amount);
         if (tx.method === "Efectivo") acc.efectivo += tx.flow === "Ingreso" ? tx.amount : -tx.amount;
         if (tx.method === "Tarjeta") acc.tarjeta += tx.flow === "Ingreso" ? tx.amount : -tx.amount;
         if (tx.method === "Transferencia") acc.transferencia += tx.flow === "Ingreso" ? tx.amount : -tx.amount;
@@ -509,7 +543,7 @@ export const getDashboard = query({
     const openingAmount = session?.openingAmount ?? 0;
     // closing usa el saldo real de la sesión (sin filtro de fecha) para que el widget
     // en inicio muestre el valor correcto aunque la caja haya abierto en un día anterior.
-    const closing = session ? sessionClosing : totals.efectivo;
+    const closing = session ? sessionClosing : 0;
 
     return {
       session: session
@@ -527,6 +561,8 @@ export const getDashboard = query({
         ...totals,
         closing,
         openingAmount,
+        sessionIn,
+        sessionOut,
       },
     };
   },
@@ -546,25 +582,27 @@ export const openCashSession = mutation({
       .withIndex("by_org_and_status", (q) => q.eq("orgId", args.orgId).eq("status", "open"))
       .first();
     if (existing) throw new ConvexError("Ya existe una caja abierta.");
+    if (!(args.openingAmount >= 0)) throw new ConvexError("El monto inicial no puede ser negativo.");
+    const openingAmount = money.round(args.openingAmount);
 
     const now = Date.now();
     const sessionId = await ctx.db.insert("cash_sessions", {
       orgId: args.orgId,
-      openingAmount: args.openingAmount,
+      openingAmount,
       openingDate: args.openingDate,
       openedBy: args.openedBy,
       openedAt: now,
       status: "open",
     });
 
-    if (args.openingAmount > 0) {
+    if (openingAmount > 0) {
       await ctx.db.insert("finance_transactions", {
         orgId: args.orgId,
         sessionId,
         kind: "Ajuste",
         flow: "Ingreso",
         method: "Efectivo",
-        amount: args.openingAmount,
+        amount: openingAmount,
         description: "Apertura de caja",
         source: "Caja diaria",
         sourceModule: "manual",
@@ -583,7 +621,11 @@ export const openCashSession = mutation({
 export const closeCashSession = mutation({
   args: {
     orgId: v.id("organizations"),
-    closingAmount: v.number(),
+    // Se ignora: el saldo lo calcula el servidor. Sigue aceptándose para pantallas abiertas antes de publicar.
+    closingAmount: v.optional(v.number()),
+    // Efectivo contado al cerrar. Sin él (pantallas antiguas) se asume que cuadra.
+    countedAmount: v.optional(v.number()),
+    notes: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     await requireOrgAccess(ctx, args.orgId);
@@ -594,16 +636,42 @@ export const closeCashSession = mutation({
     if (!session) throw new ConvexError("No hay una caja abierta.");
 
     const now = Date.now();
+    if (args.countedAmount !== undefined && !(args.countedAmount >= 0)) throw new ConvexError("El efectivo contado no puede ser negativo.");
+    const expectedAmount = cashBalance(await sessionMovements(ctx, args.orgId, session._id));
+    const closingAmount = money.round(args.countedAmount ?? Math.max(expectedAmount, 0));
+    const difference = args.countedAmount === undefined ? undefined : money.sub(closingAmount, expectedAmount);
+    const userId = await getAuthUserId(ctx);
+    const closedBy = userId ? (await ctx.db.get(userId))?.name : undefined;
+
+    // Faltante o sobrante: queda como movimiento, para que la caja cierre en cero y se vea en gastos o ingresos
+    if (difference) {
+      await ctx.db.insert("finance_transactions", {
+        orgId: args.orgId,
+        sessionId: session._id,
+        kind: "Ajuste",
+        flow: difference > 0 ? "Ingreso" : "Salida",
+        method: "Efectivo",
+        amount: Math.abs(difference),
+        description: difference > 0 ? "Sobrante de caja" : "Faltante de caja",
+        source: "Arqueo de caja",
+        sourceModule: "manual",
+        sourceId: String(session._id),
+        confirmedAt: now,
+        createdAt: now,
+        updatedAt: now,
+        status: "Confirmada",
+      });
+    }
 
     // Registrar retiro del saldo final como egreso de efectivo
-    if (args.closingAmount > 0) {
+    if (closingAmount > 0) {
       await ctx.db.insert("finance_transactions", {
         orgId: args.orgId,
         sessionId: session._id,
         kind: "Egreso",
         flow: "Salida",
         method: "Efectivo",
-        amount: args.closingAmount,
+        amount: closingAmount,
         description: "Retiro de caja al cierre",
         source: "Caja diaria",
         sourceModule: "manual",
@@ -617,7 +685,11 @@ export const closeCashSession = mutation({
 
     await ctx.db.patch(session._id, {
       closedAt: now,
-      closingAmount: args.closingAmount,
+      closingAmount,
+      expectedAmount,
+      difference,
+      closedBy,
+      closingNotes: args.notes?.trim() || undefined,
       status: "closed",
     });
     return session._id;
@@ -657,7 +729,7 @@ export const createTransaction = mutation({
     }
     if (args.kind === "Anticipo") {
       const worker = await ctx.db.get(args.workerId!);
-      if (!worker || worker.orgId !== args.orgId || worker.type !== "Trabajador" || worker.employmentStatus !== "Activo") {
+      if (!worker || worker.orgId !== args.orgId || !hasRole(worker, "Trabajador") || worker.employmentStatus !== "Activo") {
         throw new ConvexError("Solo trabajadores activos pueden recibir anticipos.");
       }
     }
@@ -675,6 +747,8 @@ export const createTransaction = mutation({
       throw new ConvexError("Cuenta bancaria no válida para este taller.");
     }
     const amount = money.round(args.amount);
+    if (args.method === "Efectivo" && args.flow === "Salida") await assertCashAvailable(ctx, args.orgId, session!._id, amount);
+    const bankId = args.method === "Efectivo" ? undefined : args.bankId;
     const now = Date.now();
     const txId = await ctx.db.insert("finance_transactions", {
       orgId: args.orgId,
@@ -687,7 +761,7 @@ export const createTransaction = mutation({
       source: args.source,
       sourceModule: args.kind === "Anticipo" ? "nomina" : "manual",
       sourceId: undefined,
-      bankId: args.bankId,
+      bankId,
       workerId: args.workerId,
       confirmedAt: args.confirmedAt ?? now,
       createdAt: now,
@@ -708,9 +782,9 @@ export const createTransaction = mutation({
       });
     }
 
-    if (args.bankId) {
+    if (bankId) {
       const delta = args.flow === "Ingreso" ? amount : -amount;
-      await adjustBankBalance(ctx, args.bankId, delta);
+      await adjustBankBalance(ctx, bankId, delta);
     }
 
     return txId;

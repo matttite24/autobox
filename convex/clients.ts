@@ -2,6 +2,7 @@ import { query, mutation } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
+import { effectiveRoles, hasRole } from "./lib/roles";
 import * as money from "./lib/money";
 import { normalizeSearch } from "./lib/searchText";
 import { requireOrgAccess, requireDocAccess } from "./access";
@@ -13,15 +14,6 @@ function normalizeText(value: string | number | null | undefined) {
 }
 
 /** Returns effective roles for a client, supporting legacy `type` field. */
-function effectiveRoles(client: { type?: ClientRole; roles?: ClientRole[] }): ClientRole[] {
-  if (client.roles && client.roles.length > 0) return client.roles;
-  return [client.type ?? "Cliente"];
-}
-
-function hasRole(client: { type?: ClientRole; roles?: ClientRole[] }, role: ClientRole) {
-  return effectiveRoles(client).includes(role);
-}
-
 const MAX_PEOPLE = 3000;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 

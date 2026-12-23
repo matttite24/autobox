@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { Store01Icon } from "hugeicons-react";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { AuthShell } from "@/components/auth/auth-shell";
@@ -53,7 +54,7 @@ export default function OnboardingPage() {
 
   const handleSignOut = async () => {
     await signOut();
-    router.replace("/login");
+    window.location.assign("/login");
   };
 
   const ready = !isLoading || needsOnboarding;

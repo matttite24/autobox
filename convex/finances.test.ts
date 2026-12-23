@@ -45,7 +45,7 @@ async function setup() {
   /** Cierra la caja contando lo que hay y abre otra. */
   const nextCashSession = async () => {
     await as.mutation(api.finances.closeCashSession, { orgId: ids.orgId, closingAmount: 150 });
-    await t.run((ctx) => ctx.db.insert("cash_sessions", { orgId: ids.orgId, openingAmount: 20, openedAt: 2, status: "open" }));
+    await as.mutation(api.finances.openCashSession, { orgId: ids.orgId, openingAmount: 100, openingDate: 2, openedBy: "u" });
   };
   return { t, as, orderId, pay, bank, network, totals, rows, nextCashSession, ...ids };
 }

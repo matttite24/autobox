@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
-import { useQuery, useMutation } from "convex/react";
+import { useMutation } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
@@ -47,6 +48,7 @@ import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 import { stockLevel } from "@convex/lib/stockLevel";
 import { useNewShortcut } from "@/hooks/use-new-shortcut";
 import { useDebounce } from "@/hooks/use-debounce";
+import { useStableQuery } from "@/hooks/use-stable-query";
 import { cn } from "@/lib/utils";
 import * as money from "@convex/lib/money";
 
@@ -93,7 +95,7 @@ export default function InventarioPage() {
 
   // Búsqueda y filtros se resuelven en el servidor, que entrega el catálogo por tandas de 200
   const [limit, setLimit] = useState(200);
-  const result = useQuery(
+  const result = useStableQuery(
     api.inventory.list,
     orgId
       ? {
@@ -108,7 +110,7 @@ export default function InventarioPage() {
   );
 
   const items = result?.items;
-  const { page, setPage, totalPages, paginatedItems, total } = usePagination(items, 20);
+  const { page, setPage, totalPages, paginatedItems, total } = usePagination(items, 20, [debouncedSearchTerm, categoryFilter, supplierFilter]);
   const supplierMap = new Map(suppliers?.map((s) => [s._id, s.name]) ?? []);
   const categoryMap = new Map(categories?.map((c) => [c._id, c.name]) ?? []);
 

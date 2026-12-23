@@ -1,8 +1,7 @@
 "use client";
 
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache";
 import { useAuthActions } from "@convex-dev/auth/react";
-import { useRouter } from "next/navigation";
 import { api } from "@convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { UserCircleIcon, Logout01Icon, Mail01Icon } from "hugeicons-react";
@@ -12,7 +11,6 @@ type Props = { visible: boolean };
 export function PerfilSettingsSection({ visible }: Props) {
   const currentUser = useQuery(api.users.currentUser, {});
   const { signOut } = useAuthActions();
-  const router = useRouter();
 
   if (!visible) return null;
 
@@ -53,7 +51,8 @@ export function PerfilSettingsSection({ visible }: Props) {
           className="gap-2"
           onClick={async () => {
             await signOut();
-            router.push("/login");
+            // Recarga completa: descarta los datos en caché de esta sesión
+            window.location.assign("/login");
           }}
         >
           <Logout01Icon className="size-4" />

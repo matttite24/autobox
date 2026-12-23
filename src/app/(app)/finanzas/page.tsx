@@ -7,7 +7,8 @@ import type { DateRange } from "react-day-picker";
 import { api } from "@convex/_generated/api";
 import { type Id } from "@convex/_generated/dataModel";
 import { useOrg } from "@/components/providers/org-provider";
-import { useQuery, useMutation } from "convex/react";
+import { useMutation } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache";
 import { AppHeader } from "@/components/app-header";
 import { SearchFilterBar } from "@/components/search-filter-bar";
 import { usePagination } from "@/hooks/use-pagination";
@@ -42,6 +43,8 @@ import {
 } from "lucide-react";
 import { useNewShortcut } from "@/hooks/use-new-shortcut";
 import { useDebounce } from "@/hooks/use-debounce";
+import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
+import { useStableQuery } from "@/hooks/use-stable-query";
 import PresetCalendar from "@/components/p-calendar-21";
 import { TransactionDetailsSheet } from "@/components/finanzas/transaction-details-sheet";
 import { Calendar } from "@/components/ui/calendar";
@@ -130,7 +133,7 @@ export default function FinanzasPage() {
   const [movementDrawer, setMovementDrawer] = useState(false);
   const [movementMode, setMovementMode] = useState<"Egreso" | "Ingreso" | "Anticipo" | "Liquidación">("Egreso");
   const [openingAmount, setOpeningAmount] = useState("0");
-  const [openingDate, setOpeningDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [openingDate, setOpeningDate] = useState(() => format(new Date(), "yyyy-MM-dd"));
   const [openedBy, setOpenedBy] = useState("");
   const [movementAmount, setMovementAmount] = useState("");
   const [movementDescription, setMovementDescription] = useState("");
@@ -151,7 +154,7 @@ export default function FinanzasPage() {
   const paymentNetworks = useQuery(api.payment_networks.get, orgId ? { orgId } : "skip") as
     | PaymentNetworkItem[]
     | undefined;
-  const dashboard = useQuery(
+  const dashboard = useStableQuery(
     api.finances.getDashboard,
     orgId && dateRange?.from && dateRange?.to
       ? {
@@ -208,7 +211,7 @@ export default function FinanzasPage() {
     });
   }, [debouncedSearch, selectedBankId, selectedPaymentNetworkId, selectedSource, transactions]);
 
-  const { page, setPage, totalPages, paginatedItems: pagedTransactions, total } = usePagination(filteredTransactions, 30);
+  const { page, setPage, totalPages, paginatedItems: pagedTransactions, total } = usePagination(filteredTransactions, 30, [debouncedSearch, selectedBankId, selectedPaymentNetworkId, selectedSource, dateRange]);
 
   const summary = dashboard?.totals ?? {
     efectivo: 0,
@@ -219,6 +222,8 @@ export default function FinanzasPage() {
     ingresos: 0,
     closing: 0,
     openingAmount: 0,
+    sessionIn: 0,
+    sessionOut: 0,
   };
 
   const cashSessionState = dashboard?.session
@@ -260,27 +265,63 @@ export default function FinanzasPage() {
     [paymentNetworks],
   );
 
+  const [savingCash, setSavingCash] = useState(false);
+  const runCash = async (action: () => Promise<unknown>, title: string) => {
+    setSavingCash(true);
+    try {
+      await action();
+      return true;
+    } catch (error) {
+      toastManager.add({ type: "error", title, description: errorMessage(error, "Inténtalo de nuevo.") });
+      return false;
+    } finally {
+      setSavingCash(false);
+    }
+  };
+
+  const startOpenCash = () => {
+    // Fecha local de hoy, aunque la pantalla lleve abierta desde ayer
+    setOpeningDate(format(new Date(), "yyyy-MM-dd"));
+    setCashDrawer(true);
+  };
+
   const handleOpenCash = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!orgId) return;
-    if (!openingDate || !openedBy.trim()) return;
+    if (!openingDate || !openedBy.trim()) {
+      toastManager.add({ type: "error", title: "Falta quién abre la caja" });
+      return;
+    }
     const [year, month, day] = openingDate.split("-").map(Number);
-    const normalizedOpeningDate = new Date(year, month - 1, day).setHours(0, 0, 0, 0);
-    await openCashSession({
-      orgId,
-      openingAmount: Number(openingAmount || "0"),
-      openingDate: normalizedOpeningDate,
-      openedBy: openedBy.trim(),
-    });
+    const ok = await runCash(
+      () =>
+        openCashSession({
+          orgId,
+          openingAmount: Number(openingAmount || "0"),
+          openingDate: new Date(year, month - 1, day).getTime(),
+          openedBy: openedBy.trim(),
+        }),
+      "No se pudo abrir la caja",
+    );
+    if (!ok) return;
     setCashDrawer(false);
     setOpeningAmount("0");
     setOpenedBy("");
   };
 
+  const [counted, setCounted] = useState("");
+  const [closingNotes, setClosingNotes] = useState("");
+  const countedAmount = counted.trim() === "" ? null : Number(counted);
+  const difference = countedAmount === null ? null : money.sub(countedAmount, summary.closing);
+
   const handleCloseCash = async () => {
-    if (!orgId) return;
-    await closeCashSession({ orgId, closingAmount: summary.closing });
+    if (!orgId || countedAmount === null) return;
+    const ok = await runCash(() => closeCashSession({ orgId, countedAmount, notes: closingNotes }), "No se pudo cerrar la caja");
+    if (!ok) return;
     setCloseCashDrawer(false);
+    setCounted("");
+    setClosingNotes("");
+    toastManager.add({ type: "success", title: "Caja cerrada", description: "La encuentras en Finanzas → Cierres de caja." });
   };
 
   const handleMovementSubmit = async (event: React.FormEvent) => {
@@ -324,7 +365,7 @@ export default function FinanzasPage() {
         setMovementLiquidationBankId("");
         setMovementMode("Egreso");
       } catch (error) {
-        const message = error instanceof Error ? error.message : "No se pudo registrar la liquidación.";
+        const message = errorMessage(error, "No se pudo registrar la liquidación.");
         toastManager.add({
           type: "error",
           title: "No se pudo liquidar",
@@ -357,7 +398,7 @@ export default function FinanzasPage() {
       setMovementLiquidationBankId("");
       setMovementMode("Egreso");
     } catch (error) {
-      const message = error instanceof Error ? error.message : "No se pudo registrar el movimiento.";
+      const message = errorMessage(error, "No se pudo registrar el movimiento.");
       toastManager.add({ type: "error", title: "Error", description: message });
     }
   };
@@ -432,7 +473,7 @@ export default function FinanzasPage() {
                   className="shrink-0"
                   onClick={(e) => {
                     e.stopPropagation();
-                    cashSessionState.open ? setCloseCashDrawer(true) : setCashDrawer(true);
+                    cashSessionState.open ? setCloseCashDrawer(true) : startOpenCash();
                   }}
                 >
                   <span className="hidden sm:inline">
@@ -448,16 +489,21 @@ export default function FinanzasPage() {
                 </div>
               ) : null}
 
-              <div className="grid gap-2 sm:grid-cols-2">
-                <div className="rounded-xl border bg-muted/20 px-3 py-2">
-                  <p className="text-3xs uppercase tracking-wide text-muted-foreground">Efectivo</p>
-                  <p className="mt-0.5 text-base font-semibold">{formatMoney(summary.efectivo)}</p>
-                </div>
-                <div className="rounded-xl border bg-muted/20 px-3 py-2">
-                  <p className="text-3xs uppercase tracking-wide text-muted-foreground">Saldo total</p>
-                  <p className="mt-0.5 text-base font-semibold">{formatMoney(summary.closing)}</p>
-                </div>
-              </div>
+              {cashSessionState.open ? (
+                <dl className="grid grid-cols-2 gap-2">
+                  {[
+                    ["Fondo inicial", summary.openingAmount],
+                    ["Saldo en caja", summary.closing],
+                    ["Entradas", summary.sessionIn],
+                    ["Salidas", summary.sessionOut],
+                  ].map(([label, value]) => (
+                    <div key={label} className="rounded-xl border bg-muted/20 px-3 py-2">
+                      <dt className="text-3xs uppercase tracking-wide text-muted-foreground">{label}</dt>
+                      <dd className="mt-0.5 text-base font-semibold tabular-nums">{formatMoney(value as number)}</dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : null}
             </div>
           </section>
 
@@ -719,7 +765,7 @@ export default function FinanzasPage() {
             </DrawerPanel>
             <DrawerFooter>
               <DrawerClose render={<Button variant="outline" type="button">Cancelar</Button>} />
-              <Button type="submit">Abrir caja</Button>
+              <Button type="submit" loading={savingCash}>Abrir caja</Button>
             </DrawerFooter>
           </form>
         </DrawerPopup>
@@ -730,31 +776,47 @@ export default function FinanzasPage() {
           <DrawerHeader>
             <DrawerTitle>Cerrar caja diaria</DrawerTitle>
             <DrawerDescription>
-              El documento de cierre resume solo el efectivo de la caja diaria.
+              Cuenta el efectivo y escribe cuánto hay.
             </DrawerDescription>
           </DrawerHeader>
           <div className="flex min-h-0 flex-1 flex-col">
             <DrawerPanel className="grid gap-4">
               <Card className="border-dashed p-4">
-                <div className="grid gap-3 text-sm">
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-muted-foreground">Efectivo del día</span>
-                    <span className="font-medium text-success-foreground">{formatMoney(summary.efectivo > 0 ? summary.efectivo : 0)}</span>
+                <dl className="grid gap-3 text-sm">
+                  {[
+                    ["Fondo inicial", summary.openingAmount],
+                    ["Entradas", summary.sessionIn],
+                    ["Salidas", -summary.sessionOut],
+                  ].map(([label, value]) => (
+                    <div key={label} className="flex items-center justify-between gap-3">
+                      <dt className="text-muted-foreground">{label}</dt>
+                      <dd className="font-medium tabular-nums">{formatMoney(value as number)}</dd>
+                    </div>
+                  ))}
+                  <div className="flex items-center justify-between gap-3 border-t pt-3">
+                    <dt className="font-medium">Saldo esperado</dt>
+                    <dd className="text-lg font-semibold tabular-nums">{formatMoney(summary.closing)}</dd>
                   </div>
-                  <div className="mt-2 flex items-center justify-between gap-3 border-t pt-3">
-                    <span className="font-medium">Saldo de cierre</span>
-                    <span className="text-lg font-semibold">{formatMoney(summary.closing)}</span>
-                  </div>
-                </div>
+                </dl>
               </Card>
-              <div className="grid gap-2 text-sm text-muted-foreground">
-                <p>Transacciones de caja confirmadas: {filteredTransactions.length}</p>
-                <p>El cierre emite el documento resumen y no modifica los movimientos del día.</p>
+              <div className="space-y-2">
+                <Label htmlFor="counted">Efectivo contado</Label>
+                <Input id="counted" type="number" min="0" step="0.01" value={counted} onChange={(e) => setCounted(e.target.value)} />
+                {difference !== null && (
+                  <p className={cn("text-sm", difference === 0 ? "text-success-foreground" : difference > 0 ? "text-warning-foreground" : "text-destructive-foreground")}>
+                    {difference === 0 ? "Cuadrado" : `${difference > 0 ? "Sobran" : "Faltan"} ${formatMoney(Math.abs(difference))}`}
+                  </p>
+                )}
               </div>
+              <div className="space-y-2">
+                <Label htmlFor="closingNotes">Observaciones (opcional)</Label>
+                <Input id="closingNotes" value={closingNotes} onChange={(e) => setClosingNotes(e.target.value)} />
+              </div>
+              <p className="text-sm text-muted-foreground">Al cerrar, lo contado se registra como retiro y la caja queda en cero.</p>
             </DrawerPanel>
             <DrawerFooter>
               <DrawerClose render={<Button variant="outline" type="button">Volver</Button>} />
-              <Button type="button" variant="destructive" onClick={handleCloseCash}>
+              <Button type="button" variant="destructive" loading={savingCash} disabled={countedAmount === null || !(countedAmount >= 0)} onClick={handleCloseCash}>
                 Confirmar cierre
               </Button>
             </DrawerFooter>

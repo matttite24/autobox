@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import { cn } from "@/lib/utils";
 import { AppHeader } from "@/components/app-header";
@@ -22,6 +23,7 @@ import { toastManager } from "@/components/ui/toast";
 import { useOrg } from "@/components/providers/org-provider";
 import { useNewShortcut } from "@/hooks/use-new-shortcut";
 import { useDebounce } from "@/hooks/use-debounce";
+import { useStableQuery } from "@/hooks/use-stable-query";
 import { ServiceForm, type ServiceDoc } from "@/components/servicios/service-form";
 import { ServiceCard } from "@/components/servicios/service-card";
 import { FilterChips, ToolbarDivider, ViewToggle, useStoredView, type ChipOption } from "@/components/list-toolbar";
@@ -61,7 +63,7 @@ export default function ServiciosPage() {
   useNewShortcut(() => setNewFormOpen(true));
 
   // Búsqueda y filtros se resuelven en el servidor
-  const services = useQuery(
+  const services = useStableQuery(
     api.services.get,
     orgId
       ? {
@@ -74,7 +76,7 @@ export default function ServiciosPage() {
   );
 
   const currency = settings?.currency ?? "USD";
-  const { page, setPage, totalPages, paginatedItems: pagedServices, total } = usePagination(services, view === "cards" ? 12 : 20);
+  const { page, setPage, totalPages, paginatedItems: pagedServices, total } = usePagination(services, view === "cards" ? 12 : 20, [debouncedSearch, billing, status]);
   const filtering = Boolean(debouncedSearch.trim() || billing !== "all" || status !== "all");
   const clearFilters = () => {
     setSearch("");

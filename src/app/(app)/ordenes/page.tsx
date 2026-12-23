@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useState, useEffect, useMemo } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import { useOrg } from "@/components/providers/org-provider";
 import { AppHeader } from "@/components/app-header";
@@ -226,12 +226,11 @@ function OrdenesPage() {
                       </div>
                     ) : (
                       <>
-                      {columnOrders.map((order, index) => {
+                      {columnOrders.map((order) => {
                         return (
                           <div
                             key={order._id}
-                            className="animate-in fade-in slide-in-from-bottom-2 fill-mode-both"
-                            style={{ animationDuration: "300ms", animationDelay: `${Math.min(index * 40, 300)}ms` }}
+                            className="soft-in"
                           >
                             <OrderCard order={order} taxRate={taxRate} onOpen={openOrder} />
                           </div>

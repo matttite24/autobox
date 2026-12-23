@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useParams } from "next/navigation";
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import * as money from "@convex/lib/money";
 

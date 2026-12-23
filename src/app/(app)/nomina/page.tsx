@@ -2,7 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { useDebounce } from "@/hooks/use-debounce";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import { type Id } from "@convex/_generated/dataModel";
 import { useOrg } from "@/components/providers/org-provider";
@@ -41,6 +42,9 @@ import {
 import { toastManager } from "@/components/ui/toast";
 import { Plus, Trash2 } from "lucide-react";
 import * as money from "@convex/lib/money";
+import { format } from "date-fns";
+import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
+import { Skeleton } from "@/components/ui/skeleton";
 
 type Status = "Borrador" | "Confirmado" | "Pagado" | "Anulado";
 type PayrollRun = {
@@ -86,6 +90,9 @@ function deductions(payment: PayrollPayment) {
 
 const MONTHS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
 
+/** Fecha local: con toISOString, desde las 19:00 en Ecuador salía el día siguiente. */
+const today = () => format(new Date(), "yyyy-MM-dd");
+
 export default function NominaPage() {
   const { orgId } = useOrg();
   const [year, setYear] = useState(() => new Date().getFullYear());
@@ -105,7 +112,7 @@ export default function NominaPage() {
   const [payMethod, setPayMethod] = useState<"Efectivo" | "Banco" | "Transferencia">("Efectivo");
   const [payBankId, setPayBankId] = useState("");
   const [payReference, setPayReference] = useState("");
-  const [payDate, setPayDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [payDate, setPayDate] = useState(today);
   const [annulReason, setAnnulReason] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const debouncedSearchTerm = useDebounce(searchTerm);
@@ -183,16 +190,7 @@ export default function NominaPage() {
       await action();
       toastManager.add({ type: "success", title });
     } catch (error) {
-      const message = error instanceof Error ? error.message : "";
-      if (message.includes("No hay trabajadores activos para este período.")) {
-        toastManager.add({
-          type: "error",
-          title: "No hay trabajadores activos",
-          description: "No puedes crear la nómina hasta que exista al menos un trabajador activo en este período.",
-        });
-        return;
-      }
-      toastManager.add({ type: "error", title: "Error", description: error instanceof Error ? error.message : "No se pudo completar la acción." });
+      toastManager.add({ type: "error", title: "No se pudo completar", description: errorMessage(error, "Inténtalo de nuevo.") });
     }
   }
 
@@ -324,13 +322,18 @@ export default function NominaPage() {
                 </button>
               ))}
             </div>
+            {runs === undefined && [0, 1].map((i) => <Skeleton key={i} className="h-28 rounded-2xl" />)}
             {runs && !filteredRuns.length ? <div className="rounded-2xl border border-dashed bg-muted/10 p-4 text-sm text-muted-foreground">No hay lotes.</div> : null}
           </section>
         </aside>
 
         <section className="min-h-0 flex-1 overflow-hidden rounded-3xl border bg-background">
           {!details ? (
-            <div className="p-6 text-sm text-muted-foreground">Selecciona un lote.</div>
+            selectedRunId && details === undefined ? (
+              <div className="grid gap-3 p-4">{Array.from({ length: 5 }, (_, i) => <Skeleton key={i} className="h-9 w-full" />)}</div>
+            ) : (
+              <div className="p-6 text-sm text-muted-foreground">Selecciona un lote.</div>
+            )
           ) : (
             <div className="flex h-full min-h-0 flex-col">
               <div className="border-b p-4">
@@ -695,7 +698,7 @@ export default function NominaPage() {
               setPayingPaymentId(null);
               setPayBankId("");
               setPayReference("");
-              setPayDate(new Date().toISOString().slice(0, 10));
+              setPayDate(today());
             }, "Pago registrado")}>Confirmar pago</Button>
           </DrawerFooter>
         </DrawerPopup>

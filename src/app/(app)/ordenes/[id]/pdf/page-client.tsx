@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense } from "react";
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache";
 import type { Id } from "@convex/_generated/dataModel";
 import { useParams, useSearchParams } from "next/navigation";
 import { api } from "@convex/_generated/api";

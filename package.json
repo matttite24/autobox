@@ -24,6 +24,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "convex": "^1.40.0",
+    "convex-helpers": "^0.1.140",
     "date-fns": "^4.4.0",
     "geist": "^1.7.2",
     "hugeicons-react": "^0.4.0",

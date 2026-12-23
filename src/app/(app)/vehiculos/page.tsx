@@ -1,6 +1,7 @@
 "use client";
 
-import { useQuery, useMutation } from "convex/react";
+import { useMutation } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import { useOrg } from "@/components/providers/org-provider";
 import { VehiculoForm } from "@/components/vehiculos/vehiculo-form";
@@ -108,7 +109,7 @@ function VehiculosPageContent() {
       ).includes(term);
     });
   }, [vehicles, debouncedSearchTerm, chips]);
-  const { page, setPage, totalPages, paginatedItems: pagedVehicles, total } = usePagination(filteredVehicles, view === "cards" ? 12 : 20);
+  const { page, setPage, totalPages, paginatedItems: pagedVehicles, total } = usePagination(filteredVehicles, view === "cards" ? 12 : 20, [debouncedSearchTerm, chips]);
 
   const handleDelete = async (id: Id<"vehicles">) => {
     try {

@@ -42,7 +42,7 @@ export function PrintTemplateButton({
   variant = "secondary",
   iconOnly = false,
 }: {
-  kind: "orden" | "cotizacion" | "venta" | "etiqueta";
+  kind: "orden" | "cotizacion" | "venta" | "etiqueta" | "caja";
   id: string;
   label?: string;
   variant?: "outline" | "ghost" | "default" | "secondary";

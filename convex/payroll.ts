@@ -3,6 +3,9 @@ import { v, ConvexError } from "convex/values";
 import { Id } from "./_generated/dataModel";
 import { requireOrgAccess, requireDocAccess } from "./access";
 import * as money from "./lib/money";
+import { api } from "./_generated/api";
+import { hasRole } from "./lib/roles";
+import { assertCashAvailable } from "./lib/cash";
 
 const MONTHS = [
   "Enero",
@@ -21,8 +24,9 @@ const MONTHS = [
 
 const roundMoney = money.round;
 
+/** Ecuador está en UTC−5 todo el año y el servidor en UTC: el mes termina a las 05:00 UTC del día 1 siguiente. */
 function periodEnd(year: number, month: number) {
-  return new Date(year, month, 0, 23, 59, 59, 999).getTime();
+  return Date.UTC(year, month, 1, 5) - 1;
 }
 
 async function getOpenSessionId(ctx: MutationCtx, orgId: Id<"organizations">) {
@@ -54,7 +58,7 @@ async function recalcRun(ctx: MutationCtx, runId: Id<"payroll_runs">) {
   });
 }
 
-async function recalcPayment(ctx: MutationCtx, paymentId: Id<"payroll_payments">) {
+export async function recalcPayment(ctx: MutationCtx, paymentId: Id<"payroll_payments">) {
   const payment = await ctx.db.get(paymentId);
   if (!payment) throw new ConvexError("Pago no encontrado.");
   const advanceLinks = await ctx.db
@@ -82,7 +86,7 @@ async function createPaymentForWorker(
   workerId: Id<"clients">,
 ) {
   const worker = await ctx.db.get(workerId);
-  if (!worker || worker.orgId !== run.orgId || worker.type !== "Trabajador" || worker.employmentStatus !== "Activo") {
+  if (!worker || worker.orgId !== run.orgId || !hasRole(worker, "Trabajador") || worker.employmentStatus !== "Activo") {
     throw new ConvexError("Solo trabajadores activos pueden agregarse a nómina.");
   }
   const existing = await ctx.db
@@ -152,17 +156,14 @@ export const getRunDetails = query({
           ...payment,
           adjustments: adjustments.filter((a) => String(a.paymentId) === String(payment._id)),
           advances: advances
-            .filter(
-              (a) =>
-                String(a.workerId) === String(payment.workerId) &&
-                a.requestedAt <= periodEndTs &&
-                a.status !== "Anulado",
-            )
+            .filter((a) => a.workerId === payment.workerId && a.status !== "Anulado")
             .map((advance) => ({
               ...advance,
-              selected: advanceLinks.some((link) => String(link.paymentId) === String(payment._id) && String(link.advanceId) === String(advance._id)),
+              selected: advanceLinks.some((link) => link.paymentId === payment._id && link.advanceId === advance._id),
               transaction: txById.get(String(advance.financeTransactionId)) ?? null,
-            })),
+            }))
+            // Lo cargado en este pago, más lo pendiente hasta el fin del período. Lo usado en otro mes no se ofrece.
+            .filter((a) => a.selected || (run.status === "Borrador" && a.status === "Pendiente" && a.requestedAt <= periodEndTs)),
         }))
         .sort((a, b) => a.status.localeCompare(b.status) || a.workerName.localeCompare(b.workerName)),
       banks,
@@ -179,9 +180,10 @@ export const createRun = mutation({
       .withIndex("by_org_and_periodYear_and_periodMonth", (q) => q.eq("orgId", args.orgId).eq("periodYear", args.periodYear).eq("periodMonth", args.periodMonth))
       .collect();
     if (existing.some((run) => run.status !== "Anulado")) throw new ConvexError("Ya existe una nómina para este período.");
-    const workers = (await ctx.db.query("clients").withIndex("by_org_and_type", (q) => q.eq("orgId", args.orgId).eq("type", "Trabajador")).collect()).filter(
-      (client) => client.employmentStatus === "Activo",
+    const workers = (await ctx.db.query("clients").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).collect()).filter(
+      (client) => hasRole(client, "Trabajador") && client.employmentStatus === "Activo",
     );
+    if (!workers.length) throw new ConvexError("No hay trabajadores activos. Márcalos como activos en Personas.");
     const now = Date.now();
     const runId = await ctx.db.insert("payroll_runs", {
       orgId: args.orgId,
@@ -269,6 +271,8 @@ export const removePayment = mutation({
     if (!run || run.status !== "Borrador") throw new ConvexError("Solo se puede quitar trabajadores en borrador.");
     const adjustments = await ctx.db.query("payroll_adjustments").withIndex("by_paymentId", (q) => q.eq("paymentId", payment._id)).collect();
     for (const adjustment of adjustments) await ctx.db.delete(adjustment._id);
+    const links = await ctx.db.query("payroll_payment_advances").withIndex("by_paymentId", (q) => q.eq("paymentId", payment._id)).collect();
+    for (const link of links) await ctx.db.delete(link._id);
     await ctx.db.delete(payment._id);
     await recalcRun(ctx, run._id);
   },
@@ -281,6 +285,7 @@ export const updatePayment = mutation({
     if (!payment) throw new ConvexError("Pago no encontrado.");
     const run = await ctx.db.get(payment.runId);
     if (!run || run.status !== "Borrador") throw new ConvexError("Solo se puede editar en borrador.");
+    if (!(args.salaryAmount >= 0)) throw new ConvexError("El sueldo no puede ser negativo.");
     await ctx.db.patch(payment._id, { salaryAmount: roundMoney(args.salaryAmount), notes: args.notes, updatedAt: Date.now() });
     await recalcPayment(ctx, payment._id);
   },
@@ -336,12 +341,15 @@ export const confirmRun = mutation({
         .collect();
       const advanceAmount = money.sum(selectedAdvances.map((item) => item.amount));
       const netAmount = money.sub(money.add(payment.salaryAmount, payment.incomeAmount), money.add(payment.manualDeductionAmount, advanceAmount));
-      if (money.compare(money.add(payment.salaryAmount, payment.incomeAmount), 0) <= 0) throw new Error(`${payment.workerName} no tiene sueldo ni ingresos.`);
-      if (netAmount < 0) throw new Error(`Anticipos superan neto disponible para ${payment.workerName}.`);
+      if (money.compare(money.add(payment.salaryAmount, payment.incomeAmount), 0) <= 0) throw new ConvexError(`${payment.workerName} no tiene sueldo ni ingresos.`);
+      if (netAmount < 0) throw new ConvexError(`Los descuentos y anticipos superan lo que gana ${payment.workerName}.`);
       await ctx.db.patch(payment._id, { advanceAmount, netAmount, status: "Confirmado", updatedAt: Date.now() });
       for (const advanceLink of selectedAdvances) {
         const advance = await ctx.db.get(advanceLink.advanceId);
-        if (!advance || advance.status === "Anulado") throw new ConvexError("Anticipo inválido.");
+        // Solo pendientes: uno reservado o aplicado ya se está descontando en otro mes
+        if (!advance || advance.status !== "Pendiente") {
+          throw new ConvexError(`Un anticipo de ${payment.workerName} ya no está disponible: quítalo de este lote.`);
+        }
         await ctx.db.patch(advance._id, {
           status: "Reservado",
           reservedPayrollRunId: run._id,
@@ -370,18 +378,21 @@ export const payPayment = mutation({
     if (!run || run.status !== "Confirmado") throw new ConvexError("Solo se puede pagar un lote confirmado.");
     if (payment.status !== "Confirmado") throw new ConvexError("Este pago no está pendiente.");
     let financeTransactionId: Id<"finance_transactions"> | undefined;
+    const bankId = args.method === "Efectivo" ? undefined : args.bankId;
+    if (bankId && (await ctx.db.get(bankId))?.orgId !== payment.orgId) throw new ConvexError("Cuenta bancaria no válida para este taller.");
     if (payment.netAmount > 0) {
       if (!args.method) throw new ConvexError("Selecciona método de pago.");
       const sessionId = await getOpenSessionId(ctx, payment.orgId);
       if (args.method === "Efectivo" && !sessionId) throw new ConvexError("No hay una caja diaria abierta para registrar pagos en efectivo.");
-      if ((args.method === "Banco" || args.method === "Transferencia") && !args.bankId) throw new ConvexError("Selecciona una cuenta bancaria.");
+      if (args.method !== "Efectivo" && !args.bankId) throw new ConvexError("Selecciona una cuenta bancaria.");
+      if (args.method === "Efectivo") await assertCashAvailable(ctx, payment.orgId, sessionId!, payment.netAmount);
       financeTransactionId = await ctx.db.insert("finance_transactions", {
         orgId: payment.orgId,
         sessionId: sessionId ?? undefined,
         kind: "Egreso",
         flow: "Salida",
         method: args.method,
-        bankId: args.bankId,
+        bankId,
         paymentId: `nomina-${String(payment._id)}`,
         amount: payment.netAmount,
         grossAmount: payment.netAmount,
@@ -396,13 +407,13 @@ export const payPayment = mutation({
         updatedAt: Date.now(),
         status: "Confirmada",
       });
-      if (args.bankId) await adjustBankBalance(ctx, args.bankId, -payment.netAmount);
+      if (bankId) await adjustBankBalance(ctx, bankId, -payment.netAmount);
     }
     await ctx.db.patch(payment._id, {
       status: "Pagado",
       paidAt: args.paidAt,
       paymentMethod: args.method,
-      bankId: args.bankId,
+      bankId,
       reference: args.reference?.trim() || undefined,
       financeTransactionId,
       updatedAt: Date.now(),
@@ -436,9 +447,12 @@ export const undoPaidPayment = mutation({
     if (payment.status !== "Pagado") throw new ConvexError("El pago no está pagado.");
     if (payment.financeTransactionId) {
       const tx = await ctx.db.get(payment.financeTransactionId);
-      if (tx && tx.status === "Confirmada") {
-        await ctx.db.patch(tx._id, { status: "Anulada", updatedAt: Date.now() });
-        if (tx.bankId) await adjustBankBalance(ctx, tx.bankId, tx.amount);
+      // Misma reversa que en Finanzas: respeta las cajas y conciliaciones ya cerradas
+      if (tx && tx.status === "Confirmada" && !tx.reversedById) {
+        if (tx.method === "Efectivo" && !(await getOpenSessionId(ctx, tx.orgId))) {
+          throw new ConvexError("Abre la caja para revertir un pago en efectivo.");
+        }
+        await ctx.runMutation(api.finances.reverseTransaction, { transactionId: tx._id });
       }
     }
     const advances = await ctx.db.query("salary_advances").withIndex("by_workerId", (q) => q.eq("workerId", payment.workerId)).collect();
