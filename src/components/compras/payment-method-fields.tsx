@@ -16,7 +16,6 @@ export type PaymentDraft = {
   amount: number | string;
   method: PaymentMethod;
   bankId: string;
-  networkId: string;
   reference: string;
 };
 
@@ -24,22 +23,19 @@ export const emptyPaymentDraft = (amount: number | string = ""): PaymentDraft =>
   amount,
   method: "Efectivo",
   bankId: "",
-  networkId: "",
   reference: "",
 });
 
 /** Falta el destino que exige el método (banco para transferencia o cheque, red para tarjeta). */
 export const paymentDraftInvalid = (draft: PaymentDraft) =>
   (Number(draft.amount) || 0) <= 0 ||
-  ((draft.method === "Transferencia" || draft.method === "Cheque") && !draft.bankId) ||
-  (draft.method === "Tarjeta" && !draft.networkId);
+  ((draft.method === "Transferencia" || draft.method === "Cheque") && !draft.bankId);
 
 /** Argumentos de las mutaciones de pago a partir del borrador. */
 export const paymentDraftArgs = (draft: PaymentDraft) => ({
   amount: Number(draft.amount),
   method: draft.method,
-  bankId: draft.method === "Transferencia" || draft.method === "Cheque" ? (draft.bankId as Id<"banks">) : undefined,
-  networkId: draft.method === "Tarjeta" ? (draft.networkId as Id<"payment_networks">) : undefined,
+  bankId: draft.method !== "Efectivo" && draft.bankId ? (draft.bankId as Id<"banks">) : undefined,
   reference: draft.method !== "Efectivo" ? draft.reference.trim() || undefined : undefined,
 });
 
@@ -47,9 +43,7 @@ export const paymentDraftArgs = (draft: PaymentDraft) => ({
 export function PaymentMethodFields({ value, onChange }: { value: PaymentDraft; onChange: (value: PaymentDraft) => void }) {
   const { orgId } = useOrg();
   const banks = useQuery(api.banks.get, orgId ? { orgId } : "skip");
-  const networks = useQuery(api.payment_networks.get, orgId ? { orgId } : "skip");
   const openCashSession = useQuery(api.finances.getOpenCashSession, orgId ? { orgId } : "skip");
-  const activeNetworks = (networks ?? []).filter((network) => network.status === "Activo");
   const set = (patch: Partial<PaymentDraft>) => onChange({ ...value, ...patch });
 
   return (
@@ -87,31 +81,9 @@ export function PaymentMethodFields({ value, onChange }: { value: PaymentDraft; 
         )}
       </div>
 
-      {value.method === "Tarjeta" && (
+      {value.method !== "Efectivo" && (
         <div className="space-y-2">
-          <Label>Red de cobro</Label>
-          <Select
-            value={value.networkId || null}
-            onValueChange={(next) => set({ networkId: (next as string | null) ?? "" })}
-            items={activeNetworks.map((network) => ({ value: network._id, label: `${network.name} · ${network.commissionRate.toFixed(2)}%` }))}
-          >
-            <SelectTrigger aria-label="Red de cobro">
-              <SelectValue placeholder="Selecciona una red" />
-            </SelectTrigger>
-            <SelectContent>
-              {activeNetworks.map((network) => (
-                <SelectItem key={network._id} value={network._id}>
-                  {network.name} · {network.commissionRate.toFixed(2)}%
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      )}
-
-      {(value.method === "Transferencia" || value.method === "Cheque") && (
-        <div className="space-y-2">
-          <Label>Banco de origen</Label>
+          <Label>{value.method === "Tarjeta" ? "Cuenta que se debita (opcional)" : "Banco de origen"}</Label>
           <Select
             value={value.bankId || null}
             onValueChange={(next) => set({ bankId: (next as string | null) ?? "" })}

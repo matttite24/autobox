@@ -90,18 +90,24 @@ async function recordMovement(
     }
   }
 
+  if (args.bankId && (await ctx.db.get(args.bankId))?.orgId !== args.orgId) {
+    throw new ConvexError("La cuenta bancaria no pertenece a este taller.");
+  }
+  // La red de cobro es para recibir: un pago con tarjeta a un proveedor no pasa por ella ni paga comisión
+  const paymentNetworkId = args.flow === "Ingreso" ? args.paymentNetworkId : undefined;
+
   let grossAmount = args.grossAmount ?? args.amount;
   let commissionRate = args.commissionRate ?? 0;
   let commissionAmount = args.commissionAmount ?? 0;
   let netAmount = args.netAmount ?? args.amount;
   let storedAmount = args.amount;
 
-  if (args.method === "Tarjeta") {
-    if (!args.paymentNetworkId) {
+  if (args.method === "Tarjeta" && args.flow === "Ingreso") {
+    if (!paymentNetworkId) {
       throw new ConvexError("Debes seleccionar una red de cobro para registrar tarjeta.");
     }
-    const network = await ctx.db.get(args.paymentNetworkId);
-    if (!network) {
+    const network = await ctx.db.get(paymentNetworkId);
+    if (!network || network.orgId !== args.orgId) {
       throw new ConvexError("La red de cobro no existe.");
     }
     commissionRate = network.commissionRate;
@@ -143,7 +149,7 @@ async function recordMovement(
     flow: args.flow,
     method: args.method === "Cheque" ? "Banco" : args.method,
     bankId: args.bankId,
-    paymentNetworkId: args.paymentNetworkId,
+    paymentNetworkId,
     paymentId: args.paymentId,
     grossAmount,
     commissionRate,
@@ -167,8 +173,8 @@ async function recordMovement(
     await adjustBankBalance(ctx, args.bankId, delta);
   }
 
-  if (args.paymentNetworkId && args.method === "Tarjeta") {
-    await adjustPaymentNetworkBalance(ctx, args.paymentNetworkId, netAmount);
+  if (paymentNetworkId && args.method === "Tarjeta") {
+    await adjustPaymentNetworkBalance(ctx, paymentNetworkId, netAmount);
   }
 
   return txId;

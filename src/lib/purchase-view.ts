@@ -2,6 +2,7 @@ import type { Doc } from "@convex/_generated/dataModel";
 import { allocateInstallments, nextInstallment, type InstallmentState } from "@convex/lib/installments";
 import * as money from "@convex/lib/money";
 import { purchaseTotals } from "@convex/lib/purchaseTax";
+import { isOverdue } from "@convex/lib/installments";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -36,7 +37,7 @@ export function buildPurchaseRow(purchase: Doc<"purchases">, taxRate: number, ze
   const schedule = purchase.paymentTerms === "Credito" && purchase.installments?.length ? allocateInstallments(purchase.installments, paid, now) : [];
   const next = nextInstallment(schedule);
   const dueDate = owes ? (next ? next.dueDate : purchase.dueDate) : undefined;
-  const overdueAmount = !owes ? 0 : schedule.length ? money.sum(schedule.filter((i) => i.status === "Vencida").map((i) => i.balance)) : dueDate !== undefined && dueDate < now ? balance : 0;
+  const overdueAmount = !owes ? 0 : schedule.length ? money.sum(schedule.filter((i) => i.status === "Vencida").map((i) => i.balance)) : dueDate !== undefined && isOverdue(dueDate, now) ? balance : 0;
   const overdue = overdueAmount > 0;
   const dueSoon = owes && !overdue && dueDate !== undefined && dueDate <= now + 7 * DAY;
   const payState: PayState | null = !received ? null : !owes ? "Pagada" : overdue ? "Vencida" : paid > 0 ? "Parcial" : "Pendiente";

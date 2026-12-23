@@ -15,6 +15,7 @@ import { ArrowDown01Icon, ArrowRight01Icon } from "hugeicons-react";
 import { cn } from "@/lib/utils";
 import { documentLabel } from "@/lib/purchase-document";
 import * as money from "@convex/lib/money";
+import { isOverdue } from "@convex/lib/installments";
 
 type Debt = FunctionReturnType<typeof api.purchases.debtBySupplier>;
 type SupplierDebt = Debt["suppliers"][number];
@@ -146,7 +147,7 @@ export function SupplierDebtView({ debt, search }: { debt: Debt | undefined; sea
               {open && (
                 <ul className="border-t bg-muted/20 px-4 py-2">
                   {supplier.invoices.map((invoice) => {
-                    const late = invoice.dueDate !== undefined && invoice.dueDate < Date.now();
+                    const late = invoice.dueDate !== undefined && isOverdue(invoice.dueDate, Date.now());
                     return (
                       <li key={invoice._id}>
                         <Link href={`/compras/${invoice._id}`} className="flex items-center justify-between gap-3 rounded-md px-2 py-2 text-sm hover:bg-accent">

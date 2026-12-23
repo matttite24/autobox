@@ -9,6 +9,7 @@ import { emptyPaymentDraft } from "@/components/compras/payment-method-fields";
 import { documentLabel } from "@/lib/purchase-document";
 import { daysText, type PurchaseRow } from "@/lib/purchase-view";
 import * as money from "@convex/lib/money";
+import { isOverdue } from "@convex/lib/installments";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -55,7 +56,7 @@ export function PurchaseAgendaView({ rows, search, now }: { rows: PurchaseRow[];
       }
     }
     const bucket = (entry: Entry) =>
-      entry.dueDate === undefined ? "none" : entry.dueDate < now ? "overdue" : entry.dueDate <= now + 7 * DAY ? "week" : entry.dueDate <= now + 30 * DAY ? "month" : "later";
+      entry.dueDate === undefined ? "none" : isOverdue(entry.dueDate, now) ? "overdue" : entry.dueDate <= now + 7 * DAY ? "week" : entry.dueDate <= now + 30 * DAY ? "month" : "later";
     return GROUPS.map((group) => {
       const items = entries.filter((entry) => bucket(entry) === group.id).sort((a, b) => (a.dueDate ?? 0) - (b.dueDate ?? 0));
       return { ...group, items, total: money.sum(items.map((item) => item.amount)) };

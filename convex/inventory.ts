@@ -46,7 +46,8 @@ export const getById = query({
   },
 });
 
-const MAX_LIST = 2000;
+// Por debajo de los 8192 elementos que Convex admite en una respuesta
+const MAX_LIST = 8000;
 const THIRTY_DAYS = 30 * 24 * 60 * 60 * 1000;
 
 const SMART_FILTERS = v.union(

@@ -25,6 +25,9 @@ export type InstallmentState<T extends Installment = Installment> = T & {
   index: number;
 };
 
+/** Vence al terminar su día: `dueDate` es la medianoche con la que empieza. */
+export const isOverdue = (dueDate: number, now: number) => now >= dueDate + 86_400_000;
+
 const byDueDate = (a: { dueDate: number }, b: { dueDate: number }) => a.dueDate - b.dueDate;
 
 /** Reparte lo pagado entre las cuotas por orden de vencimiento y calcula el estado de cada una. */
@@ -35,7 +38,7 @@ export function allocateInstallments<T extends Installment>(installments: readon
     remaining = money.sub(remaining, applied);
     const balance = money.sub(installment.amount, applied);
     const status: InstallmentStatus =
-      money.compare(balance, 0) <= 0 ? "Pagada" : installment.dueDate < now ? "Vencida" : money.isZero(applied) ? "Pendiente" : "Parcial";
+      money.compare(balance, 0) <= 0 ? "Pagada" : isOverdue(installment.dueDate, now) ? "Vencida" : money.isZero(applied) ? "Pendiente" : "Parcial";
     return { ...installment, paid: applied, balance, status, index: i + 1 };
   });
 }

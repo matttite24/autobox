@@ -30,7 +30,7 @@ import {
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import {
+import { Notification03Icon,
   UserCircleIcon,
   Moon02Icon,
   Sun01Icon,
@@ -351,14 +351,9 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
-                  <button type="button" className={cn(getButtonClass(false), "relative")} aria-label={`Taller ${org?.name ?? ""}. Cambiar de taller${notificationCount > 0 ? `. ${notificationCount} notificaciones` : ""}`}>
+                  <button type="button" className={cn(getButtonClass(false), "relative")} aria-label={`Taller ${org?.name ?? ""}. Cambiar de taller`}>
                     <div className="relative m-px flex aspect-square size-[18px] shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
                       <Settings03Icon className="size-2.5" strokeWidth={1.75} />
-                      {notificationCount > 0 && (
-                        <span className="absolute -right-1.5 -top-1.5 flex size-3.5 items-center justify-center rounded-full bg-destructive text-3xs font-bold text-white ring-1 ring-sidebar">
-                          {notificationCount > 9 ? "9+" : notificationCount}
-                        </span>
-                      )}
                     </div>
                     <span className="min-w-0 flex-1 truncate pr-5 text-left font-semibold text-[14px] transition-[max-width,opacity] duration-200 ease-out group-data-[collapsible=icon]:duration-100 whitespace-nowrap overflow-hidden max-w-40 group-data-[collapsible=icon]:max-w-0 group-data-[collapsible=icon]:opacity-0">
                       {org?.name ?? "Autobox"}
@@ -383,13 +378,6 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
                 ))}
                 <DropdownMenuItem onClick={() => setCreateOrgOpen(true)}>
                   <span className="flex-1">+ Crear taller</span>
-                </DropdownMenuItem>
-                <div className="my-1 h-px bg-border" />
-                <DropdownMenuItem onClick={() => setNotificationsOpen(true)}>
-                  <span className="flex-1">Notificaciones</span>
-                  {notificationCount > 0 && (
-                    <span className="rounded-full bg-destructive px-1.5 text-xs font-semibold text-white">{notificationCount}</span>
-                  )}
                 </DropdownMenuItem>
               </DropdownMenuPopup>
             </DropdownMenu>
@@ -482,6 +470,28 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
             {renderButton(
               <>
                 <div className="relative flex size-5 shrink-0 items-center justify-center">
+                  <Notification03Icon strokeWidth={1.5} className="size-[18px]" />
+                  {notificationCount > 0 && (
+                    <span className="absolute -right-1.5 -top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-destructive px-1 text-[9px] font-bold leading-none text-white" aria-hidden="true">
+                      {notificationCount > 9 ? "9+" : notificationCount}
+                    </span>
+                  )}
+                </div>
+                <span className="transition-[max-width,opacity] duration-200 ease-out group-data-[collapsible=icon]:duration-100 whitespace-nowrap overflow-hidden max-w-40 group-data-[collapsible=icon]:max-w-0 group-data-[collapsible=icon]:opacity-0">
+                  Notificaciones
+                  {notificationCount > 0 && <span className="sr-only">: {notificationCount}</span>}
+                </span>
+              </>,
+              "Notificaciones",
+              false,
+              () => setNotificationsOpen(true)
+            )}
+          </SidebarMenuItem>
+
+          <SidebarMenuItem>
+            {renderButton(
+              <>
+                <div className="relative flex size-5 shrink-0 items-center justify-center">
                   <Sun01Icon strokeWidth={1.5} className={cn("absolute size-[18px] transition-all duration-200", mounted && theme === "light" ? "scale-100 rotate-0" : "scale-0 -rotate-90")} />
                   <Moon02Icon strokeWidth={1.5} className={cn("absolute size-[18px] transition-all duration-200", mounted && theme === "dark" ? "scale-100 rotate-0" : "scale-0 rotate-90")} />
                   <ComputerIcon strokeWidth={1.5} className={cn("absolute size-[18px] transition-all duration-200", !mounted || theme === "system" ? "scale-100 rotate-0" : "scale-0 rotate-90")} />
@@ -500,12 +510,12 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
             {renderButton(
               <>
                 <UserCircleIcon className="m-px size-[18px] shrink-0" strokeWidth={1.5} />
-                <div className="flex min-w-0 flex-col items-start text-left leading-none gap-0.5 transition-[max-width,opacity] duration-200 ease-out group-data-[collapsible=icon]:duration-100 whitespace-nowrap overflow-hidden max-w-40 group-data-[collapsible=icon]:max-w-0 group-data-[collapsible=icon]:opacity-0">
-                  <span className="truncate text-sm font-medium">{currentUser?.name ?? currentUser?.email?.split("@")[0] ?? "Usuario"}</span>
-                  <span className="truncate text-xs text-muted-foreground">{currentUser?.email ?? ""}</span>
-                </div>
+                <span className="truncate text-sm font-medium transition-[max-width,opacity] duration-200 ease-out group-data-[collapsible=icon]:duration-100 whitespace-nowrap overflow-hidden max-w-40 group-data-[collapsible=icon]:max-w-0 group-data-[collapsible=icon]:opacity-0">
+                  {/* Solo el nombre: si la cuenta guardó el correo como nombre, se corta antes de la arroba */}
+                  {(currentUser?.name || currentUser?.email || "Usuario").split("@")[0]}
+                </span>
               </>,
-              currentUser?.name ?? "Perfil",
+              currentUser?.name?.split("@")[0] ?? "Perfil",
               false,
               undefined,
               "/ajustes?section=perfil"

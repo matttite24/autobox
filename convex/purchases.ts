@@ -6,7 +6,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { requireOrgAccess, requireDocAccess } from "./access";
 import * as money from "./lib/money";
 import { purchaseTotals } from "./lib/purchaseTax";
-import { allocateInstallments, planDueDate, planIssue } from "./lib/installments";
+import { allocateInstallments, isOverdue, planDueDate, planIssue } from "./lib/installments";
 import { checkStock } from "./lib/stock";
 import { moveStock } from "./lib/stockMovement";
 import { openLot, removePurchaseLots, syncPurchaseLots, trimLots } from "./lib/lots";
@@ -91,6 +91,13 @@ const documentType = v.union(
   v.literal("Otro"),
 );
 
+/** El proveedor debe ser de este taller; el nombre que se guarda es el de su ficha. */
+async function requireSupplier(ctx: Pick<QueryCtx, "db">, orgId: Id<"organizations">, supplierId: Id<"clients">) {
+  const supplier = await ctx.db.get(supplierId);
+  if (!supplier || supplier.orgId !== orgId) throw new ConvexError("El proveedor no existe en este taller.");
+  return supplier;
+}
+
 /** Un proveedor no puede repetir el número de documento en compras vigentes. */
 async function assertUniqueNumber(
   ctx: Pick<QueryCtx, "db">,
@@ -147,6 +154,7 @@ export const create = mutation({
     await requireOrgAccess(ctx, args.orgId);
     const now = Date.now();
     const number = args.number?.trim() || undefined;
+    const supplier = await requireSupplier(ctx, args.orgId, args.supplierId);
     await assertUniqueNumber(ctx, args.orgId, args.supplierId, number);
     const items = await normalizeItems(ctx, args.orgId, args.items);
 
@@ -155,7 +163,7 @@ export const create = mutation({
       number,
       documentType: args.documentType,
       supplierId: args.supplierId,
-      supplierName: args.supplierName,
+      supplierName: supplier.name,
       status: "Borrador",
       paymentStatus: "Pendiente",
       receivedAt: undefined,
@@ -214,9 +222,6 @@ function validatePayment(payment: Pick<PurchasePayment, "amount" | "method" | "b
   if ((payment.method === "Transferencia" || payment.method === "Cheque") && !payment.bankId) {
     throw new ConvexError("La transferencia o cheque requiere un banco destino.");
   }
-  if (payment.method === "Tarjeta" && !payment.networkId) {
-    throw new ConvexError("La tarjeta requiere una red de cobro.");
-  }
 }
 
 /** Egreso en finanzas por un pago a proveedor. */
@@ -232,8 +237,7 @@ async function recordPurchasePayment(ctx: MutationCtx, purchase: Doc<"purchases"
     sourceModule: "compras",
     sourceId: String(purchase._id),
     paymentId: payment.id,
-    bankId: payment.method === "Transferencia" || payment.method === "Cheque" ? payment.bankId : undefined,
-    paymentNetworkId: payment.method === "Tarjeta" ? payment.networkId : undefined,
+    bankId: payment.method !== "Efectivo" ? payment.bankId : undefined,
     grossAmount: payment.method === "Tarjeta" ? payment.amount : undefined,
     confirmedAt: payment.date,
   });
@@ -475,10 +479,10 @@ export const debtBySupplier = query({
         // Con plan de crédito cada cuota vence por su cuenta: solo lo vencido de cada una cuenta como vencido
         for (const installment of allocateInstallments(purchase.installments, totals.paid, now)) {
           if (money.compare(installment.balance, 0) <= 0) continue;
-          if (installment.dueDate < now) entry.overdue = money.add(entry.overdue, installment.balance);
+          if (isOverdue(installment.dueDate, now)) entry.overdue = money.add(entry.overdue, installment.balance);
           else if (installment.dueDate <= soon) entry.dueSoon = money.add(entry.dueSoon, installment.balance);
         }
-      } else if (purchase.dueDate !== undefined && purchase.dueDate < now) entry.overdue = money.add(entry.overdue, totals.balance);
+      } else if (purchase.dueDate !== undefined && isOverdue(purchase.dueDate, now)) entry.overdue = money.add(entry.overdue, totals.balance);
       else if (purchase.dueDate !== undefined && purchase.dueDate <= soon) entry.dueSoon = money.add(entry.dueSoon, totals.balance);
       entry.invoices.push({
         _id: purchase._id,
