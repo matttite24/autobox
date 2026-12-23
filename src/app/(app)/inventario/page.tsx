@@ -41,7 +41,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { useOrg } from "@/components/providers/org-provider";
 import { InventoryForm, type InventoryDoc } from "@/components/inventario/inventory-form";
 import { InventoryDetails } from "@/components/inventario/inventory-details";
-import { ImportCSVDialog } from "@/components/inventario/import-csv-dialog";
+import { ImportInventoryDialog } from "@/components/inventario/import-inventory-dialog";
 import { AdjustmentDialog, type AdjustableItem } from "@/components/inventario/adjustment-dialog";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 import { stockLevel } from "@convex/lib/stockLevel";
@@ -202,7 +202,7 @@ export default function InventarioPage() {
             <Button variant="outline" size="icon" onClick={() => router.push("/inventario/ajustes")} title="Historial de ajustes" aria-label="Historial de ajustes">
               <TransactionHistoryIcon className="size-4" />
             </Button>
-            <ImportCSVDialog orgId={orgId} />
+            <ImportInventoryDialog orgId={orgId} />
             <Button size="sm" className="shrink-0 gap-2" onClick={() => setNewFormOpen(true)} aria-label="Nuevo producto">
               <PlusSignIcon className="size-4" />
               <span className="hidden sm:inline">Nuevo Producto</span>

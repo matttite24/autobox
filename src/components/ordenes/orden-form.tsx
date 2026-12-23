@@ -197,7 +197,23 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
     orgId && form.clientId ? { orgId, clientId: form.clientId } : "skip",
   );
 
+  // Vehículos importados sin propietario: se pueden elegir y se asignan al guardar la orden
+  const unassigned = useQuery(api.vehicles.unassigned, orgId && open ? { orgId } : "skip");
+  const [orphanSearch, setOrphanSearch] = useState("");
+  const orphan = unassigned?.find((v) => v._id === form.vehicleId);
+  const normal = (text: string) => text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const orphansMatching = (text: string) => {
+    const words = normal(text).split(/\s+/).filter(Boolean);
+    return (unassigned ?? []).filter((v) => {
+      const haystack = normal([v.plate, v.make, v.model, v.version, v.pendingOwner].filter(Boolean).join(" "));
+      return words.every((word) => haystack.includes(word));
+    });
+  };
+  const orphanName = (v: { make: string; model: string; version?: string; plate: string }) =>
+    `${[v.make, v.model, v.version].filter(Boolean).join(" ")}${v.plate ? ` · ${v.plate}` : " · sin placa"}`;
+
   const resetForm = () => {
+    setOrphanSearch("");
     setForm(EMPTY);
     setStep(1);
     setReasonDraft("");
@@ -245,7 +261,7 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
   const vehicleOptional = isCotizacion;
   const canSubmit = clientDone && (vehicleDone || vehicleOptional) && (isCotizacion || isEdit || form.reasons.length > 0 || reasonDraft.trim() !== "");
 
-  const selectedVehicle = vehicles?.find((v) => v._id === form.vehicleId);
+  const selectedVehicle = vehicles?.find((v) => v._id === form.vehicleId) ?? orphan;
   const vehicleSummary = form.isNewVehicle
     ? `${form.newVehicle.make} ${form.newVehicle.model}`.trim() || `Nuevo ${asset}`
     : selectedVehicle
@@ -255,10 +271,11 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
   const setVehicleField = (patch: Partial<NewVehicle>) => setForm((d) => ({ ...d, newVehicle: { ...d.newVehicle, ...patch } }));
 
   const selectClient = (client: { _id: Id<"clients">; name: string }) => {
-    setForm((d) => ({ ...d, clientId: client._id, clientName: client.name, vehicleId: "", isNewVehicle: false, newVehicle: EMPTY_VEHICLE }));
+    // Si ya se eligió un vehículo sin propietario, este cliente pasa a serlo
+    setForm((d) => ({ ...d, clientId: client._id, clientName: client.name, vehicleId: orphan ? d.vehicleId : "", isNewVehicle: false, newVehicle: EMPTY_VEHICLE }));
     setClientSearch("");
     setNewClient(null);
-    setStep(2);
+    setStep(orphan ? 3 : 2);
   };
 
   const submitNewClient = async () => {
@@ -413,6 +430,16 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
             summary={form.clientName}
             onEdit={() => setStep(1)}
           >
+            {orphan && !form.clientId && (
+              <div className="flex items-center justify-between gap-3 rounded-lg border border-warning/32 bg-warning/4 px-3 py-2 text-sm">
+                <p>
+                  <strong>{orphanName(orphan)}</strong> no tiene propietario. Elígelo o créalo.
+                </p>
+                <Button type="button" variant="ghost" size="xs" onClick={() => { setForm((d) => ({ ...d, vehicleId: "" })); setClientSearch(""); }}>
+                  Quitar
+                </Button>
+              </div>
+            )}
             {newClient ? (
               <div className="space-y-3">
                 <div className="grid gap-3 sm:grid-cols-2">
@@ -492,6 +519,29 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
                   <p className="px-1 py-2 text-sm text-muted-foreground">Sin resultados para «{term}».</p>
                 )}
 
+                {!orphan && term !== "" && orphansMatching(term).length > 0 && (
+                  <div className="space-y-1">
+                    <p className="px-1 text-xs font-medium text-muted-foreground">{config.assetLabelPlural} sin propietario</p>
+                    {orphansMatching(term).slice(0, 5).map((v) => (
+                      <button
+                        key={v._id}
+                        type="button"
+                        onClick={() => {
+                          setForm((d) => ({ ...d, vehicleId: v._id, isNewVehicle: false, mileage: v.mileage?.toString() ?? d.mileage }));
+                          setClientSearch(v.pendingOwner ?? "");
+                        }}
+                        className="flex w-full items-center gap-3 rounded-lg border px-3 py-2 text-left transition-colors hover:bg-muted/40"
+                      >
+                        <config.AssetIcon className="size-4 shrink-0 text-muted-foreground" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-medium">{orphanName(v)}</span>
+                          {v.pendingOwner && <span className="block truncate text-xs text-muted-foreground">En el archivo: {v.pendingOwner}</span>}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
                 <Button
                   type="button"
                   variant="outline"
@@ -510,10 +560,10 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
           <Section
             n={2}
             title={config.assetLabel}
-            done={vehicleDone}
+            done={vehicleDone && clientDone}
             open={step === 2 && clientDone}
             locked={!clientDone}
-            hint="Elige un cliente primero"
+            hint={orphan ? undefined : "Elige un cliente primero"}
             summary={vehicleSummary}
             onEdit={() => setStep(2)}
           >
@@ -547,6 +597,34 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
                   </button>
                 );
               })}
+
+              {!form.isNewVehicle && (unassigned?.length ?? 0) > 0 && (
+                <div className="space-y-1.5 border-t pt-2">
+                  <p className="px-1 text-xs font-medium text-muted-foreground">Sin propietario: al elegir uno queda a nombre de {form.clientName}</p>
+                  {(unassigned?.length ?? 0) > 4 && (
+                    <Input placeholder={`Buscar por ${config.identifierLabel.toLowerCase()}, marca o nombre`} value={orphanSearch} onChange={(e) => setOrphanSearch(e.target.value)} />
+                  )}
+                  {/* Primero los que en el archivo venían con el nombre de este cliente */}
+                  {orphansMatching(orphanSearch)
+                    .sort((a, b) => Number(normal(b.pendingOwner ?? "") === normal(form.clientName)) - Number(normal(a.pendingOwner ?? "") === normal(form.clientName)))
+                    .slice(0, 4)
+                    .map((v) => (
+                      <button
+                        key={v._id}
+                        type="button"
+                        aria-pressed={form.vehicleId === v._id}
+                        onClick={() => {
+                          setForm((d) => ({ ...d, vehicleId: v._id, isNewVehicle: false, mileage: v.mileage?.toString() ?? d.mileage }));
+                          setStep(3);
+                        }}
+                        className={cn("block w-full rounded-lg border border-dashed px-3 py-2 text-left text-sm transition-colors", form.vehicleId === v._id ? "border-primary bg-primary/5" : "hover:bg-muted/40")}
+                      >
+                        <span className="block truncate font-medium">{orphanName(v)}</span>
+                        {v.pendingOwner && <span className="block truncate text-xs text-muted-foreground">En el archivo: {v.pendingOwner}</span>}
+                      </button>
+                    ))}
+                </div>
+              )}
 
               {vehicles !== undefined && vehicles.length === 0 && !form.isNewVehicle && (
                 <p className="px-1 text-sm text-muted-foreground">Este cliente no tiene {config.assetLabelPlural.toLowerCase()} registrados.</p>

@@ -208,6 +208,7 @@ export const updateItems = mutation({
         unitPrice: v.number(),
         total: v.number(),
         inventoryId: v.optional(v.id("inventory")),
+        lotId: v.optional(v.id("inventory_lots")),
       })
     ),
   },

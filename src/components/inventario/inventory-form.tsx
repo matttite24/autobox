@@ -34,6 +34,8 @@ export type InventoryDoc = {
   orgId: Id<"organizations">;
   name: string;
   sku?: string;
+  partNumber?: string;
+  altPartNumbers?: string;
   code?: string;
   description?: string;
   categoryId: Id<"categories">;
@@ -199,6 +201,8 @@ export function InventoryForm({
   const buildFormData = (src?: InventoryDoc) => ({
     name: src?.name || "",
     sku: src?.sku || "",
+    partNumber: src?.partNumber || "",
+    altPartNumbers: src?.altPartNumbers || "",
     code: src?.code || "",
     description: src?.description || "",
     categoryId: src?.categoryId || "",
@@ -239,6 +243,9 @@ export function InventoryForm({
         ...formData,
         name: formData.name.trim(),
         sku: formData.sku.trim() || undefined,
+        // Siempre se envían: vacío borra lo guardado
+        partNumber: formData.partNumber.trim(),
+        altPartNumbers: formData.altPartNumbers.trim(),
         // Sin código interno, el servidor genera uno
         code: formData.code.trim() || undefined,
         quantity: Number(formData.quantity) || 0,
@@ -305,6 +312,14 @@ export function InventoryForm({
             </Field>
 
             <div className="grid grid-cols-2 gap-4">
+              <Field>
+                <FieldLabel>N° de parte original</FieldLabel>
+                <Input value={formData.partNumber} onChange={(e) => set("partNumber", e.target.value)} placeholder="90915-YZZE1" className="font-mono" />
+              </Field>
+              <Field>
+                <FieldLabel>N° de parte alterno</FieldLabel>
+                <Input value={formData.altPartNumbers} onChange={(e) => set("altPartNumbers", e.target.value)} placeholder="Separados por coma" className="font-mono" />
+              </Field>
               <Field>
                 <FieldLabel>SKU (opcional)</FieldLabel>
                 <Input value={formData.sku} onChange={(e) => set("sku", e.target.value)} placeholder="FLT-1002" />

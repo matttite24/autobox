@@ -7,6 +7,9 @@ import { buildSearchText, matchesAllWords, normalizeSearch } from "./lib/searchT
 import * as money from "./lib/money";
 import { BULK_IMPORT_CHUNK } from "./lib/limits";
 import { stockLevel } from "./lib/stockLevel";
+import { lotsOf, openLot } from "./lib/lots";
+import { createMatcher } from "./lib/importInventory";
+import { moveStock } from "./lib/stockMovement";
 
 /** Precio y costo siempre con 2 decimales exactos. */
 const roundPrices = <T extends { costPrice?: number; salePrice?: number }>(item: T): T => ({
@@ -19,10 +22,12 @@ const inventorySearchText = (item: {
   name: string;
   sku?: string;
   code: string;
+  partNumber?: string;
+  altPartNumbers?: string;
   description?: string;
   supplier?: string;
   location?: string;
-}) => buildSearchText([item.name, item.sku, item.code, item.description, item.supplier, item.location]);
+}) => buildSearchText([item.name, item.sku, item.code, item.partNumber, item.altPartNumbers, item.description, item.supplier, item.location]);
 
 /** `searchText` es un índice interno (duplica nombre, SKU y descripción): no viaja al navegador. */
 function toClient<T extends { searchText?: string }>(doc: T): Omit<T, "searchText"> {
@@ -338,6 +343,8 @@ export const create = mutation({
     orgId: v.id("organizations"),
     name: v.string(),
     sku: v.optional(v.string()),
+    partNumber: v.optional(v.string()),
+    altPartNumbers: v.optional(v.string()),
     code: v.optional(v.string()),
     description: v.optional(v.string()),
     categoryId: v.id("categories"),
@@ -377,6 +384,13 @@ export const create = mutation({
         sourceLabel: "Alta del producto",
         createdAt: now,
       });
+      await openLot(ctx, {
+        inventoryId,
+        quantity: args.quantity,
+        unitCost: money.round(args.costPrice ?? 0),
+        label: "Stock inicial",
+        supplierId: args.supplierIds?.[0],
+      });
     }
     return inventoryId;
   },
@@ -406,6 +420,8 @@ export const update = mutation({
     id: v.id("inventory"),
     name: v.optional(v.string()),
     sku: v.optional(v.string()),
+    partNumber: v.optional(v.string()),
+    altPartNumbers: v.optional(v.string()),
     code: v.optional(v.string()),
     description: v.optional(v.string()),
     categoryId: v.optional(v.id("categories")),
@@ -459,148 +475,183 @@ export const remove = mutation({
     if (inOrder) {
       throw new ConvexError(`No se puede eliminar: está en la orden ORD-${String(inOrder.number ?? 0).padStart(4, "0")} que sigue abierta. Márcalo como inactivo si solo quieres dejar de usarlo.`);
     }
+    for (const lot of await lotsOf(ctx, args.id)) await ctx.db.delete(lot._id);
     return await ctx.db.delete(args.id);
   },
 });
 
-// SKUs existentes (en minúsculas) — payload ligero para que el panel de
-// importación marque duplicados contra la base antes de importar.
-export const skuList = query({
+/** Identificadores de todo el catálogo, para que la importación marque los que ya existen. */
+export const importIndex = query({
   args: { orgId: v.id("organizations") },
   handler: async (ctx, args) => {
     await requireOrgAccess(ctx, args.orgId);
-    const items = await ctx.db
-      .query("inventory")
-      .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
-      .collect();
-    return items.flatMap((i) => (i.sku ? [i.sku.toLowerCase()] : []));
+    const items = await ctx.db.query("inventory").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).collect();
+    return items.map(({ name, sku, code, partNumber }) => ({ name, sku, code, partNumber }));
   },
 });
 
-export const bulkCreate = mutation({
+const optionalText = v.optional(v.string());
+
+export const importItems = mutation({
   args: {
     orgId: v.id("organizations"),
+    updateExisting: v.optional(v.boolean()),
+    addStock: v.optional(v.boolean()),
     items: v.array(
       v.object({
         name: v.string(),
-        sku: v.optional(v.string()),
-        code: v.optional(v.string()),
-        description: v.optional(v.string()),
-        categoryName: v.string(),
-        quantity: v.number(),
+        sku: optionalText,
+        code: optionalText,
+        partNumber: optionalText,
+        altPartNumbers: optionalText,
+        category: optionalText,
+        description: optionalText,
+        location: optionalText,
         minQuantity: v.optional(v.number()),
         costPrice: v.optional(v.number()),
-        salePrice: v.number(),
-        supplier: v.optional(v.string()),
-        location: v.optional(v.string()),
-        status: v.union(v.literal("Activo"), v.literal("Inactivo")),
-      })
+        salePrice: v.optional(v.number()),
+        status: v.optional(v.union(v.literal("Activo"), v.literal("Inactivo"))),
+        lots: v.array(v.object({ quantity: v.number(), unitCost: v.number(), supplier: optionalText })),
+      }),
     ),
   },
   handler: async (ctx, args) => {
     await requireOrgAccess(ctx, args.orgId);
-    // Una mutación tiene un tope de lecturas y escrituras: los archivos grandes llegan por tandas
     if (args.items.length > BULK_IMPORT_CHUNK) throw new ConvexError(`Importa como máximo ${BULK_IMPORT_CHUNK} productos por tanda.`);
+    const { orgId } = args;
 
-    // Cache de categorías por nombre: un solo collect y luego solo inserts
-    const allCategories = await ctx.db
-      .query("categories")
-      .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
-      .collect();
-    const categoryCache = new Map<string, Id<"categories">>(
-      allCategories.map((c) => [c.name.trim().toLowerCase(), c._id])
-    );
-    const getOrCreateCategory = async (name: string) => {
-      const key = name.trim().toLowerCase();
-      const cached = categoryCache.get(key);
-      if (cached) return cached;
+    const matcher = createMatcher<Doc<"inventory">>();
+    for (const item of await ctx.db.query("inventory").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect()) matcher.add(item);
+    const categories = await ctx.db.query("categories").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect();
+    const categoryIds = new Map(categories.map((c) => [normalizeSearch(c.name), c._id]));
+    const people = await ctx.db.query("clients").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect();
+    const peopleByName = new Map(people.map((p) => [normalizeSearch(p.name), p]));
+    const supplierIdByName = new Map<string, Id<"clients">>();
 
-      const newId = await ctx.db.insert("categories", {
-        orgId: args.orgId,
-        name: name.trim(),
-      });
-      categoryCache.set(key, newId);
-      return newId;
-    };
+    const result = { created: 0, updated: 0, skipped: 0, lots: 0, suppliers: 0 };
 
-    // Cache de proveedores por nombre normalizado
-    const supplierCache = new Map<string, Id<"clients">>();
-    const getAllSuppliers = async () => {
-      if (supplierCache.size > 0) return;
-      const suppliers = await ctx.db
-        .query("clients")
-        .withIndex("by_org_and_type", (q) => q.eq("orgId", args.orgId).eq("type", "Proveedor"))
-        .collect();
-      for (const s of suppliers) {
-        supplierCache.set(s.name.trim().toLowerCase(), s._id);
+    const categoryId = async (name?: string) => {
+      const label = name?.trim() || "Sin categoría";
+      const key = normalizeSearch(label);
+      let id = categoryIds.get(key);
+      if (!id) {
+        id = await ctx.db.insert("categories", { orgId, name: label });
+        categoryIds.set(key, id);
       }
+      return id;
+    };
+    /** El proveedor por nombre; si no existe en Personas, se crea. */
+    const supplierId = async (name?: string) => {
+      const label = name?.trim();
+      if (!label) return undefined;
+      const key = normalizeSearch(label);
+      const cached = supplierIdByName.get(key);
+      if (cached) return cached;
+      const person = peopleByName.get(key);
+      let id = person?._id;
+      if (person) {
+        const roles = person.roles?.length ? person.roles : [person.type ?? "Cliente"];
+        if (!roles.includes("Proveedor")) await ctx.db.patch(person._id, { roles: [...roles, "Proveedor"] });
+      } else {
+        id = await ctx.db.insert("clients", { orgId, name: label, type: "Proveedor", roles: ["Proveedor"] });
+        result.suppliers++;
+      }
+      supplierIdByName.set(key, id!);
+      return id!;
     };
 
-    // Un solo collect para detectar duplicados por SKU (antes era uno por fila)
-    const existingItems = await ctx.db
-      .query("inventory")
-      .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
-      .collect();
-    const existingSkus = new Set(existingItems.flatMap((i) => (i.sku ? [normalizeSearch(i.sku)] : [])));
-    const existingCodes = new Set(existingItems.map((i) => normalizeSearch(i.code)));
-
-    let created = 0;
-    let skipped = 0;
-    let autoCodeSeq = 0;
-    const baseTs = Date.now().toString(36).toUpperCase();
+    let sequence = 0;
+    const stamp = Date.now().toString(36).toUpperCase();
 
     for (const item of args.items) {
-      // Se omite lo que repite un SKU o un código ya existentes (comparación sin tildes ni mayúsculas, como en crear y editar)
-      if (!item.name.trim()) {
-        skipped++;
+      const current = matcher.find(item);
+      const name = item.name.trim();
+      if ((current && !args.updateExisting) || (!current && !name)) {
+        result.skipped++;
         continue;
       }
-      const skuKey = normalizeSearch(item.sku);
-      const codeKey = normalizeSearch(item.code);
-      if ((skuKey && existingSkus.has(skuKey)) || (codeKey && existingCodes.has(codeKey))) {
-        skipped++;
-        continue;
-      }
-      if (skuKey) existingSkus.add(skuKey);
-      if (codeKey) existingCodes.add(codeKey);
 
-      const categoryId = await getOrCreateCategory(item.categoryName);
-      const code = item.code?.trim() || `INT-${baseTs}-${++autoCodeSeq}`;
-      const { categoryName, ...rest } = item;
+      const lots = current && !args.addStock ? [] : item.lots.filter((lot) => lot.quantity > 0);
+      const lotSuppliers: (Id<"clients"> | undefined)[] = [];
+      for (const lot of lots) lotSuppliers.push(await supplierId(lot.supplier));
+      const supplierIds = [...new Set([...(current?.supplierIds ?? []), ...lotSuppliers.flatMap((id) => (id ? [id] : []))])];
+      // Una celda vacía no borra lo que ya estaba guardado
+      const fields = Object.fromEntries(
+        Object.entries(
+          roundPrices({
+            name,
+            sku: item.sku?.trim(),
+            partNumber: item.partNumber?.trim(),
+            altPartNumbers: item.altPartNumbers?.trim(),
+            description: item.description?.trim(),
+            location: item.location?.trim(),
+            minQuantity: item.minQuantity,
+            costPrice: item.costPrice,
+            salePrice: item.salePrice,
+            status: item.status,
+          }),
+        ).filter(([, value]) => value !== undefined && value !== ""),
+      );
+      const now = Date.now();
+      let inventoryId: Id<"inventory">;
 
-      // Resolver proveedor por nombre → supplierIds
-      let supplierIds: Id<"clients">[] | undefined;
-      if (item.supplier?.trim()) {
-        await getAllSuppliers();
-        const supplierId = supplierCache.get(item.supplier.trim().toLowerCase());
-        if (supplierId) supplierIds = [supplierId];
+      if (current) {
+        inventoryId = current._id;
+        const patch = {
+          ...fields,
+          ...(item.category ? { categoryId: await categoryId(item.category) } : {}),
+          ...(supplierIds.length ? { supplierIds } : {}),
+        };
+        await ctx.db.patch(inventoryId, { ...patch, searchText: inventorySearchText({ ...current, ...patch }), updatedAt: now });
+        result.updated++;
+      } else {
+        const code = item.code?.trim() || `INT-${stamp}-${++sequence}`;
+        const data = {
+          salePrice: 0,
+          status: "Activo" as const,
+          ...(fields as Partial<Doc<"inventory">>),
+          name,
+          code,
+          orgId,
+          categoryId: await categoryId(item.category),
+          ...(supplierIds.length ? { supplierIds } : {}),
+          quantity: 0,
+          createdAt: now,
+          updatedAt: now,
+        };
+        inventoryId = await ctx.db.insert("inventory", { ...data, searchText: inventorySearchText(data) });
+        matcher.add((await ctx.db.get(inventoryId))!);
+        result.created++;
       }
 
-      const importedAt = Date.now();
-      const inventoryId = await ctx.db.insert("inventory", {
-        ...roundPrices(rest),
-        orgId: args.orgId,
-        code,
-        searchText: inventorySearchText({ ...rest, code }),
-        categoryId,
-        ...(supplierIds ? { supplierIds } : {}),
-        createdAt: importedAt,
-        updatedAt: importedAt,
-      });
-      if (rest.quantity > 0) {
-        await ctx.db.insert("inventory_movements", {
-          orgId: args.orgId,
-          inventoryId,
-          delta: rest.quantity,
-          quantityAfter: rest.quantity,
-          source: "importacion",
-          sourceLabel: "Importación CSV",
-          createdAt: importedAt,
-        });
+      for (const [i, lot] of lots.entries()) {
+        const origin = { source: "importacion" as const, sourceLabel: "Importación" };
+        await moveStock(ctx, inventoryId, lot.quantity, origin);
+        await openLot(ctx, { inventoryId, quantity: lot.quantity, unitCost: money.round(lot.unitCost), label: "Importación", supplierId: lotSuppliers[i] });
+        result.lots++;
       }
-      created++;
     }
 
-    return { created, skipped };
+    return result;
+  },
+});
+
+/** Lotes con existencias de un producto, y lo que no pertenece a ninguno. */
+export const lots = query({
+  args: { id: v.id("inventory") },
+  handler: async (ctx, args) => {
+    const { doc } = await requireDocAccess(ctx, "inventory", args.id);
+    const all = await lotsOf(ctx, args.id);
+    const rows = await Promise.all(
+      all.map(async (lot) => ({
+        _id: lot._id,
+        label: lot.label,
+        unitCost: lot.unitCost,
+        remaining: lot.remaining,
+        receivedAt: lot.receivedAt,
+        supplierName: lot.supplierId ? ((await ctx.db.get(lot.supplierId))?.name ?? "Proveedor eliminado") : undefined,
+      })),
+    );
+    return { lots: rows, untracked: Math.max(0, doc.quantity - all.reduce((sum, lot) => sum + lot.remaining, 0)) };
   },
 });

@@ -3,7 +3,7 @@ import type { Id } from "./_generated/dataModel";
 import { v, ConvexError } from "convex/values";
 import { requireOrgAccess, requireDocAccess } from "./access";
 import * as money from "./lib/money";
-import { findOwner, plateKey } from "./lib/importVehicles";
+import { findOwner, plateKey, unplatedKey } from "./lib/importVehicles";
 
 /** El propietario debe ser un cliente de la misma organización. */
 async function assertClientInOrg(ctx: QueryCtx, orgId: Id<"organizations">, clientId: Id<"clients">) {
@@ -11,11 +11,11 @@ async function assertClientInOrg(ctx: QueryCtx, orgId: Id<"organizations">, clie
   if (!client || client.orgId !== orgId) throw new ConvexError("El cliente no pertenece a esta organización.");
 }
 
-function cleanVehicle<T extends { plate: string; make: string; model: string }>(data: T): T {
+function cleanVehicle<T extends { plate: string; make: string; model: string }>(data: T, allowNoPlate = false): T {
   const plate = data.plate.trim().toUpperCase();
   const make = data.make.trim();
   const model = data.model.trim();
-  if (!plate) throw new ConvexError("La placa o identificador es obligatorio.");
+  if (!plate && !allowNoPlate) throw new ConvexError("La placa o identificador es obligatorio.");
   if (!make || !model) throw new ConvexError("Marca y modelo son obligatorios.");
   // Solo los que vienen: vacío borra lo guardado; ausente lo conserva
   const optional: { version?: string; notes?: string; pin?: string } = {};
@@ -81,10 +81,10 @@ export const get = query({
     // Join with clients
     const vehiclesWithClient = await Promise.all(
       vehicles.map(async (v) => {
-        const client = await ctx.db.get(v.clientId);
+        const client = v.clientId ? await ctx.db.get(v.clientId) : null;
         return {
           ...v,
-          clientName: client?.name || "Cliente Desconocido",
+          clientName: client?.name || (v.clientId ? "Cliente Desconocido" : "Propietario pendiente"),
           clientData: client,
         };
       })
@@ -144,15 +144,16 @@ export const listSummary = query({
     const clientCache = new Map<string, { name: string; phone?: string } | null>();
     return await Promise.all(
       vehicles.map(async (vehicle) => {
-        if (!clientCache.has(vehicle.clientId)) {
-          const client = await ctx.db.get(vehicle.clientId);
-          clientCache.set(vehicle.clientId, client ? { name: client.name, phone: client.phone } : null);
+        const { clientId } = vehicle;
+        if (clientId && !clientCache.has(clientId)) {
+          const client = await ctx.db.get(clientId);
+          clientCache.set(clientId, client ? { name: client.name, phone: client.phone } : null);
         }
-        const client = clientCache.get(vehicle.clientId);
+        const client = clientId ? clientCache.get(clientId) : null;
         const summary = byVehicle.get(vehicle._id);
         return {
           ...vehicle,
-          clientName: client?.name ?? "Cliente desconocido",
+          clientName: client?.name ?? (clientId ? "Cliente desconocido" : "Propietario pendiente"),
           clientPhone: client?.phone,
           active: summary?.active ?? null,
           lastVisit: summary?.lastVisit ?? null,
@@ -167,7 +168,7 @@ export const listSummary = query({
 export const update = mutation({
   args: {
     id: v.id("vehicles"),
-    clientId: v.id("clients"),
+    clientId: v.optional(v.id("clients")),
     plate: v.string(),
     make: v.string(),
     model: v.string(),
@@ -185,9 +186,11 @@ export const update = mutation({
   },
   handler: async (ctx, args) => {
     const { doc: vehicle } = await requireDocAccess(ctx, "vehicles", args.id);
-    await assertClientInOrg(ctx, vehicle.orgId, args.clientId);
+    if (args.clientId) await assertClientInOrg(ctx, vehicle.orgId, args.clientId);
+    else if (vehicle.clientId) throw new ConvexError("El propietario es obligatorio.");
     const { id, ...data } = args;
-    return await ctx.db.patch(id, cleanVehicle(data));
+    // Al asignar propietario deja de estar pendiente. Quien no tenía placa puede seguir sin ella
+    return await ctx.db.patch(id, { ...cleanVehicle(data, !vehicle.plate), ...(args.clientId ? { pendingOwner: undefined } : {}) });
   },
 });
 
@@ -296,36 +299,35 @@ export const bulkCreate = mutation({
 
     const people = await ctx.db.query("clients").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).collect();
     const vehicles = await ctx.db.query("vehicles").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).collect();
-    const byPlate = new Map(vehicles.map((vehicle) => [plateKey(vehicle.plate), vehicle._id]));
+    const byPlate = new Map(vehicles.flatMap((vehicle) => (plateKey(vehicle.plate) ? [[plateKey(vehicle.plate), vehicle._id] as const] : [])));
+    const ownerNames = new Map(people.map((person) => [person._id, person.name]));
+    // Solo contra lo ya guardado: dos filas iguales del mismo archivo son dos vehículos
+    const unplated = new Map(
+      vehicles.filter((v) => !plateKey(v.plate)).map((v) => [unplatedKey(v, (v.clientId && ownerNames.get(v.clientId)) || v.pendingOwner), v._id]),
+    );
 
-    const result = { created: 0, updated: 0, skipped: 0, owners: 0 };
+    const result = { created: 0, updated: 0, skipped: 0, owners: 0, pendingOwner: 0, noPlate: 0 };
 
     for (const { ownerName, ownerDocument, ownerPhone, ...item } of args.items) {
       const key = plateKey(item.plate);
-      const currentId = byPlate.get(key);
       const make = item.make.trim();
       const model = item.model.trim();
-      if (!key || (currentId && !args.updateExisting) || (!currentId && (!make || !model))) {
-        result.skipped++;
-        continue;
-      }
-
       const name = ownerName?.trim();
       const documentId = ownerDocument?.trim() || undefined;
       const { owner, ambiguous } = findOwner(people, name, documentId);
-      const asked = Boolean(name || documentId);
-      const canCreate = Boolean(args.createOwners && name);
-      // Sin propietario claro no se guarda nada: ni a medias ni asignado al azar
-      if (ambiguous || (asked && !owner && !canCreate) || (!asked && !currentId)) {
+      const currentId = key ? byPlate.get(key) : unplated.get(unplatedKey({ ...item, make, model }, owner?.name ?? name));
+      if ((currentId && !args.updateExisting) || (!currentId && (!make || !model))) {
         result.skipped++;
         continue;
       }
+      // Sin propietario claro queda pendiente: nunca se asigna al azar
+      const create = !owner && !ambiguous && Boolean(args.createOwners && name);
 
       let clientId = owner?._id;
       if (owner) {
         const roles = owner.roles?.length ? owner.roles : [owner.type ?? "Cliente"];
         if (!roles.includes("Cliente")) await ctx.db.patch(owner._id, { roles: [...roles, "Cliente"] });
-      } else if (asked) {
+      } else if (create) {
         clientId = await ctx.db.insert("clients", {
           orgId: args.orgId,
           roles: ["Cliente"],
@@ -343,15 +345,28 @@ export const bulkCreate = mutation({
       ) as Partial<typeof item>;
 
       if (currentId) {
-        await ctx.db.patch(currentId, { ...fields, ...(clientId ? { clientId } : {}) });
+        await ctx.db.patch(currentId, { ...fields, ...(clientId ? { clientId, pendingOwner: undefined } : {}) });
         result.updated++;
       } else {
-        const id = await ctx.db.insert("vehicles", { ...fields, orgId: args.orgId, clientId: clientId!, plate: item.plate.trim().toUpperCase(), make, model });
-        byPlate.set(key, id);
+        const pendingOwner = clientId ? undefined : name || (documentId ? `CI/RUC ${documentId}` : undefined);
+        const id = await ctx.db.insert("vehicles", { ...fields, orgId: args.orgId, clientId, pendingOwner, plate: item.plate.trim().toUpperCase(), make, model });
+        if (key) byPlate.set(key, id);
+        if (!clientId) result.pendingOwner++;
+        if (!key) result.noPlate++;
         result.created++;
       }
     }
 
     return result;
+  },
+});
+
+/** Vehículos importados sin propietario: se le asigna al abrirle una orden. */
+export const unassigned = query({
+  args: { orgId: v.id("organizations") },
+  handler: async (ctx, args) => {
+    await requireOrgAccess(ctx, args.orgId);
+    const vehicles = await ctx.db.query("vehicles").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).order("desc").collect();
+    return vehicles.filter((vehicle) => !vehicle.clientId);
   },
 });

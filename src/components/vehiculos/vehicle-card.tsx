@@ -85,11 +85,17 @@ export function VehicleCard({
               {config.useYear && vehicle.year ? <span className="font-normal text-muted-foreground"> · {vehicle.year}</span> : null}
             </button>
           </h3>
-          <p className="mt-0.5 truncate text-sm text-muted-foreground">{vehicle.clientName}</p>
+          {vehicle.clientId ? (
+            <p className="mt-0.5 truncate text-sm text-muted-foreground">{vehicle.clientName}</p>
+          ) : (
+            <button type="button" onClick={() => onEdit(vehicle)} className="relative z-10 mt-0.5 block max-w-full truncate rounded-sm text-left text-sm text-warning-foreground underline underline-offset-2">
+              Asignar propietario{vehicle.pendingOwner ? `: ${vehicle.pendingOwner}` : ""}
+            </button>
+          )}
         </div>
         {config.useIdentifier && (
           <span className="shrink-0 rounded-md border bg-muted px-2 py-1 font-mono text-sm font-semibold uppercase tracking-widest">
-            {vehicle.plate}
+            {vehicle.plate || <span className="text-warning-foreground">Sin placa</span>}
           </span>
         )}
       </header>

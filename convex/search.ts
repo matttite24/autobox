@@ -228,15 +228,15 @@ export const globalSearch = query({
           ...vehiclesRaw.map((v) => ({ ...v, relation: undefined })),
           ...relatedVehicles.flat().map((v) => ({
             ...v,
-            relation: matchedClientNames.get(v.clientId) ? `Relacionado con ${matchedClientNames.get(v.clientId)}` : undefined,
+            relation: v.clientId && matchedClientNames.get(v.clientId) ? `Relacionado con ${matchedClientNames.get(v.clientId)}` : undefined,
           })),
         ]
           .filter((vehicle, index, self) => self.findIndex((item) => item._id === vehicle._id) === index)
           .map(async (vehicle) => {
-            const client = await ctx.db.get(vehicle.clientId);
+            const client = vehicle.clientId ? await ctx.db.get(vehicle.clientId) : null;
             return {
               ...vehicle,
-              clientName: client?.name || "Cliente Desconocido",
+              clientName: client?.name || (vehicle.clientId ? "Cliente Desconocido" : "Propietario pendiente"),
               score: vehicle.relation
                 ? Math.max(70, matchScore([vehicle.plate, vehicle.make, vehicle.model, vehicle.vin, vehicle.relation], normalizedQuery))
                 : matchScore([vehicle.plate, vehicle.make, vehicle.model, vehicle.vin], normalizedQuery),
@@ -304,11 +304,12 @@ export const globalSearch = query({
     const enhancedInventory = inventory
       .map((item) => ({
         ...item,
-        score: matchScore([item.name, item.sku, item.code, item.description, item.supplier, item.location, item.status], normalizedQuery),
+        score: matchScore([item.name, item.sku, item.code, item.partNumber, item.altPartNumbers, item.description, item.supplier, item.location, item.status], normalizedQuery),
         exact:
           item.name.trim().toLowerCase() === normalizedQuery ||
           (item.sku ?? item.code).trim().toLowerCase() === normalizedQuery ||
-          item.code.trim().toLowerCase() === normalizedQuery,
+          item.code.trim().toLowerCase() === normalizedQuery ||
+          item.partNumber?.trim().toLowerCase() === normalizedQuery,
       }))
       .filter((item) => (item.score ?? 0) > 0)
       .sort((a, b) => sortByScore([a, b])[0]._id === a._id ? -1 : 1)

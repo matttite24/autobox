@@ -39,9 +39,10 @@ import { ORDER_STATUS_ACCENT, ORDER_STATUS_LABELS } from "@/components/ordenes/o
 import { cn } from "@/lib/utils";
 import * as money from "@convex/lib/money";
 
-type Chip = "taller" | "servicio" | "saldo" | "inactivo";
+type Chip = "taller" | "servicio" | "saldo" | "inactivo" | "incompleto";
 
 const CHIPS: { value: Chip; label: string; dot: string; match: (v: VehicleSummary) => boolean }[] = [
+  { value: "incompleto", label: "Por completar", dot: "bg-warning", match: (v) => !v.clientId || !v.plate },
   { value: "taller", label: "En taller ahora", dot: "bg-info", match: (v) => v.active !== null },
   { value: "servicio", label: "Servicio próximo", dot: "bg-warning", match: (v) => {
       const km = kmToService(v);
@@ -101,7 +102,7 @@ function VehiculosPageContent() {
       if (!active.every((chip) => chip.match(vehicle))) return false;
       if (!term) return true;
       return normalizeSearch(
-        [vehicle.make, vehicle.model, vehicle.version, vehicle.plate, vehicle.clientName, vehicle.color, vehicle.vin, vehicle.year ? String(vehicle.year) : ""]
+        [vehicle.make, vehicle.model, vehicle.version, vehicle.plate, vehicle.clientName, vehicle.pendingOwner, vehicle.color, vehicle.vin, vehicle.year ? String(vehicle.year) : ""]
           .filter(Boolean)
           .join(" "),
       ).includes(term);
@@ -230,9 +231,9 @@ function VehiculosPageContent() {
                           </button>
                         </TableCell>
                         {config.useIdentifier && (
-                          <TableCell><span className="rounded border bg-muted px-2 py-0.5 font-mono text-xs uppercase tracking-widest">{v.plate}</span></TableCell>
+                          <TableCell><span className="rounded border bg-muted px-2 py-0.5 font-mono text-xs uppercase tracking-widest">{v.plate || "Sin placa"}</span></TableCell>
                         )}
-                        <TableCell>{v.clientName}</TableCell>
+                        <TableCell className={cn(!v.clientId && "text-warning-foreground")}>{v.clientId ? v.clientName : `Pendiente${v.pendingOwner ? `: ${v.pendingOwner}` : ""}`}</TableCell>
                         <TableCell className="hidden md:table-cell">
                           {v.active ? (
                             <span className="inline-flex items-center gap-2 text-sm">
@@ -288,7 +289,7 @@ function VehiculosPageContent() {
 
       <VehicleDetailsSheet
         vehicle={selectedVehicle}
-        client={selectedVehicle ? { _id: selectedVehicle.clientId, name: selectedVehicle.clientName, phone: selectedVehicle.clientPhone } : null}
+        client={selectedVehicle?.clientId ? { _id: selectedVehicle.clientId, name: selectedVehicle.clientName, phone: selectedVehicle.clientPhone } : null}
         open={!!selectedVehicle}
         onOpenChange={(val) => {
           if (!val) setSelectedId(null);

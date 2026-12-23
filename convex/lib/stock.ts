@@ -1,10 +1,11 @@
 import { ConvexError } from "convex/values";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { allocateLines, releaseAllocations, trimLots } from "./lots";
 import { moveStock, type MovementOrigin } from "./stockMovement";
 
 /** Línea de un documento (orden, venta) que puede estar enlazada a un producto de inventario. */
-export type StockItem = { inventoryId?: Id<"inventory">; quantity: number };
+export type StockItem = { inventoryId?: Id<"inventory">; quantity: number; lotId?: Id<"inventory_lots"> };
 
 /** Ajusta el inventario por la diferencia entre las líneas anteriores y las nuevas (devuelve lo que se quita). */
 export async function applyStockDelta(
@@ -20,10 +21,13 @@ export async function applyStockDelta(
   for (const item of nextItems) {
     if (item.inventoryId) delta.set(item.inventoryId, (delta.get(item.inventoryId) ?? 0) - item.quantity);
   }
+  const docId = origin.sourceId;
   for (const [inventoryId, d] of delta.entries()) {
-    if (d !== 0) {
-      await moveStock(ctx, inventoryId, d, origin);
-    }
+    // Los lotes se rehacen aunque la cantidad no cambie: puede haber cambiado el lote elegido
+    if (docId) await releaseAllocations(ctx, docId, inventoryId);
+    if (d !== 0) await moveStock(ctx, inventoryId, d, origin);
+    if (docId) await allocateLines(ctx, docId, inventoryId, nextItems.filter((item) => item.inventoryId === inventoryId));
+    await trimLots(ctx, inventoryId);
   }
 }
 

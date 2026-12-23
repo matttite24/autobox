@@ -2,7 +2,7 @@
 import { isDamagedNumber, mapColumns, normalize, restoreZero } from "./importShared";
 
 export const VEHICLE_FIELDS = [
-  { key: "plate", label: "Placa", required: true, aliases: ["placa", "matricula", "identificador", "plate", "codigo"] },
+  { key: "plate", label: "Placa", aliases: ["placa", "matricula", "identificador", "plate", "codigo"] },
   { key: "make", label: "Marca", required: true, aliases: ["marca", "make", "fabricante"] },
   { key: "model", label: "Modelo", required: true, aliases: ["modelo", "model"] },
   { key: "version", label: "Versión", aliases: ["version", "variante", "version del modelo"] },
@@ -50,6 +50,8 @@ export type VehicleRow = {
   line: number;
   data: ImportVehicle;
   errors: string[];
+  /** No impiden importar: dicen qué habrá que completar. */
+  warnings: string[];
   duplicateOf?: string;
   ownerLabel: string;
   /** Clave del propietario que se va a crear; sirve para contarlos sin repetir. */
@@ -60,6 +62,10 @@ export type OwnerCandidate = { name: string; documentId?: string };
 
 /** La placa se compara sin espacios ni guiones: "ABC-1234" y "abc1234" son la misma. */
 export const plateKey = (plate: string) => plate.toUpperCase().replace(/[^A-Z0-9Ñ]/g, "");
+
+/** Para reconocer al reimportar un vehículo sin placa: mismos datos y mismo propietario. */
+export const unplatedKey = (v: { make: string; model: string; version?: string; year?: number; color?: string; vin?: string }, owner?: string) =>
+  [v.make, v.model, v.version, v.year, v.color, v.vin, owner].map((part) => normalize(String(part ?? ""))).join("|");
 
 /**
  * Por CI/RUC primero. Por nombre solo si es inequívoco, y nunca contra alguien
@@ -91,10 +97,11 @@ export function buildVehicles(
     fixZeros: boolean;
     identifierLabel: string;
     people: OwnerCandidate[];
-    vehicles: { plate: string; make: string; model: string }[];
+    vehicles: { plate: string; make: string; model: string; version?: string; year?: number; color?: string; vin?: string; owner?: string }[];
   },
 ): VehicleRow[] {
-  const byPlate = new Map(options.vehicles.map((v) => [plateKey(v.plate), `${v.make} ${v.model}`]));
+  const byPlate = new Map(options.vehicles.flatMap((v) => (plateKey(v.plate) ? [[plateKey(v.plate), `${v.make} ${v.model}`] as const] : [])));
+  const unplated = new Map(options.vehicles.filter((v) => !plateKey(v.plate)).map((v) => [unplatedKey(v, v.owner), `${v.make} ${v.model}` as string]));
   const seen = new Set<string>();
   // Los propietarios nuevos se reutilizan entre filas del mismo archivo
   const people: (OwnerCandidate & { key?: string })[] = [...options.people];
@@ -103,13 +110,14 @@ export function buildVehicles(
     const value = (key: VehicleFieldKey) => (mapping[key] >= 0 ? (cells[mapping[key]] ?? "").trim() : "");
     const text = (key: VehicleFieldKey) => value(key) || undefined;
     const errors: string[] = [];
+    const warnings: string[] = [];
 
     const plate = value("plate").toUpperCase();
     const key = plateKey(plate);
-    const duplicateOf = key ? byPlate.get(key) : undefined;
-    if (!key) errors.push(`Falta ${options.identifierLabel.toLowerCase()}`);
-    else if (seen.has(key)) errors.push(`${options.identifierLabel} repetida en el archivo`);
-    seen.add(key);
+    let duplicateOf: string | undefined = key ? byPlate.get(key) : undefined;
+    if (key && seen.has(key)) errors.push(`${options.identifierLabel} repetida en el archivo`);
+    if (key) seen.add(key);
+    else warnings.push(`Sin ${options.identifierLabel.toLowerCase()}`);
 
     const make = value("make");
     const model = value("model");
@@ -140,25 +148,24 @@ export function buildVehicles(
     }
     if (isDamagedNumber(ownerDocument)) errors.push("CI/RUC dañado: formatea la columna como texto");
 
+    if (!key) duplicateOf = unplated.get(unplatedKey({ make, model, version: text("version"), year, color: text("color"), vin: text("vin") }, findOwner(options.people, ownerName, ownerDocument).owner?.name ?? ownerName));
+
     const { owner, ambiguous } = findOwner(people, ownerName, ownerDocument);
     let ownerLabel = owner?.name ?? ownerName;
     let newOwner: string | undefined;
-    if (ambiguous) errors.push("Hay varias personas con ese nombre: añade su CI/RUC");
-    else if (owner) newOwner = owner.key;
-    else if (ownerName || ownerDocument) {
-      if (!options.createOwners) errors.push("El propietario no existe");
-      else if (!ownerName) errors.push("No existe nadie con ese CI/RUC y falta el nombre");
-      else {
-        newOwner = ownerDocument || normalize(ownerName);
-        // Solo si la fila se va a importar, para no prometer propietarios que no se crearán
-        if (errors.length === 0) people.push({ name: ownerName, documentId: ownerDocument || undefined, key: newOwner });
-      }
-    } else if (!duplicateOf) errors.push("Falta el propietario");
+    if (owner) newOwner = owner.key;
+    else if (ambiguous) warnings.push("Varias personas con ese nombre: elige el propietario después");
+    else if (ownerName && options.createOwners) {
+      newOwner = ownerDocument || normalize(ownerName);
+      // Solo si la fila se va a importar, para no prometer propietarios que no se crearán
+      if (errors.length === 0) people.push({ name: ownerName, documentId: ownerDocument || undefined, key: newOwner });
+    } else if (!duplicateOf) warnings.push("Propietario pendiente");
     ownerLabel ||= "";
 
     return {
       line,
       errors,
+      warnings,
       duplicateOf,
       ownerLabel,
       newOwner,

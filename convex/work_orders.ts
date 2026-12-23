@@ -35,6 +35,12 @@ async function assertOrgRefs(
   }
 }
 
+/** Un vehículo sin propietario queda a nombre del cliente de la orden. */
+async function claimVehicle(ctx: MutationCtx, vehicleId: Id<"vehicles"> | undefined, clientId: Id<"clients">) {
+  const vehicle = vehicleId ? await ctx.db.get(vehicleId) : null;
+  if (vehicle && !vehicle.clientId) await ctx.db.patch(vehicle._id, { clientId, pendingOwner: undefined });
+}
+
 /** Subtotal, IVA, total, pagado y saldo de una orden. El IVA sale de la configuración de la organización. */
 async function getOrderTotals(
   ctx: Pick<QueryCtx, "db">,
@@ -330,6 +336,7 @@ export const create = mutation({
   handler: async (ctx, args) => {
     await requireOrgAccess(ctx, args.orgId);
     await assertOrgRefs(ctx, args.orgId, { clientId: args.clientId, vehicleId: args.vehicleId });
+    await claimVehicle(ctx, args.vehicleId, args.clientId);
     if (args.assignedWorkerId) await assertOrgRefs(ctx, args.orgId, { clientId: args.assignedWorkerId });
     const now = Date.now();
 
@@ -514,6 +521,7 @@ export const updateDetails = mutation({
   handler: async (ctx, args) => {
     const { doc: order } = await requireDocAccess(ctx, "work_orders", args.id);
     await assertOrgRefs(ctx, order.orgId, { clientId: args.clientId, vehicleId: args.vehicleId });
+    await claimVehicle(ctx, args.vehicleId, args.clientId);
     const { id, ...data } = args;
     
     await ctx.db.patch(id, {
@@ -572,6 +580,7 @@ export const updateItems = mutation({
         unitPrice: v.number(),
         total: v.number(),
         inventoryId: v.optional(v.id("inventory")),
+        lotId: v.optional(v.id("inventory_lots")),
       })
     ),
   },
@@ -722,6 +731,7 @@ export const createCotizacion = mutation({
   handler: async (ctx, args) => {
     await requireOrgAccess(ctx, args.orgId);
     await assertOrgRefs(ctx, args.orgId, { clientId: args.clientId, vehicleId: args.vehicleId });
+    await claimVehicle(ctx, args.vehicleId, args.clientId);
     const now = Date.now();
 
     const lastOrder = await ctx.db

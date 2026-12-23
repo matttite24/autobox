@@ -3,6 +3,7 @@ import { v, ConvexError } from "convex/values";
 import { requireOrgAccess, requireDocAccess } from "./access";
 import * as money from "./lib/money";
 import { moveStock } from "./lib/stockMovement";
+import { trimLots } from "./lib/lots";
 
 // Los ajustes son un registro de auditoría inmutable: solo existe `create`.
 // No hay mutación de edición ni borrado, para que un ajuste fraudulento
@@ -98,6 +99,7 @@ export const create = mutation({
         sourceLabel: `AJ-${String(number).padStart(4, "0")}`,
         note: args.reason.trim(),
       });
+      await trimLots(ctx, item.inventoryId);
     }
 
     return { adjustmentId, number, adjustedCount: items.length };

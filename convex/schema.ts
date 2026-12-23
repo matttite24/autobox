@@ -311,8 +311,10 @@ export default defineSchema({
     .index("by_financeTransactionId", ["financeTransactionId"]),
   vehicles: defineTable({
     orgId: v.id("organizations"),
-    clientId: v.id("clients"),
-    plate: v.string(),
+    // Sin valor = propietario pendiente de asignar (llega así desde una importación)
+    clientId: v.optional(v.id("clients")),
+    pendingOwner: v.optional(v.string()), // Nombre que traía el archivo
+    plate: v.string(), // Vacía = sin placa todavía
     make: v.string(),
     model: v.string(),
     // Versión del modelo, por ejemplo "LT", "Sport" o "4x4"
@@ -367,6 +369,7 @@ export default defineSchema({
           unitPrice: v.number(),
           total: v.number(),
           inventoryId: v.optional(v.id("inventory")),
+          lotId: v.optional(v.id("inventory_lots")), // Lote elegido; sin valor = automático
         })
       )
     ),
@@ -436,6 +439,7 @@ export default defineSchema({
           unitPrice: v.number(),
           total: v.number(),
           inventoryId: v.optional(v.id("inventory")),
+          lotId: v.optional(v.id("inventory_lots")), // Lote elegido; sin valor = automático
         })
       )
     ),
@@ -495,6 +499,8 @@ export default defineSchema({
     orgId: v.id("organizations"),
     name: v.string(),
     sku: v.optional(v.string()), // SKU visible
+    partNumber: v.optional(v.string()), // Número de parte original (del fabricante)
+    altPartNumbers: v.optional(v.string()), // Equivalentes de otras marcas, separados por coma
     code: v.string(), // Código interno
     description: v.optional(v.string()),
     categoryId: v.id("categories"), // Relación con tabla categories
@@ -516,6 +522,31 @@ export default defineSchema({
       searchField: "searchText",
       filterFields: ["orgId"],
     }),
+
+  // Lotes por proveedor: de dónde viene el stock y a qué costo (ver lib/lots.ts)
+  inventory_lots: defineTable({
+    orgId: v.id("organizations"),
+    inventoryId: v.id("inventory"),
+    supplierId: v.optional(v.id("clients")),
+    purchaseId: v.optional(v.id("purchases")),
+    lineId: v.optional(v.string()), // Línea de la compra que lo creó
+    label: v.string(), // Cómo se le llama: factura, stock inicial, importación
+    unitCost: v.number(),
+    quantity: v.number(), // Lo que entró
+    remaining: v.number(), // Lo que queda
+    receivedAt: v.number(),
+  })
+    .index("by_inventory", ["inventoryId", "receivedAt"])
+    .index("by_purchase", ["purchaseId"]),
+
+  // Cuánto tomó cada orden o venta de cada lote, para poder devolverlo
+  lot_allocations: defineTable({
+    orgId: v.id("organizations"),
+    docId: v.string(),
+    inventoryId: v.id("inventory"),
+    lotId: v.id("inventory_lots"),
+    quantity: v.number(),
+  }).index("by_doc", ["docId", "inventoryId"]),
 
   // Kardex: cada cambio de existencias de un producto, con su origen. Es un registro inmutable: solo se inserta.
   inventory_movements: defineTable({

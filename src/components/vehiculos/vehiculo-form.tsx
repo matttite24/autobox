@@ -31,7 +31,8 @@ import { Search01Icon, UserAdd01Icon } from "hugeicons-react";
 export type VehicleDoc = {
   _id: Id<"vehicles">;
   _creationTime: number;
-  clientId: Id<"clients">;
+  clientId?: Id<"clients">;
+  pendingOwner?: string;
   plate: string;
   make: string;
   model: string;
@@ -94,7 +95,10 @@ export function VehiculoForm({ vehicle, trigger, open: openProp, onOpenChange }:
   const set = <K extends keyof typeof initial>(key: K, value: (typeof initial)[K]) => setForm((f) => ({ ...f, [key]: value }));
 
   // Cliente: búsqueda en el servidor y alta rápida (nombre y teléfono; el correo es opcional)
-  const [clientSearch, setClientSearch] = useState("");
+  // Con propietario pendiente, se busca de entrada el nombre que traía el archivo
+  const [clientSearch, setClientSearch] = useState(vehicle?.clientId ? "" : (vehicle?.pendingOwner ?? ""));
+  const ownerOptional = Boolean(vehicle && !vehicle.clientId);
+  const plateOptional = Boolean(vehicle && !vehicle.plate);
   const term = useDebounce(clientSearch.trim(), 250);
   const results = useQuery(api.clients.get, orgId && term ? { orgId, type: "Cliente", searchTerm: term } : "skip");
   const matches = (results ?? []).slice(0, 6);
@@ -134,14 +138,14 @@ export function VehiculoForm({ vehicle, trigger, open: openProp, onOpenChange }:
   };
 
   const isEditing = !!vehicle;
-  const isFormValid = Boolean(form.clientId && form.make.trim() && form.model.trim() && (!config.useIdentifier || form.plate.trim()));
+  const isFormValid = Boolean((form.clientId || ownerOptional) && form.make.trim() && form.model.trim() && (!config.useIdentifier || plateOptional || form.plate.trim()));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isFormValid || !form.clientId) return;
+    if (!isFormValid) return;
     setSubmitting(true);
     const payload = {
-      clientId: form.clientId,
+      clientId: form.clientId || undefined,
       make: form.make.trim(),
       model: form.model.trim(),
       // Siempre se envía: así, al vaciar el campo, se borra
@@ -165,7 +169,8 @@ export function VehiculoForm({ vehicle, trigger, open: openProp, onOpenChange }:
         toastManager.add({ type: "success", title: `${config.assetLabel} actualizado`, description: "Los cambios han sido guardados." });
       } else {
         if (!orgId) throw new Error("Org ID required");
-        await createVehicle({ ...payload, orgId });
+        if (!form.clientId) return;
+        await createVehicle({ ...payload, clientId: form.clientId, orgId });
         toastManager.add({ type: "success", title: `${config.assetLabel} creado`, description: `El ${config.assetLabel.toLowerCase()} ha sido registrado exitosamente.` });
       }
       setOpen(false);
@@ -263,7 +268,7 @@ export function VehiculoForm({ vehicle, trigger, open: openProp, onOpenChange }:
                           className="flex w-full flex-col rounded-lg border px-3 py-2 text-left transition-colors hover:bg-muted/40"
                         >
                           <span className="truncate text-sm font-medium">{client.name}</span>
-                          {client.phone && <span className="text-xs text-muted-foreground">{client.phone}</span>}
+                          {(client.documentId || client.phone) && <span className="text-xs text-muted-foreground">{[client.documentId, client.phone].filter(Boolean).join(" · ")}</span>}
                         </button>
                       ))}
                     </div>
@@ -295,7 +300,7 @@ export function VehiculoForm({ vehicle, trigger, open: openProp, onOpenChange }:
               {config.useIdentifier && (
                 <Field>
                   <FieldLabel>{config.identifierLabel}</FieldLabel>
-                  <Input value={form.plate} onChange={(e) => set("plate", e.target.value.toUpperCase())} className="font-mono tracking-widest" required />
+                  <Input value={form.plate} onChange={(e) => set("plate", e.target.value.toUpperCase())} className="font-mono tracking-widest" required={!plateOptional} />
                 </Field>
               )}
               {config.useYear && (

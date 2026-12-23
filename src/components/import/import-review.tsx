@@ -5,8 +5,8 @@ import { cn } from "@/lib/utils";
 
 const PREVIEW = 200;
 
-type ReviewRow = { line: number; errors: string[]; duplicateOf?: string };
-type Filter = "all" | "errors" | "duplicates";
+type ReviewRow = { line: number; errors: string[]; warnings?: string[]; duplicateOf?: string };
+type Filter = "all" | "errors" | "duplicates" | "warnings";
 
 /** Filas que se van a importar: sin errores, marcadas y, si ya existen, solo cuando se actualiza. */
 export const selectedRows = <T extends ReviewRow>(rows: T[], excluded: Set<number>, updateExisting: boolean) =>
@@ -20,6 +20,7 @@ export function ImportReview<T extends ReviewRow>({
   onUpdateExisting,
   excluded,
   onExcluded,
+  status,
 }: {
   rows: T[];
   columns: { label: string; value: (row: T) => React.ReactNode }[];
@@ -28,11 +29,14 @@ export function ImportReview<T extends ReviewRow>({
   onUpdateExisting: (value: boolean) => void;
   excluded: Set<number>;
   onExcluded: (value: Set<number>) => void;
+  /** Texto propio para una fila válida; undefined = el habitual. */
+  status?: (row: T) => string | undefined;
 }) {
   const [filter, setFilter] = useState<Filter>("all");
   const invalid = rows.filter((row) => row.errors.length > 0);
   const duplicates = rows.filter((row) => row.errors.length === 0 && row.duplicateOf);
-  const visible = filter === "errors" ? invalid : filter === "duplicates" ? duplicates : rows;
+  const warned = rows.filter((row) => row.errors.length === 0 && row.warnings?.length);
+  const visible = filter === "errors" ? invalid : filter === "duplicates" ? duplicates : filter === "warnings" ? warned : rows;
 
   const toggle = (line: number) => {
     const next = new Set(excluded);
@@ -47,7 +51,8 @@ export function ImportReview<T extends ReviewRow>({
           ["all", `Todas ${rows.length}`],
           ["duplicates", `Ya existen ${duplicates.length}`],
           ["errors", `Con errores ${invalid.length}`],
-        ] as const).map(([id, label]) => (
+          ...(warned.length ? [["warnings", `Con alertas ${warned.length}`] as const] : []),
+        ] as [Filter, string][]).map(([id, label]) => (
           <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)} className={cn("rounded-full border px-3 py-1 text-xs font-medium", filter === id ? "border-foreground bg-muted" : "text-muted-foreground")}>
             {label}
           </button>
@@ -97,11 +102,16 @@ export function ImportReview<T extends ReviewRow>({
                   <td className="px-3 py-2">
                     {bad ? (
                       <span className="text-destructive-foreground">{row.errors.join(". ")}</span>
+                    ) : status?.(row) ? (
+                      status(row)
                     ) : row.duplicateOf ? (
                       <span className="text-warning-foreground">{updateExisting ? "Actualiza a" : "Ya existe:"} {row.duplicateOf}</span>
                     ) : (
                       "Nuevo"
                     )}
+                    {!bad && row.warnings?.map((warning) => (
+                      <span key={warning} className="block text-warning-foreground">{warning}</span>
+                    ))}
                   </td>
                 </tr>
               );

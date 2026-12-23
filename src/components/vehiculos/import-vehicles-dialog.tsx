@@ -55,7 +55,7 @@ function ImportVehicles({ orgId, onClose }: { orgId: Id<"organizations">; onClos
   const [excluded, setExcluded] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [result, setResult] = useState({ created: 0, updated: 0, skipped: 0, owners: 0 });
+  const [result, setResult] = useState({ created: 0, updated: 0, skipped: 0, owners: 0, pendingOwner: 0, noPlate: 0 });
 
   const sheet = sheets[sheetIndex];
   // Una columna de un campo que este taller no usa no se importa
@@ -66,11 +66,12 @@ function ImportVehicles({ orgId, onClose }: { orgId: Id<"organizations">; onClos
   const rows = useMemo(
     () =>
       sheet
-        ? buildVehicles(sheet.rows, effective, { createOwners, fixZeros, identifierLabel: config.identifierLabel, people: people ?? [], vehicles: vehicles ?? [] })
+        ? buildVehicles(sheet.rows, effective, { createOwners, fixZeros, identifierLabel: config.identifierLabel, people: people ?? [], vehicles: (vehicles ?? []).map((v) => ({ ...v, owner: v.clientData?.name ?? v.pendingOwner })) })
         : [],
     [sheet, effective, createOwners, fixZeros, config.identifierLabel, people, vehicles],
   );
   const selected = selectedRows(rows, excluded, updateExisting);
+  const incomplete = selected.filter((row) => !row.duplicateOf && row.warnings.length > 0).length;
   const updates = selected.filter((row) => row.duplicateOf).length;
   const newOwners = new Set(selected.flatMap((row) => row.newOwner ?? [])).size;
 
@@ -99,7 +100,7 @@ function ImportVehicles({ orgId, onClose }: { orgId: Id<"organizations">; onClos
   const handleImport = async () => {
     setBusy(true);
     setError("");
-    const total = { created: 0, updated: 0, skipped: 0, owners: 0 };
+    const total = { created: 0, updated: 0, skipped: 0, owners: 0, pendingOwner: 0, noPlate: 0 };
     try {
       // Por lotes, para no pasar el límite de una transacción
       for (let i = 0; i < selected.length; i += BATCH) {
@@ -108,6 +109,8 @@ function ImportVehicles({ orgId, onClose }: { orgId: Id<"organizations">; onClos
         total.updated += res.updated;
         total.skipped += res.skipped;
         total.owners += res.owners;
+        total.pendingOwner += res.pendingOwner;
+        total.noPlate += res.noPlate;
       }
       setResult(total);
       setStep("done");
@@ -160,6 +163,16 @@ function ImportVehicles({ orgId, onClose }: { orgId: Id<"organizations">; onClos
             </>
           )}
 
+          {step === "review" && incomplete > 0 && (
+            <Alert variant="warning">
+              <AlertDescription>
+                <p>
+                  <strong className="text-foreground">{incomplete}</strong> {incomplete === 1 ? "entrará" : "entrarán"} con datos pendientes. Los completas después con el filtro «Por completar».
+                </p>
+              </AlertDescription>
+            </Alert>
+          )}
+
           {step === "review" && (
             <ImportReview
               rows={rows}
@@ -183,6 +196,8 @@ function ImportVehicles({ orgId, onClose }: { orgId: Id<"organizations">; onClos
                 ["Actualizados", result.updated],
                 ["Omitidos", sheet.rows.length - result.created - result.updated],
                 ["Propietarios nuevos", result.owners],
+                ["Sin propietario", result.pendingOwner],
+                [`Sin ${config.identifierLabel.toLowerCase()}`, result.noPlate],
               ]}
             />
           )}
@@ -205,7 +220,7 @@ function ImportVehicles({ orgId, onClose }: { orgId: Id<"organizations">; onClos
           </Button>
         )}
         {step === "map" && (
-          <Button disabled={mapping.plate < 0 || people === undefined || vehicles === undefined} onClick={() => setStep("review")}>
+          <Button disabled={(mapping.plate < 0 && mapping.make < 0) || people === undefined || vehicles === undefined} onClick={() => setStep("review")}>
             Continuar
           </Button>
         )}

@@ -3,6 +3,9 @@
 import { useState } from "react";
 import { useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
+import type { Id } from "@convex/_generated/dataModel";
+import { lotLabel } from "@/components/inventario/lot-label";
+import { SelectField } from "@/components/ui/select-field";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { NumberInput } from "@/components/ordenes/number-input";
@@ -30,6 +33,11 @@ export function InventoryItemEditor({ target, item, onClose, onRemove }: Invento
   const [quantity, setQuantity] = useState<number | string>(item.quantity);
   const [unitPrice, setUnitPrice] = useState<number | string>(item.unitPrice);
   const [saving, setSaving] = useState(false);
+  const [lotId, setLotId] = useState<string>(item.lotId ?? "");
+  const stock = useQuery(api.inventory.lots, item.inventoryId ? { id: item.inventoryId } : "skip");
+  // Los agotados no se ofrecen, salvo el que esta línea ya usa
+  const lots = (stock?.lots ?? []).filter((lot) => lot.remaining > 0 || lot._id === item.lotId);
+  const chosenLot = lots.find((lot) => lot._id === lotId);
 
   // Stock máximo para esta línea según el estado de la orden
   const maxQuantity = !inventoryDoc || pricing.stockMode === "none"
@@ -53,7 +61,9 @@ export function InventoryItemEditor({ target, item, onClose, onRemove }: Invento
     setSaving(true);
     try {
       await saveItems(
-        target.items.map((i) => (i.id === item.id ? { ...item, quantity: qty, unitPrice: price, total: qty * price } : i)),
+        target.items.map((i) =>
+          i.id === item.id ? { ...item, quantity: qty, unitPrice: price, total: qty * price, lotId: (lotId || undefined) as Id<"inventory_lots"> | undefined } : i,
+        ),
       );
       notifySuccess("Ítem actualizado", `"${item.description}" se guardó correctamente.`);
       onClose();
@@ -68,7 +78,7 @@ export function InventoryItemEditor({ target, item, onClose, onRemove }: Invento
   const planOptions = inventoryDoc
     ? pricing.plans.map((plan) => ({
         plan,
-        base: calculatePriceFromPlan(inventoryDoc.costPrice ?? 0, plan.percentage, plan.rounding),
+        base: calculatePriceFromPlan(chosenLot?.unitCost ?? inventoryDoc.costPrice ?? 0, plan.percentage, plan.rounding),
       }))
     : [];
   const activePlan = planOptions.find((option) => Math.abs(Number(unitPrice) - option.base) < 0.005);
@@ -131,6 +141,18 @@ export function InventoryItemEditor({ target, item, onClose, onRemove }: Invento
           <NumberInput controls={false} min={0} step={0.01} value={unitPrice} onValueChange={setUnitPrice} />
         </Field>
       </div>
+
+      {lots.length > 0 && (
+        <Field>
+          <FieldLabel>Lote</FieldLabel>
+          <SelectField
+            label="Lote"
+            value={lotId}
+            options={[{ value: "", label: "Automático (el más antiguo)" }, ...lots.map((lot) => ({ value: lot._id as string, label: lotLabel(lot) }))]}
+            onChange={setLotId}
+          />
+        </Field>
+      )}
 
       <EditorFooter
         quantity={quantity}

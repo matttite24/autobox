@@ -9,6 +9,7 @@ import { purchaseTotals } from "./lib/purchaseTax";
 import { allocateInstallments, planDueDate, planIssue } from "./lib/installments";
 import { checkStock } from "./lib/stock";
 import { moveStock } from "./lib/stockMovement";
+import { openLot, removePurchaseLots, syncPurchaseLots, trimLots } from "./lib/lots";
 import { isLiveTransaction } from "./lib/transactions";
 
 type PurchaseItemInput = {
@@ -523,14 +524,18 @@ const purchaseOrigin = (purchase: { _id: string }, note?: string) => ({
  * Deshace la entrada de stock de una compra recibida. Si parte de esas unidades ya se vendió o se usó en órdenes,
  * revertir dejaría el stock negativo: se rechaza en lugar de ocultar el descuadre (salvo que la organización permita stock negativo).
  */
+const lotLabel = (purchase: { number?: string }) => (purchase.number ? `Compra ${purchase.number}` : "Compra");
+
 async function revertReceipt(
   ctx: MutationCtx,
   purchase: { _id: string; orgId: Id<"organizations">; items: { inventoryId?: Id<"inventory">; quantity: number }[] },
 ) {
   const lines = purchase.items.filter((item): item is typeof item & { inventoryId: Id<"inventory"> } => Boolean(item.inventoryId));
   await checkStock(ctx, purchase.orgId, [], lines);
+  await removePurchaseLots(ctx, purchase._id as Id<"purchases">);
   for (const item of lines) {
     await moveStock(ctx, item.inventoryId, -item.quantity, purchaseOrigin(purchase, "Reversa de la recepción"));
+    await trimLots(ctx, item.inventoryId);
   }
 }
 
@@ -572,6 +577,15 @@ export const closePurchase = mutation({
         : [...existingSupplierIds, purchase.supplierId];
       await ctx.db.patch(item.inventoryId, { costPrice: item.unitCost, supplierIds, updatedAt: now });
       await moveStock(ctx, item.inventoryId, item.quantity, purchaseOrigin(purchase));
+      await openLot(ctx, {
+        inventoryId: item.inventoryId,
+        quantity: item.quantity,
+        unitCost: item.unitCost,
+        label: lotLabel(purchase),
+        supplierId: purchase.supplierId,
+        purchaseId: purchase._id,
+        lineId: item.id,
+      });
     }
 
     return await ctx.db.patch(args.id, {
@@ -625,6 +639,7 @@ export const updateItems = mutation({
         if (change !== 0) await moveStock(ctx, inventoryId, change, purchaseOrigin(purchase, "Ajuste de la compra"));
       }
       for (const item of nextLines) await ctx.db.patch(item.inventoryId!, { costPrice: item.unitCost, updatedAt: Date.now() });
+      await syncPurchaseLots(ctx, { _id: purchase._id, supplierId: purchase.supplierId, label: lotLabel(purchase) }, nextLines);
     }
 
     return await ctx.db.patch(args.id, {

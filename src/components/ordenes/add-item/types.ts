@@ -8,6 +8,8 @@ export type OrderItem = {
   unitPrice: number;
   total: number;
   inventoryId?: Id<"inventory">;
+  /** Lote elegido; sin valor sale del más antiguo. */
+  lotId?: Id<"inventory_lots">;
 };
 
 export type InventoryItem = {

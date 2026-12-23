@@ -19,6 +19,7 @@ import { Cancel01Icon, PencilEdit01Icon, SlidersHorizontalIcon } from "hugeicons
 import { stockLevel } from "@convex/lib/stockLevel";
 import { cn } from "@/lib/utils";
 import * as money from "@convex/lib/money";
+import { lotLabel } from "@/components/inventario/lot-label";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import type { InventoryDoc } from "./inventory-form";
@@ -52,6 +53,7 @@ export function InventoryDetails({
   const { orgId } = useOrg();
   const categories = useQuery(api.categories.list, open && orgId ? { orgId } : "skip");
   const suppliers = useQuery(api.clients.get, open && orgId ? { orgId, type: "Proveedor" } : "skip");
+  const stock = useQuery(api.inventory.lots, open && item ? { id: item._id } : "skip");
   // Otras órdenes en Recepción ya cuentan con este producto aunque todavía no se descuente
   const committed = useQuery(
     api.inventory.committedInPendingOrders,
@@ -78,6 +80,8 @@ export function InventoryDetails({
 
   const facts = [
     { label: "Categoría", value: category ?? "Sin categoría" },
+    { label: "N° de parte", value: item.partNumber || "—" },
+    { label: "N° alternos", value: item.altPartNumbers || "—" },
     { label: "Ubicación", value: item.location || "—" },
     { label: "Proveedores", value: supplierNames.length ? supplierNames.join(", ") : "Sin proveedor" },
   ];
@@ -137,6 +141,20 @@ export function InventoryDetails({
               </p>
             )}
           </section>
+
+          {stock && stock.lots.some((lot) => lot.remaining > 0) && (
+            <section className="space-y-1.5">
+              <h3 className="text-2xs text-muted-foreground">Lotes (sale primero el de arriba)</h3>
+              <ul className="divide-y rounded-lg border text-xs tabular-nums">
+                {stock.untracked > 0 && <li className="px-3 py-2">Stock anterior, sin lote · quedan {stock.untracked}</li>}
+                {stock.lots
+                  .filter((lot) => lot.remaining > 0)
+                  .map((lot) => (
+                    <li key={lot._id} className="px-3 py-2">{lotLabel(lot)}</li>
+                  ))}
+              </ul>
+            </section>
+          )}
 
           {/* Precio */}
           <section className="grid grid-cols-3 gap-4">
