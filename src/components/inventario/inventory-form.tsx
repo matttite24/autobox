@@ -28,11 +28,15 @@ import { useOrg } from "@/components/providers/org-provider";
 import { useDeferredOpen } from "@/hooks/use-deferred-open";
 import { PlusSignIcon } from "hugeicons-react";
 import * as money from "@convex/lib/money";
+import { UNITS } from "@convex/lib/units";
+import { SelectField } from "@/components/ui/select-field";
 
 export type InventoryDoc = {
   _id: Id<"inventory">;
   orgId: Id<"organizations">;
   name: string;
+  brand?: string;
+  unit?: string;
   sku?: string;
   partNumber?: string;
   altPartNumbers?: string;
@@ -200,6 +204,8 @@ export function InventoryForm({
   const setOpen = (v: boolean) => { setOpenInternal(v); onOpenChange?.(v); };
   const buildFormData = (src?: InventoryDoc) => ({
     name: src?.name || "",
+    brand: src?.brand || "",
+    unit: src?.unit || "",
     sku: src?.sku || "",
     partNumber: src?.partNumber || "",
     altPartNumbers: src?.altPartNumbers || "",
@@ -242,6 +248,7 @@ export function InventoryForm({
       const dataToSave = {
         ...formData,
         name: formData.name.trim(),
+        brand: formData.brand.trim(),
         sku: formData.sku.trim() || undefined,
         // Siempre se envían: vacío borra lo guardado
         partNumber: formData.partNumber.trim(),
@@ -312,6 +319,21 @@ export function InventoryForm({
             </Field>
 
             <div className="grid grid-cols-2 gap-4">
+              <Field>
+                <FieldLabel>Marca</FieldLabel>
+                <Input value={formData.brand} onChange={(e) => set("brand", e.target.value)} placeholder="Bosch" />
+              </Field>
+              <Field>
+                <FieldLabel>Unidad de medida</FieldLabel>
+                <SelectField
+                  label="Unidad de medida"
+                  className="w-full"
+                  value={formData.unit}
+                  onChange={(next) => set("unit", next)}
+                  // Una unidad importada que no está en la lista se conserva como opción
+                  options={["", ...new Set<string>([...UNITS, formData.unit].filter(Boolean))].map((unit) => ({ value: unit, label: unit || "Sin unidad" }))}
+                />
+              </Field>
               <Field>
                 <FieldLabel>N° de parte original</FieldLabel>
                 <Input value={formData.partNumber} onChange={(e) => set("partNumber", e.target.value)} placeholder="90915-YZZE1" className="font-mono" />

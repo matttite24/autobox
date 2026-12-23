@@ -44,3 +44,18 @@ test("junta las filas del mismo producto como lotes y lo guarda", async () => {
   expect(product.supplierIds).toHaveLength(2);
   expect((await owner.query(api.inventory.lots, { id: product._id })).lots.map((lot) => lot.remaining)).toEqual([5, 3, 5, 3]);
 });
+
+test("marca y unidad: se reconocen las columnas, se abrevia la unidad y marcas distintas no se juntan", () => {
+  const headers = ["Nombre", "Marca", "Und", "Cantidad"];
+  const rows = buildItems(
+    [
+      { line: 2, cells: ["Filtro de aceite", "Bosch", "und", "2"] },
+      { line: 3, cells: ["Filtro de aceite", "Mann", "LTS.", "3"] },
+      { line: 4, cells: ["Filtro de aceite", "bosch", "", "1"] },
+    ],
+    autoMapItems(headers),
+    [],
+  );
+  const items = groupItems(rows);
+  expect(items.map((i) => [i.brand, i.unit, i.lots.length])).toEqual([["Bosch", "Unidad", 2], ["Mann", "Litro", 1]]);
+});

@@ -1,3 +1,4 @@
+import { normalizeUnit } from "./lib/units";
 import { query, mutation, internalMutation, type QueryCtx } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { Id, type Doc } from "./_generated/dataModel";
@@ -22,12 +23,13 @@ const inventorySearchText = (item: {
   name: string;
   sku?: string;
   code: string;
+  brand?: string;
   partNumber?: string;
   altPartNumbers?: string;
   description?: string;
   supplier?: string;
   location?: string;
-}) => buildSearchText([item.name, item.sku, item.code, item.partNumber, item.altPartNumbers, item.description, item.supplier, item.location]);
+}) => buildSearchText([item.name, item.brand, item.sku, item.code, item.partNumber, item.altPartNumbers, item.description, item.supplier, item.location]);
 
 /** `searchText` es un índice interno (duplica nombre, SKU y descripción): no viaja al navegador. */
 function toClient<T extends { searchText?: string }>(doc: T): Omit<T, "searchText"> {
@@ -342,6 +344,8 @@ export const create = mutation({
   args: {
     orgId: v.id("organizations"),
     name: v.string(),
+    brand: v.optional(v.string()),
+    unit: v.optional(v.string()),
     sku: v.optional(v.string()),
     partNumber: v.optional(v.string()),
     altPartNumbers: v.optional(v.string()),
@@ -419,6 +423,8 @@ export const update = mutation({
   args: {
     id: v.id("inventory"),
     name: v.optional(v.string()),
+    brand: v.optional(v.string()),
+    unit: v.optional(v.string()),
     sku: v.optional(v.string()),
     partNumber: v.optional(v.string()),
     altPartNumbers: v.optional(v.string()),
@@ -486,7 +492,7 @@ export const importIndex = query({
   handler: async (ctx, args) => {
     await requireOrgAccess(ctx, args.orgId);
     const items = await ctx.db.query("inventory").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).collect();
-    return items.map(({ name, sku, code, partNumber }) => ({ name, sku, code, partNumber }));
+    return items.map(({ name, brand, sku, code, partNumber }) => ({ name, brand, sku, code, partNumber }));
   },
 });
 
@@ -500,6 +506,8 @@ export const importItems = mutation({
     items: v.array(
       v.object({
         name: v.string(),
+        brand: optionalText,
+        unit: optionalText,
         sku: optionalText,
         code: optionalText,
         partNumber: optionalText,
@@ -580,6 +588,8 @@ export const importItems = mutation({
         Object.entries(
           roundPrices({
             name,
+            brand: item.brand?.trim(),
+            unit: normalizeUnit(item.unit),
             sku: item.sku?.trim(),
             partNumber: item.partNumber?.trim(),
             altPartNumbers: item.altPartNumbers?.trim(),

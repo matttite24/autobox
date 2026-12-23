@@ -5,7 +5,8 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { autoMapItems, buildItems, groupItems, ITEM_FIELDS, type ItemMapping } from "@convex/lib/importInventory";
-import { BULK_IMPORT_CHUNK } from "@convex/lib/limits";
+/** Productos por tanda: por debajo del tope del servidor, para no acercarse al límite de tiempo. */
+const BATCH = 100;
 import * as money from "@convex/lib/money";
 import { FileDownloadIcon, Upload01Icon } from "hugeicons-react";
 import { ColumnMapper } from "@/components/import/column-mapper";
@@ -76,8 +77,8 @@ function ImportInventory({ orgId, onClose }: { orgId: Id<"organizations">; onClo
     const total = { created: 0, updated: 0, skipped: 0, lots: 0, suppliers: 0 };
     try {
       // Por lotes, para no pasar el límite de una transacción
-      for (let i = 0; i < products.length; i += BULK_IMPORT_CHUNK) {
-        const res = await importItems({ orgId, updateExisting, addStock, items: products.slice(i, i + BULK_IMPORT_CHUNK) });
+      for (let i = 0; i < products.length; i += BATCH) {
+        const res = await importItems({ orgId, updateExisting, addStock, items: products.slice(i, i + BATCH) });
         for (const key of Object.keys(total) as (keyof typeof total)[]) total[key] += res[key];
       }
       setResult(total);
@@ -132,6 +133,8 @@ function ImportInventory({ orgId, onClose }: { orgId: Id<"organizations">; onClo
                 rows={rows}
                 columns={[
                   { label: "Nombre", value: (row) => row.data.name },
+                  { label: "Marca", value: (row) => row.data.brand },
+                  { label: "Unidad", value: (row) => row.data.unit },
                   { label: "N° de parte", value: (row) => row.data.partNumber ?? row.data.sku },
                   { label: "Cant.", value: (row) => row.data.lots[0]?.quantity },
                   { label: "Costo", value: (row) => (row.data.costPrice === undefined ? "" : money.format(row.data.costPrice)) },

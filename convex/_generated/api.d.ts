@@ -35,6 +35,7 @@ import type * as lib_stock from "../lib/stock.js";
 import type * as lib_stockLevel from "../lib/stockLevel.js";
 import type * as lib_stockMovement from "../lib/stockMovement.js";
 import type * as lib_transactions from "../lib/transactions.js";
+import type * as lib_units from "../lib/units.js";
 import type * as notifications from "../notifications.js";
 import type * as onboarding from "../onboarding.js";
 import type * as organizations from "../organizations.js";
@@ -87,6 +88,7 @@ declare const fullApi: ApiFromModules<{
   "lib/stockLevel": typeof lib_stockLevel;
   "lib/stockMovement": typeof lib_stockMovement;
   "lib/transactions": typeof lib_transactions;
+  "lib/units": typeof lib_units;
   notifications: typeof notifications;
   onboarding: typeof onboarding;
   organizations: typeof organizations;

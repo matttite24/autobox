@@ -80,6 +80,8 @@ export function InventoryDetails({
 
   const facts = [
     { label: "Categoría", value: category ?? "Sin categoría" },
+    { label: "Marca", value: item.brand || "—" },
+    { label: "Unidad de medida", value: item.unit || "—" },
     { label: "N° de parte", value: item.partNumber || "—" },
     { label: "N° alternos", value: item.altPartNumbers || "—" },
     { label: "Ubicación", value: item.location || "—" },

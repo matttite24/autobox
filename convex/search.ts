@@ -304,7 +304,7 @@ export const globalSearch = query({
     const enhancedInventory = inventory
       .map((item) => ({
         ...item,
-        score: matchScore([item.name, item.sku, item.code, item.partNumber, item.altPartNumbers, item.description, item.supplier, item.location, item.status], normalizedQuery),
+        score: matchScore([item.name, item.brand, item.sku, item.code, item.partNumber, item.altPartNumbers, item.description, item.supplier, item.location, item.status], normalizedQuery),
         exact:
           item.name.trim().toLowerCase() === normalizedQuery ||
           (item.sku ?? item.code).trim().toLowerCase() === normalizedQuery ||

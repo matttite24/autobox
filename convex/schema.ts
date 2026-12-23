@@ -498,6 +498,8 @@ export default defineSchema({
   inventory: defineTable({
     orgId: v.id("organizations"),
     name: v.string(),
+    brand: v.optional(v.string()), // Marca
+    unit: v.optional(v.string()), // Unidad de medida (ver lib/units.ts)
     sku: v.optional(v.string()), // SKU visible
     partNumber: v.optional(v.string()), // Número de parte original (del fabricante)
     altPartNumbers: v.optional(v.string()), // Equivalentes de otras marcas, separados por coma

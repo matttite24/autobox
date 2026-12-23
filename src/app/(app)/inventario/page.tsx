@@ -316,7 +316,7 @@ export default function InventarioPage() {
                               {item.name}
                               {item.status === "Inactivo" && <Badge variant="secondary" size="sm">Inactivo</Badge>}
                             </button>
-                            {item.description && <span className="max-w-xs truncate text-xs text-muted-foreground">{item.description}</span>}
+                            {(item.brand || item.description) && <span className="max-w-xs truncate text-xs text-muted-foreground">{[item.brand, item.description].filter(Boolean).join(" · ")}</span>}
                           </div>
                         </TableCell>
                         <TableCell className="hidden lg:table-cell">

@@ -1,8 +1,11 @@
 /** Reglas de la importación del almacén. Las filas del mismo producto se juntan: cada una es un lote. */
 import { mapColumns, normalize } from "./importShared";
+import { normalizeUnit } from "./units";
 
 export const ITEM_FIELDS = [
   { key: "name", label: "Nombre", required: true, aliases: ["nombre", "producto", "articulo", "item", "name", "nombre del producto"] },
+  { key: "brand", label: "Marca", aliases: ["marca", "brand", "fabricante", "marca del producto"] },
+  { key: "unit", label: "Unidad de medida", aliases: ["unidad", "unidad de medida", "u medida", "um", "medida", "unit", "und"] },
   { key: "partNumber", label: "N° de parte original", aliases: ["numero de parte", "n de parte", "no de parte", "num parte", "parte original", "numero de parte original", "part number", "oem", "codigo oem", "referencia"] },
   { key: "altPartNumbers", label: "N° de parte alterno", aliases: ["numero de parte alterno", "parte alterno", "parte alterna", "alterno", "alternos", "equivalente", "equivalentes", "codigo alterno", "referencia alterna"] },
   { key: "sku", label: "SKU", aliases: ["sku", "codigo sku"] },
@@ -27,6 +30,8 @@ export type ImportLot = { quantity: number; unitCost: number; supplier?: string 
 
 export type ImportItem = {
   name: string;
+  brand?: string;
+  unit?: string;
   sku?: string;
   code?: string;
   partNumber?: string;
@@ -50,33 +55,39 @@ export type ItemRow = {
   data: ImportItem;
 };
 
-type Keys = { name: string; sku?: string; code?: string; partNumber?: string };
+type Keys = { name: string; brand?: string; sku?: string; code?: string; partNumber?: string };
 
 const compact = (value?: string) => normalize(value ?? "").replace(/ /g, "");
 
 /**
  * El mismo producto: mismo SKU o código; si no, mismo número de parte (con SKU distinto son dos productos);
- * si ninguno trae identificadores, mismo nombre.
+ * si ninguno trae identificadores, mismo nombre. Con marcas distintas nunca es el mismo por parte o nombre.
  */
 export function createMatcher<T extends Keys>() {
-  const maps = { sku: new Map<string, T>(), code: new Map<string, T>(), part: new Map<string, T>(), name: new Map<string, T>() };
+  const maps = { sku: new Map<string, T>(), code: new Map<string, T>(), part: new Map<string, T[]>(), name: new Map<string, T[]>() };
+  const push = (map: Map<string, T[]>, key: string, item: T) => {
+    const same = map.get(key);
+    if (same) same.push(item);
+    else map.set(key, [item]);
+  };
+  const sameBrand = (a: Keys, b: Keys) => !a.brand || !b.brand || normalize(a.brand) === normalize(b.brand);
   return {
     add(item: T) {
       if (item.sku) maps.sku.set(compact(item.sku), item);
       if (item.code) maps.code.set(compact(item.code), item);
-      if (item.partNumber) maps.part.set(compact(item.partNumber), item);
-      maps.name.set(normalize(item.name), item);
+      if (item.partNumber) push(maps.part, compact(item.partNumber), item);
+      push(maps.name, normalize(item.name), item);
     },
     find(item: Keys): T | undefined {
       const direct = (item.sku && maps.sku.get(compact(item.sku))) || (item.code && maps.code.get(compact(item.code)));
       if (direct) return direct;
       if (item.partNumber) {
-        const byPart = maps.part.get(compact(item.partNumber));
-        return byPart && !(item.sku && byPart.sku && compact(item.sku) !== compact(byPart.sku)) ? byPart : undefined;
+        return maps.part
+          .get(compact(item.partNumber))
+          ?.find((other) => sameBrand(item, other) && !(item.sku && other.sku && compact(item.sku) !== compact(other.sku)));
       }
       if (item.sku || item.code) return undefined;
-      const byName = maps.name.get(normalize(item.name));
-      return byName && !byName.sku && !byName.partNumber ? byName : undefined;
+      return maps.name.get(normalize(item.name))?.find((other) => sameBrand(item, other) && !other.sku && !other.partNumber);
     },
   };
 }
@@ -112,7 +123,7 @@ export function buildItems(
       return parsed;
     };
 
-    const keys = { name: value("name"), sku: text("sku"), code: text("code"), partNumber: text("partNumber") };
+    const keys = { name: value("name"), brand: text("brand"), sku: text("sku"), code: text("code"), partNumber: text("partNumber") };
     const quantity = number("quantity", "Cantidad") ?? 0;
     const minQuantity = number("minQuantity", "Stock mínimo");
     const costPrice = number("costPrice", "Costo");
@@ -132,6 +143,7 @@ export function buildItems(
       joins: first?.line,
       data: {
         ...keys,
+        unit: normalizeUnit(value("unit")),
         altPartNumbers: text("altPartNumbers"),
         category: text("category"),
         description: text("description"),
@@ -157,7 +169,7 @@ export function groupItems(rows: ItemRow[]): ImportItem[] {
       continue;
     }
     const next = row.data;
-    for (const key of ["name", "sku", "code", "partNumber", "category", "description", "location"] as const) {
+    for (const key of ["name", "brand", "unit", "sku", "code", "partNumber", "category", "description", "location"] as const) {
       current[key] ||= next[key] as never;
     }
     const alternates = [current.altPartNumbers, next.altPartNumbers].flatMap((v) => v?.split(",") ?? []).map((v) => v.trim()).filter(Boolean);
