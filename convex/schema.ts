@@ -17,6 +17,17 @@ export default defineSchema({
     .index("by_org", ["orgId"])
     .index("by_user_org", ["userId", "orgId"]),
 
+  invitations: defineTable({
+    orgId: v.id("organizations"),
+    email: v.string(),
+    role: v.union(v.literal("admin"), v.literal("member")),
+    invitedBy: v.id("users"),
+    createdAt: v.number(),
+  })
+    .index("by_org", ["orgId"])
+    .index("by_email", ["email"])
+    .index("by_org_and_email", ["orgId", "email"]),
+
   organization_settings: defineTable({
     orgId: v.id("organizations"),
     commercialName: v.string(),
@@ -136,6 +147,9 @@ export default defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
     status: v.union(v.literal("Confirmada"), v.literal("Anulada")),
+    // Devolución de efectivo de una caja ya cerrada: enlaza la contrapartida con su original para no repetirla
+    reversalOfId: v.optional(v.id("finance_transactions")),
+    reversedById: v.optional(v.id("finance_transactions")),
   })
     .index("by_org_and_confirmedAt", ["orgId", "confirmedAt"])
     .index("by_org_and_sessionId", ["orgId", "sessionId"])
@@ -626,6 +640,7 @@ export default defineSchema({
         quantity: v.number(),
         unitCost: v.number(),
         total: v.number(),
+        vat: v.optional(v.union(v.literal("iva"), v.literal("cero"))), // Sin valor = IVA general
       })
     ),
     payments: v.optional(
@@ -645,6 +660,19 @@ export default defineSchema({
           reference: v.optional(v.string()),
         })
       )
+    ),
+    // Datos del comprobante electrónico del SRI cuando la compra se importó desde un XML
+    xmlInfo: v.optional(
+      v.object({
+        fileName: v.string(),
+        accessKey: v.string(),
+        authorization: v.string(),
+        authorizedAt: v.string(),
+        buyerRuc: v.string(),
+        buyerName: v.string(),
+        subtotal: v.number(),
+        total: v.number(),
+      }),
     ),
     createdAt: v.number(),
     updatedAt: v.number(),

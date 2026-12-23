@@ -2,6 +2,7 @@ import { query, mutation } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { requireOrgAccess } from "./access";
+import { acceptInvitationsForUser } from "./lib/invitations";
 
 export const get = query({
   args: {},
@@ -21,19 +22,78 @@ export const get = query({
   },
 });
 
-export const current = query({
+/** Talleres del usuario con su rol en cada uno. */
+export const listMine = query({
   args: {},
   handler: async (ctx) => {
     const userId = await getAuthUserId(ctx);
+    if (!userId) return [];
+
+    const memberships = await ctx.db
+      .query("memberships")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+
+    const rows = await Promise.all(
+      memberships.map(async (m) => {
+        const org = await ctx.db.get(m.orgId);
+        return org ? { _id: org._id, name: org.name, role: m.role } : null;
+      })
+    );
+    return rows.filter((r) => r !== null);
+  },
+});
+
+/** Taller indicado (si el usuario pertenece a él) o, sin orgId, el primero del usuario. */
+export const current = query({
+  args: { orgId: v.optional(v.id("organizations")) },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
     if (!userId) return null;
-    
+
+    if (args.orgId) {
+      const orgId = args.orgId;
+      const membership = await ctx.db
+        .query("memberships")
+        .withIndex("by_user_org", (q) => q.eq("userId", userId).eq("orgId", orgId))
+        .first();
+      if (!membership) return null;
+      return await ctx.db.get(orgId);
+    }
+
     const membership = await ctx.db
       .query("memberships")
       .withIndex("by_user", (q) => q.eq("userId", userId))
       .first();
-      
+
     if (!membership) return null;
     return await ctx.db.get(membership.orgId);
+  },
+});
+
+export const create = mutation({
+  args: { name: v.string() },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new ConvexError("No autenticado");
+
+    const name = args.name.trim();
+    if (!name) throw new ConvexError("El nombre del taller es obligatorio");
+    if (name.length > 80) throw new ConvexError("El nombre es demasiado largo");
+
+    const orgId = await ctx.db.insert("organizations", { name });
+    await ctx.db.insert("memberships", { userId, orgId, role: "owner" });
+    return orgId;
+  },
+});
+
+/** Convierte en membresías las invitaciones pendientes al correo del usuario (para cuentas ya existentes). */
+export const acceptPendingInvitations = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return 0;
+    return await acceptInvitationsForUser(ctx, userId);
   },
 });
 
@@ -71,19 +131,30 @@ export const initDefaultOrg = mutation({
 export const updateCurrent = mutation({
   args: {
     name: v.string(),
+    orgId: v.optional(v.id("organizations")),
   },
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
     if (!userId) throw new ConvexError("Unauthorized");
 
-    const membership = await ctx.db
-      .query("memberships")
-      .withIndex("by_user", (q) => q.eq("userId", userId))
-      .first();
+    const targetOrgId = args.orgId;
+    const membership = targetOrgId
+      ? await ctx.db
+          .query("memberships")
+          .withIndex("by_user_org", (q) => q.eq("userId", userId).eq("orgId", targetOrgId))
+          .first()
+      : await ctx.db
+          .query("memberships")
+          .withIndex("by_user", (q) => q.eq("userId", userId))
+          .first();
       
     if (!membership) throw new ConvexError("No organization found");
     
-    if (membership.role !== "owner" && membership.role !== "admin") {
+    // Sin orgId (flujo de registro) solo se renombra un taller propio, nunca uno al que se fue invitado.
+    const canEdit = targetOrgId
+      ? membership.role === "owner" || membership.role === "admin"
+      : membership.role === "owner";
+    if (!canEdit) {
       throw new ConvexError("No tienes permisos para editar la organización");
     }
 

@@ -3,6 +3,7 @@ import { internalMutation, internalQuery, mutation, query } from "./_generated/s
 import { api } from "./_generated/api";
 import { requireOrgAccess, requireDocAccess } from "./access";
 import * as money from "./lib/money";
+import { isLiveTransaction } from "./lib/transactions";
 import { MAX_ORDERS_PER_STATUS } from "./lib/limits";
 import { applyStockDelta, checkStock, type StockItem } from "./lib/stock";
 import { docLabel } from "./lib/stockMovement";
@@ -677,7 +678,8 @@ export const updatePayments = mutation({
             q.eq(q.field("status"), "Confirmada"),
           )
         )
-        .first();
+        .collect()
+        .then((rows) => rows.find(isLiveTransaction));
       if (tx) {
         await ctx.runMutation(api.finances.reverseTransaction, { transactionId: tx._id });
       }
@@ -778,7 +780,7 @@ export const remove = mutation({
         )
       )
       .collect();
-    for (const tx of txs) {
+    for (const tx of txs.filter(isLiveTransaction)) {
       await ctx.runMutation(api.finances.reverseTransaction, { transactionId: tx._id });
     }
     // Restaurar stock solo si estaba en fase activa (no Pendiente ni Cancelada)

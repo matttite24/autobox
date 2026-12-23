@@ -61,7 +61,10 @@ function effectiveRoles(client?: ClientDoc): ClientRole[] {
 
 const ALL_ROLES: ClientRole[] = ["Cliente", "Proveedor", "Trabajador"];
 
-export function ClienteForm({ client, trigger, fixedType, open: openProp, onOpenChange }: { client?: ClientDoc, trigger?: React.ReactElement, fixedType?: ClientRole, open?: boolean, onOpenChange?: (open: boolean) => void }) {
+/** Datos con los que arranca un registro nuevo (p. ej. tomados de una factura). Solo se leen al montar el formulario. */
+export type ClientDefaults = Partial<Pick<ClientDoc, "name" | "documentId" | "company" | "address" | "email" | "phone">>;
+
+export function ClienteForm({ client, trigger, fixedType, defaults, open: openProp, onOpenChange }: { client?: ClientDoc, trigger?: React.ReactElement, fixedType?: ClientRole, defaults?: ClientDefaults, open?: boolean, onOpenChange?: (open: boolean) => void }) {
   const { orgId } = useOrg();
   const isEditing = !!client;
   const createClient = useMutation(api.clients.create);
@@ -76,12 +79,12 @@ export function ClienteForm({ client, trigger, fixedType, open: openProp, onOpen
 
   const [formData, setFormData] = useState({
     roles: initialRoles as ClientRole[],
-    name: client?.name || "",
-    documentId: client?.documentId || "",
-    email: client?.email || "",
-    phone: client?.phone || "",
-    company: client?.company || "",
-    address: client?.address || "",
+    name: client?.name || defaults?.name || "",
+    documentId: client?.documentId || defaults?.documentId || "",
+    email: client?.email || defaults?.email || "",
+    phone: client?.phone || defaults?.phone || "",
+    company: client?.company || defaults?.company || "",
+    address: client?.address || defaults?.address || "",
     notes: client?.notes || "",
     baseSalary: client?.baseSalary?.toString() || "0",
     employmentStatus: client?.employmentStatus || "Activo",

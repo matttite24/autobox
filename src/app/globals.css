@@ -59,13 +59,13 @@
   /* Tipografía: escalones menores a text-xs para etiquetas densas (antes eran text-3xs/text-2xs sueltos) */
   --text-3xs: 0.625rem;
   --text-2xs: 0.6875rem;
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
+  --radius-sm: calc(var(--radius) * 0.5);
+  --radius-md: calc(var(--radius) * 0.75);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  --radius-xl: calc(var(--radius) * 1.25);
+  --radius-2xl: calc(var(--radius) * 1.5);
+  --radius-3xl: calc(var(--radius) * 1.75);
+  --radius-4xl: calc(var(--radius) * 2);
   @keyframes skeleton {
   to {
     background-position: -200% 0;
@@ -164,37 +164,37 @@
   --warning: var(--color-amber-500);
   --warning-foreground: var(--color-amber-800);
   --background: var(--color-white);
-  --foreground: var(--color-neutral-800);
+  --foreground: #1f212f;
   --card: var(--color-white);
-  --card-foreground: var(--color-neutral-800);
+  --card-foreground: #1f212f;
   --popover: var(--color-white);
-  --popover-foreground: var(--color-neutral-800);
-  --primary: var(--color-neutral-800);
-  --primary-foreground: var(--color-neutral-50);
-  --secondary: --alpha(var(--color-black) / 4%);
-  --secondary-foreground: var(--color-neutral-800);
-  --muted: --alpha(var(--color-black) / 4%);
-  --muted-foreground: color-mix(in srgb, var(--color-neutral-500) 85%, var(--color-black));
-  --accent: --alpha(var(--color-black) / 4%);
-  --accent-foreground: var(--color-neutral-800);
+  --popover-foreground: #1f212f;
+  --primary: #1f212f;
+  --primary-foreground: #f8f9fb;
+  --secondary: #f1f2f5;
+  --secondary-foreground: #1f212f;
+  --muted: #f4f5f7;
+  --muted-foreground: #5f6472;
+  --accent: #f1f2f5;
+  --accent-foreground: #1f212f;
   --destructive: var(--color-red-600);
-  --border: --alpha(var(--color-black) / 8%);
-  --input: --alpha(var(--color-black) / 16%);
-  --ring: var(--color-neutral-500);
+  --border: #e4e6eb;
+  --input: #d5d8df;
+  --ring: #7b8090;
   --chart-1: var(--color-orange-600);
   --chart-2: var(--color-teal-600);
   --chart-3: var(--color-cyan-900);
   --chart-4: var(--color-amber-400);
   --chart-5: var(--color-amber-500);
-  --radius: 0.625rem;
-  --sidebar: var(--color-neutral-100);
-  --sidebar-foreground: color-mix(in srgb, var(--color-neutral-800) 78%, var(--sidebar));
-  --sidebar-primary: var(--color-neutral-800);
-  --sidebar-primary-foreground: var(--color-neutral-50);
-  --sidebar-accent: --alpha(var(--color-black) / 7%);
-  --sidebar-accent-foreground: var(--color-neutral-800);
-  --sidebar-border: --alpha(var(--color-black) / 8%);
-  --sidebar-ring: var(--color-neutral-500);
+  --radius: 0.375rem;
+  --sidebar: #f6f7f9;
+  --sidebar-foreground: #4a4f5e;
+  --sidebar-primary: #1f212f;
+  --sidebar-primary-foreground: #f8f9fb;
+  --sidebar-accent: #e9ebf0;
+  --sidebar-accent-foreground: #1f212f;
+  --sidebar-border: #e4e6eb;
+  --sidebar-ring: #7b8090;
   --code: var(--color-white);
   --code-foreground: var(--foreground);
   --code-highlight: --alpha(var(--color-black) / 4%);
@@ -209,38 +209,38 @@
   --success-foreground: var(--color-emerald-400);
   --warning: var(--color-amber-500);
   --warning-foreground: var(--color-amber-400);
-  --background: color-mix(in srgb, var(--color-neutral-950) 95%, var(--color-white));
-  --foreground: var(--color-neutral-100);
-  --card: color-mix(in srgb, var(--background) 98%, var(--color-white));
-  --card-foreground: var(--color-neutral-100);
-  --popover: color-mix(in srgb, var(--background) 98%, var(--color-white));
-  --popover-foreground: var(--color-neutral-100);
-  --primary: var(--color-neutral-100);
-  --primary-foreground: var(--color-neutral-800);
-  --secondary: --alpha(var(--color-white) / 4%);
-  --secondary-foreground: var(--color-neutral-100);
-  --muted: --alpha(var(--color-white) / 4%);
-  --muted-foreground: color-mix(in srgb, var(--color-neutral-500) 80%, var(--color-white));
-  --accent: --alpha(var(--color-white) / 4%);
-  --accent-foreground: var(--color-neutral-100);
+  --background: #1e2024;
+  --foreground: #eceef2;
+  --card: #23262b;
+  --card-foreground: #eceef2;
+  --popover: #272a30;
+  --popover-foreground: #eceef2;
+  --primary: #eceef2;
+  --primary-foreground: #1f212f;
+  --secondary: #2b2e35;
+  --secondary-foreground: #eceef2;
+  --muted: #2b2e35;
+  --muted-foreground: #9aa0ae;
+  --accent: #2b2e35;
+  --accent-foreground: #eceef2;
   --destructive: var(--color-red-600);
-  --border: --alpha(var(--color-white) / 6%);
-  --input: --alpha(var(--color-white) / 14%);
-  --ring: var(--color-neutral-500);
+  --border: #31343b;
+  --input: #3d414a;
+  --ring: #7b8090;
   --chart-1: var(--color-blue-700);
   --chart-2: var(--color-emerald-500);
   --chart-3: var(--color-amber-500);
   --chart-4: var(--color-purple-500);
   --chart-5: var(--color-rose-500);
-  --sidebar: var(--color-neutral-950);
-  --sidebar-foreground: color-mix(in srgb, var(--color-neutral-100) 64%, var(--sidebar));
-  --sidebar-primary: var(--color-neutral-100);
-  --sidebar-primary-foreground: var(--color-neutral-800);
-  --sidebar-accent: --alpha(var(--color-white) / 8%);
-  --sidebar-accent-foreground: var(--color-neutral-100);
-  --sidebar-border: --alpha(var(--color-white) / 5%);
+  --sidebar: #181a1e;
+  --sidebar-foreground: #a4a9b6;
+  --sidebar-primary: #eceef2;
+  --sidebar-primary-foreground: #1f212f;
+  --sidebar-accent: #272a30;
+  --sidebar-accent-foreground: #eceef2;
+  --sidebar-border: #2a2d33;
   --sidebar-ring: var(--color-neutral-400);
-  --code: color-mix(in srgb, var(--background) 98%, var(--color-white));
+  --code: #23262b;
   --code-foreground: var(--foreground);
   --code-highlight: --alpha(var(--color-white) / 4%);
 }
@@ -257,6 +257,13 @@
   }
   html {
     @apply font-sans antialiased;
+  }
+  h1, h2, h3 {
+    letter-spacing: -0.02em;
+  }
+  /* Cifras de ancho fijo para que precios y cantidades se alineen en columnas */
+  table, input[type="number"] {
+    font-variant-numeric: tabular-nums;
   }
 }
 

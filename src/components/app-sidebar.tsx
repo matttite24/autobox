@@ -40,6 +40,8 @@ import {
 } from "hugeicons-react";
 import Link from "next/link";
 import { NEW_SHORTCUT_EVENT } from "@/lib/shortcuts";
+import { useOrg } from "@/components/providers/org-provider";
+import { CreateOrgDialog } from "@/components/create-org-dialog";
 import { useTheme } from "@/components/theme-provider";
 import { flushSync } from "react-dom";
 import { NotificationsSheet, useNotificationCount } from "@/components/notifications/notifications-sheet";
@@ -88,8 +90,12 @@ const SETTINGS_SECTIONS = [
   { title: "Finanzas",    url: "/ajustes?section=finanzas" },
   { title: "Activo",      url: "/ajustes?section=activo" },
   { title: "Plantillas",  url: "/plantillas" },
+  { title: "Equipo",      url: "/ajustes?section=equipo" },
   { title: "Perfil",      url: "/ajustes?section=perfil" },
 ];
+
+/** Ícono de 18px (alineado con la etiqueta de 14px) en una caja de 20px: el centrado al colapsar no cambia. Trazo 1.5. */
+const SIDEBAR_ICON_BOX = "size-5 items-center justify-center [&_svg]:[stroke-width:1.5]";
 
 /**
  * Misma geometría con el sidebar expandido o colapsado: el icono siempre está a 12px del borde del botón.
@@ -99,7 +105,7 @@ const SETTINGS_SECTIONS = [
  */
 function getButtonClass(isActive: boolean) {
   return cn(
-    "w-0 min-w-full flex items-center rounded-lg transition-colors duration-200 outline-none select-none h-9 px-3 py-2 gap-3 text-[14px] font-medium",
+    "w-0 min-w-full flex items-center rounded-lg transition-colors duration-200 outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring select-none h-8 px-3 py-1.5 gap-2 text-[14px] font-medium",
     isActive
       ? "bg-sidebar-accent font-semibold text-sidebar-accent-foreground"
       : "text-sidebar-foreground hover:text-sidebar-accent-foreground hover:bg-sidebar-accent/50",
@@ -120,7 +126,9 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
   const isCollapsed = sidebarState === "collapsed";
 
   const config = useAssetConfig();
-  const org = useQuery(api.organizations.current, {});
+  const { orgId: activeOrgId, orgs, setOrgId } = useOrg();
+  const [createOrgOpen, setCreateOrgOpen] = useState(false);
+  const org = useQuery(api.organizations.current, activeOrgId ? { orgId: activeOrgId } : "skip");
   const currentUser = useQuery(api.users.currentUser, {});
   const openCashSession = useQuery(
     api.finances.getOpenCashSession,
@@ -202,7 +210,7 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
   ) => {
     const className = getButtonClass(isActive);
     const element = href ? (
-      <Link href={href} className={className} onClick={onClick as React.MouseEventHandler<HTMLAnchorElement>}>
+      <Link href={href} className={className} aria-current={isActive ? "page" : undefined} onClick={onClick as React.MouseEventHandler<HTMLAnchorElement>}>
         {content}
       </Link>
     ) : (
@@ -253,6 +261,7 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
               type="button"
               className={cn(getButtonClass(active), "relative")}
               aria-label={isCollapsed ? label : undefined}
+              aria-expanded={isCollapsed ? collapsedMenu === id : open}
               onClick={() => {
                 if (!isCollapsed) onToggle();
               }}
@@ -278,7 +287,7 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
           {items.map((item) => (
             <DropdownMenuItem
               key={item.key}
-              render={<Link href={item.url} />}
+              render={<Link href={item.url} aria-current={item.active ? "page" : undefined} />}
               className={cn(item.active && "bg-accent text-accent-foreground")}
             >
               <span className="flex-1">{item.title}</span>
@@ -293,7 +302,7 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
         <SidebarMenuSub>
           {items.map((item) => (
             <SidebarMenuSubItem key={item.key}>
-              <SidebarMenuSubButton render={<Link href={item.url} />} isActive={item.active}>
+              <SidebarMenuSubButton render={<Link href={item.url} aria-current={item.active ? "page" : undefined} />} isActive={item.active}>
                 <span>{item.title}</span>
                 {item.badge && <span className="ml-auto">{item.badge}</span>}
               </SidebarMenuSubButton>
@@ -304,8 +313,6 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
     </SidebarMenuItem>
   );
 
-  const divider = <li aria-hidden className="my-1 h-px w-full bg-sidebar-border/60" />;
-
   /** Enlace simple del menú: ícono animado si existe, o el ícono de activo configurable con su movimiento ligero. */
   const renderLink = (url: string, title: string, active: boolean) => {
     const Animated = ANIMATED_NAV_ICONS[url];
@@ -314,10 +321,10 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
         {renderButton(
           <>
             {Animated ? (
-              <HoverIcon icon={Animated} />
+              <HoverIcon icon={Animated} size={18} className={SIDEBAR_ICON_BOX} />
             ) : (
               <NudgeIcon variant="drive">
-                <config.AssetIcon className="size-5 shrink-0" strokeWidth={1.75} />
+                <config.AssetIcon className="m-px size-[18px] shrink-0" strokeWidth={1.5} />
               </NudgeIcon>
             )}
             <span className="transition-[max-width,opacity] duration-200 ease-out group-data-[collapsible=icon]:duration-100 whitespace-nowrap overflow-hidden max-w-40 group-data-[collapsible=icon]:max-w-0 group-data-[collapsible=icon]:opacity-0">
@@ -337,38 +344,58 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
     <Sidebar collapsible="icon" variant="inset">
 
       {/* ── Logo / Notificaciones ── */}
-      <SidebarHeader>
+      <SidebarHeader className="pt-3 pb-1">
         <SidebarMenu>
           <SidebarMenuItem>
-            <Tooltip>
-              <TooltipTrigger
+            <DropdownMenu>
+              <DropdownMenuTrigger
                 render={
-                  <button
-                    type="button"
-                    onClick={() => setNotificationsOpen(true)}
-                    className={getButtonClass(false)}
-                  >
-                    <div className="relative flex aspect-square size-5 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
-                      <Wrench01Icon className="size-3" strokeWidth={1.75} />
+                  <button type="button" className={cn(getButtonClass(false), "relative")} aria-label={`Taller ${org?.name ?? ""}. Cambiar de taller${notificationCount > 0 ? `. ${notificationCount} notificaciones` : ""}`}>
+                    <div className="relative m-px flex aspect-square size-[18px] shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
+                      <Wrench01Icon className="size-2.5" strokeWidth={1.75} />
                       {notificationCount > 0 && (
                         <span className="absolute -right-1.5 -top-1.5 flex size-3.5 items-center justify-center rounded-full bg-destructive text-3xs font-bold text-white ring-1 ring-sidebar">
                           {notificationCount > 9 ? "9+" : notificationCount}
                         </span>
                       )}
                     </div>
-                    <span className="font-semibold text-[15px] transition-[max-width,opacity] duration-200 ease-out group-data-[collapsible=icon]:duration-100 whitespace-nowrap overflow-hidden max-w-40 group-data-[collapsible=icon]:max-w-0 group-data-[collapsible=icon]:opacity-0">
-                      Autobox
+                    <span className="min-w-0 flex-1 truncate pr-5 text-left font-semibold text-[14px] transition-[max-width,opacity] duration-200 ease-out group-data-[collapsible=icon]:duration-100 whitespace-nowrap overflow-hidden max-w-40 group-data-[collapsible=icon]:max-w-0 group-data-[collapsible=icon]:opacity-0">
+                      {org?.name ?? "Autobox"}
                     </span>
+                    <ArrowDown01Icon
+                      strokeWidth={1.75}
+                      className="absolute right-3 top-1/2 size-4 -translate-y-1/2 group-data-[collapsible=icon]:hidden"
+                    />
                   </button>
                 }
               />
-              <TooltipPopup align="center" side="right" hidden={!isCollapsed}>
-                Notificaciones{notificationCount > 0 ? ` (${notificationCount})` : ""}
-              </TooltipPopup>
-            </Tooltip>
+              <DropdownMenuPopup align="start" side={isCollapsed ? "right" : "bottom"} sideOffset={isCollapsed ? 14 : 4} className="min-w-56 py-1.5">
+                <div className="px-3 py-1.5 text-xs font-semibold text-muted-foreground">Tus talleres</div>
+                {orgs.map((o) => (
+                  <DropdownMenuItem
+                    key={o._id}
+                    onClick={() => setOrgId(o._id)}
+                    className={cn(o._id === activeOrgId && "bg-accent text-accent-foreground")}
+                  >
+                    <span className="flex-1 truncate">{o.name}</span>
+                  </DropdownMenuItem>
+                ))}
+                <DropdownMenuItem onClick={() => setCreateOrgOpen(true)}>
+                  <span className="flex-1">+ Crear taller</span>
+                </DropdownMenuItem>
+                <div className="my-1 h-px bg-border" />
+                <DropdownMenuItem onClick={() => setNotificationsOpen(true)}>
+                  <span className="flex-1">Notificaciones</span>
+                  {notificationCount > 0 && (
+                    <span className="rounded-full bg-destructive px-1.5 text-xs font-semibold text-white">{notificationCount}</span>
+                  )}
+                </DropdownMenuItem>
+              </DropdownMenuPopup>
+            </DropdownMenu>
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
+      <CreateOrgDialog open={createOrgOpen} onOpenChange={setCreateOrgOpen} />
 
       {org?._id && (
         <NotificationsSheet
@@ -379,15 +406,14 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
       )}
 
       {/* ── Navegación ── */}
-      <SidebarContent>
-        <SidebarGroup>
+      <SidebarContent className="gap-0">
+        <SidebarGroup className="py-1">
           <SidebarGroupContent>
+            <nav aria-label="Navegación principal">
             <SidebarMenu>
 
-              {/* Orden por cómo trabaja el taller: hoy → con quién → qué vendemos → el dinero. Grupos separados por una línea, sin títulos. */}
+              {/* Una sola lista, sin separadores: hoy → con quién → qué vendemos → el dinero → ajustes. */}
               {renderLink("/inicio", "Inicio", pathname === "/inicio")}
-
-              {divider}
 
               {renderLink("/ordenes", "Órdenes", pathname === "/ordenes")}
               {renderSubmenuItem({
@@ -396,23 +422,17 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
                 active: isHistorialActive,
                 open: historialOpen,
                 onToggle: () => setHistorialOpen((o) => !o),
-                icon: <HoverIcon icon={AnimatedClockIcon} />,
+                icon: <HoverIcon icon={AnimatedClockIcon} size={18} className={SIDEBAR_ICON_BOX} />,
                 items: HISTORIAL_SUB.map((sub) => ({ key: sub.title, url: sub.url, title: sub.title, active: pathname === sub.url, badge: null })),
               })}
               {renderLink("/ventas", "Ventas", pathname === "/ventas")}
 
-              {divider}
-
               {renderLink("/clientes", "Personas", pathname === "/clientes")}
               {renderLink("/vehiculos", config.assetLabelPlural, pathname === "/vehiculos")}
-
-              {divider}
 
               {renderLink("/inventario", "Almacén", pathname.startsWith("/inventario"))}
               {renderLink("/compras", "Compras", pathname === "/compras")}
               {renderLink("/servicios", "Servicios", pathname === "/servicios")}
-
-              {divider}
 
               {renderSubmenuItem({
                 id: "finanzas",
@@ -420,24 +440,15 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
                 active: isFinanzasActive,
                 open: finanzasOpen,
                 onToggle: () => setFinanzasOpen((o) => !o),
-                icon: <HoverIcon icon={AnimatedWalletIcon} className={cn("transition-colors", openCashSession ? "text-success-foreground" : "")} />,
+                icon: <HoverIcon icon={AnimatedWalletIcon} size={18} className={cn(SIDEBAR_ICON_BOX, "transition-colors", openCashSession ? "text-success-foreground" : "")} />,
                 items: FINANZAS_SUB.map((sub) => ({
                   key: sub.title,
                   url: sub.url,
                   title: sub.title,
                   active: pathname === sub.url,
-                  badge: sub.title === "Movimientos" && openCashSession ? <span className="size-2 shrink-0 rounded-full bg-success" /> : null,
+                  badge: sub.title === "Movimientos" && openCashSession ? <span className="size-2 shrink-0 rounded-full bg-success"><span className="sr-only">Caja abierta</span></span> : null,
                 })),
               })}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-
-        {/* Ajustes: se toca poco, va abajo y separado */}
-        <SidebarGroup className="mt-auto">
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {divider}
               {renderSubmenuItem({
                 id: "ajustes",
                 label: "Ajustes",
@@ -448,7 +459,7 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
                   setSettingsOpen(opening);
                   if (opening) router.push("/ajustes");
                 },
-                icon: <HoverIcon icon={AnimatedSettingsIcon} />,
+                icon: <HoverIcon icon={AnimatedSettingsIcon} size={18} className={SIDEBAR_ICON_BOX} />,
                 items: SETTINGS_SECTIONS.map((item) => ({
                   key: item.title,
                   url: item.url,
@@ -458,6 +469,7 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
                 })),
               })}
             </SidebarMenu>
+            </nav>
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
@@ -469,9 +481,9 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
             {renderButton(
               <>
                 <div className="relative flex size-5 shrink-0 items-center justify-center">
-                  <Sun01Icon strokeWidth={1.75} className={cn("absolute size-5 transition-all duration-200", mounted && theme === "light" ? "scale-100 rotate-0" : "scale-0 -rotate-90")} />
-                  <Moon02Icon strokeWidth={1.75} className={cn("absolute size-5 transition-all duration-200", mounted && theme === "dark" ? "scale-100 rotate-0" : "scale-0 rotate-90")} />
-                  <ComputerIcon strokeWidth={1.75} className={cn("absolute size-5 transition-all duration-200", !mounted || theme === "system" ? "scale-100 rotate-0" : "scale-0 rotate-90")} />
+                  <Sun01Icon strokeWidth={1.5} className={cn("absolute size-[18px] transition-all duration-200", mounted && theme === "light" ? "scale-100 rotate-0" : "scale-0 -rotate-90")} />
+                  <Moon02Icon strokeWidth={1.5} className={cn("absolute size-[18px] transition-all duration-200", mounted && theme === "dark" ? "scale-100 rotate-0" : "scale-0 rotate-90")} />
+                  <ComputerIcon strokeWidth={1.5} className={cn("absolute size-[18px] transition-all duration-200", !mounted || theme === "system" ? "scale-100 rotate-0" : "scale-0 rotate-90")} />
                 </div>
                 <span className="capitalize transition-[max-width,opacity] duration-200 ease-out group-data-[collapsible=icon]:duration-100 whitespace-nowrap overflow-hidden max-w-40 group-data-[collapsible=icon]:max-w-0 group-data-[collapsible=icon]:opacity-0">
                   Modo{" "}{mounted ? (theme === "system" ? "sistema" : theme === "dark" ? "oscuro" : "claro") : "sistema"}
@@ -486,7 +498,7 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
           <SidebarMenuItem>
             {renderButton(
               <>
-                <UserCircleIcon className="size-5 shrink-0" strokeWidth={1.75} />
+                <UserCircleIcon className="m-px size-[18px] shrink-0" strokeWidth={1.5} />
                 <div className="flex min-w-0 flex-col items-start text-left leading-none gap-0.5 transition-[max-width,opacity] duration-200 ease-out group-data-[collapsible=icon]:duration-100 whitespace-nowrap overflow-hidden max-w-40 group-data-[collapsible=icon]:max-w-0 group-data-[collapsible=icon]:opacity-0">
                   <span className="truncate text-sm font-medium">{currentUser?.name ?? currentUser?.email?.split("@")[0] ?? "Usuario"}</span>
                   <span className="truncate text-xs text-muted-foreground">{currentUser?.email ?? ""}</span>

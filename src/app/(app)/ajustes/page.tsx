@@ -10,6 +10,7 @@ import { GeneralSettingsSection } from "@/components/ajustes/general-settings-se
 import { FiscalSettingsSection } from "@/components/ajustes/fiscal-settings-section";
 import { InventarioSettingsSection } from "@/components/ajustes/inventario-settings-section";
 import { FinanzasSettingsSection } from "@/components/ajustes/finanzas-settings-section";
+import { EquipoSettingsSection } from "@/components/ajustes/equipo-settings-section";
 import { PerfilSettingsSection } from "@/components/ajustes/perfil-settings-section";
 import { ActivoSettingsSection } from "@/components/ajustes/activo-settings-section";
 import { Button } from "@/components/ui/button";
@@ -20,7 +21,7 @@ function AjustesPage() {
   const { orgId } = useOrg();
   const searchParams = useSearchParams();
   const assetConfig = useAssetConfig();
-  const org = useQuery(api.organizations.current, {});
+  const org = useQuery(api.organizations.current, orgId ? { orgId } : "skip");
   const settings = useQuery(api.organizations.settings, orgId ? { orgId } : "skip");
   const banks = useQuery(api.banks.get, orgId ? { orgId } : "skip");
   const paymentNetworks = useQuery(api.payment_networks.get, orgId ? { orgId } : "skip");
@@ -87,7 +88,7 @@ function AjustesPage() {
           legalRepresentative={settings?.legalRepresentative}
           onSave={async (name, data) => {
             if (!org || !orgId) return;
-            await saveOrg({ name });
+            await saveOrg({ name, orgId });
             await saveSettings({
               orgId,
               commercialName: data.commercialName,
@@ -257,6 +258,7 @@ function AjustesPage() {
             await createPaymentNetwork({ orgId, ...next });
           }}
         />
+        <EquipoSettingsSection visible={section === "equipo"} />
         <PerfilSettingsSection visible={section === "perfil"} />
       </div>
     </div>

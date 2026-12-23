@@ -28,6 +28,7 @@ import { useOrg } from "@/components/providers/org-provider";
 import { ArrowLeft01Icon, Delete01Icon, PackageAddIcon, PackageReceiveIcon, CreditCardIcon, PencilEdit01Icon } from "hugeicons-react";
 import { cn } from "@/lib/utils";
 import * as money from "@convex/lib/money";
+import { purchaseTotals } from "@convex/lib/purchaseTax";
 
 const DAY = 24 * 60 * 60 * 1000;
 const date = (timestamp: number) => new Date(timestamp).toLocaleDateString("es-EC", { day: "2-digit", month: "short", year: "numeric" });
@@ -99,7 +100,8 @@ export default function PurchaseClientPage() {
   const items = purchase.items ?? [];
   const payments = purchase.payments ?? [];
   const taxRate = settings?.taxRate ?? 15;
-  const { subtotal, tax, total } = money.withTax(money.sum(items.map((item) => item.total)), taxRate);
+  const zeroTaxRate = settings?.zeroTaxRate ?? 0;
+  const { subtotal, tax, total, zeroBase } = purchaseTotals(items, taxRate, zeroTaxRate);
   const paid = money.sum(payments.map((payment) => payment.amount));
   const balance = money.sub(total, paid);
   const isDraft = purchase.status === "Borrador";
@@ -282,6 +284,7 @@ export default function PurchaseClientPage() {
               <h2 className="mb-2 text-base font-semibold">Totales</h2>
               <dl className="divide-y divide-border">
                 <Row label="Subtotal" value={money.format(subtotal)} />
+                {zeroBase > 0 && <Row label={`Base IVA ${zeroTaxRate}%`} value={money.format(zeroBase)} />}
                 <Row label={`IVA ${taxRate}%`} value={money.format(tax)} />
                 <Row label="Total" value={money.format(total)} strong />
                 <Row label="Pagado" value={money.format(paid)} />

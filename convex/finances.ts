@@ -3,6 +3,7 @@ import { v, ConvexError } from "convex/values";
 import { Id } from "./_generated/dataModel";
 import { requireOrgAccess, requireDocAccess } from "./access";
 import * as money from "./lib/money";
+import { isLiveTransaction, REVERSAL_PREFIX } from "./lib/transactions";
 
 type PaymentMethod = "Efectivo" | "Tarjeta" | "Transferencia" | "Cheque" | "Banco";
 
@@ -112,7 +113,8 @@ async function recordMovement(
       q.eq(q.field("confirmedAt"), args.confirmedAt),
       q.eq(q.field("source"), args.source)
     ))
-    .first();
+    .collect()
+    .then((rows) => rows.find(isLiveTransaction));
 
   if (duplicate) {
     return duplicate._id;
@@ -299,6 +301,12 @@ export const getOpenCashSession = query({
   },
 });
 
+/**
+ * Deja sin efecto un movimiento y devuelve el saldo del banco o de la red.
+ * - Lo normal: el movimiento pasa a "Anulada" (deja de sumar). No se crea contrapartida: restaría dos veces.
+ * - Efectivo de una caja ya cerrada: ese cierre no se toca; la devolución sale de la caja actual como
+ *   contrapartida, y ambos quedan enlazados.
+ */
 export const reverseTransaction = mutation({
   args: {
     transactionId: v.id("finance_transactions"),
@@ -306,58 +314,41 @@ export const reverseTransaction = mutation({
   handler: async (ctx, args) => {
     const { doc: tx } = await requireDocAccess(ctx, "finance_transactions", args.transactionId);
     if (!tx) throw new ConvexError("Movimiento no encontrado.");
-    if (tx.status === "Anulada") throw new ConvexError("El movimiento ya fue anulado.");
-
-    const duplicateReversal = await ctx.db
-      .query("finance_transactions")
-      .withIndex("by_org_and_sourceModule", (q) => q.eq("orgId", tx.orgId).eq("sourceModule", tx.sourceModule ?? "manual"))
-      .filter((q) => q.and(
-        q.eq(q.field("sourceId"), tx.sourceId),
-        q.eq(q.field("description"), `Reversa de: ${tx.description}`),
-        q.eq(q.field("amount"), tx.amount),
-        q.neq(q.field("flow"), tx.flow),
-        q.eq(q.field("status"), "Confirmada")
-      ))
-      .first();
-    if (duplicateReversal) {
-      await ctx.db.patch(args.transactionId, {
-        status: "Anulada",
-        updatedAt: Date.now(),
-      });
-      return duplicateReversal._id;
+    if (tx.status === "Anulada" || tx.reversedById || tx.reversalOfId) {
+      throw new ConvexError("El movimiento ya fue anulado.");
     }
 
     const now = Date.now();
-    const sessionId = await getOpenSessionId(ctx, tx.orgId);
-    const reversalFlow = tx.flow === "Ingreso" ? "Salida" : "Ingreso";
-    const reversalId = await ctx.db.insert("finance_transactions", {
-      orgId: tx.orgId,
-      sessionId: sessionId ?? undefined,
-      kind: tx.kind,
-      flow: reversalFlow,
-      method: tx.method,
-      bankId: tx.bankId,
-      paymentNetworkId: tx.paymentNetworkId,
-      paymentId: tx.paymentId,
-      amount: tx.amount,
-      grossAmount: tx.grossAmount,
-      commissionRate: tx.commissionRate,
-      commissionAmount: tx.commissionAmount,
-      netAmount: tx.netAmount,
-      description: `Reversa de: ${tx.description}`,
-      source: tx.source,
-      sourceModule: tx.sourceModule,
-      sourceId: tx.sourceId,
-      confirmedAt: now,
-      createdAt: now,
-      updatedAt: now,
-      status: "Confirmada",
-    });
+    const openSessionId = await getOpenSessionId(ctx, tx.orgId);
+    const fromClosedSession = tx.method === "Efectivo" && tx.sessionId !== undefined && tx.sessionId !== openSessionId;
+    let resultId = tx._id;
 
-    await ctx.db.patch(args.transactionId, {
-      status: "Anulada",
-      updatedAt: now,
-    });
+    if (fromClosedSession) {
+      resultId = await ctx.db.insert("finance_transactions", {
+        orgId: tx.orgId,
+        sessionId: openSessionId ?? undefined,
+        kind: tx.kind,
+        flow: tx.flow === "Ingreso" ? "Salida" : "Ingreso",
+        method: tx.method,
+        paymentId: tx.paymentId,
+        amount: tx.amount,
+        grossAmount: tx.grossAmount,
+        netAmount: tx.netAmount,
+        description: `${REVERSAL_PREFIX}${tx.description}`,
+        source: tx.source,
+        sourceModule: tx.sourceModule,
+        sourceId: tx.sourceId,
+        workerId: tx.workerId,
+        confirmedAt: now,
+        createdAt: now,
+        updatedAt: now,
+        status: "Confirmada",
+        reversalOfId: tx._id,
+      });
+      await ctx.db.patch(tx._id, { reversedById: resultId, updatedAt: now });
+    } else {
+      await ctx.db.patch(tx._id, { status: "Anulada", updatedAt: now });
+    }
 
     if (tx.bankId) {
       const delta = tx.flow === "Ingreso" ? -tx.amount : tx.amount;
@@ -369,7 +360,7 @@ export const reverseTransaction = mutation({
       await adjustPaymentNetworkBalance(ctx, tx.paymentNetworkId, networkDelta);
     }
 
-    return reversalId;
+    return resultId;
   },
 });
 

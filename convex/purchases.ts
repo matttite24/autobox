@@ -5,9 +5,11 @@ import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireOrgAccess, requireDocAccess } from "./access";
 import * as money from "./lib/money";
+import { purchaseTotals } from "./lib/purchaseTax";
 import { allocateInstallments, planDueDate, planIssue } from "./lib/installments";
 import { checkStock } from "./lib/stock";
 import { moveStock } from "./lib/stockMovement";
+import { isLiveTransaction } from "./lib/transactions";
 
 type PurchaseItemInput = {
   id: string;
@@ -16,6 +18,7 @@ type PurchaseItemInput = {
   quantity: number;
   unitCost: number;
   total: number;
+  vat?: "iva" | "cero";
 };
 
 /** Valida las líneas y recalcula cada total en el servidor (nunca se confía en el total que manda el navegador). */
@@ -43,14 +46,14 @@ async function normalizeItems(ctx: Pick<QueryCtx, "db">, orgId: Id<"organization
 async function getPurchaseTotals(
   ctx: Pick<QueryCtx, "db">,
   purchase: Pick<Doc<"purchases">, "orgId">,
-  items: { total: number }[],
+  items: { total: number; vat?: "iva" | "cero" }[],
   payments: { amount: number }[],
 ) {
   const settings = await ctx.db
     .query("organization_settings")
     .withIndex("by_org", (q) => q.eq("orgId", purchase.orgId))
     .first();
-  const { subtotal, tax, total } = money.withTax(money.sum(items.map((item) => item.total)), settings?.taxRate ?? 15);
+  const { subtotal, tax, total } = purchaseTotals(items, settings?.taxRate ?? 15, settings?.zeroTaxRate ?? 0);
   const paid = money.sum(payments.map((payment) => payment.amount));
   return { subtotal, tax, total, paid, balance: money.sub(total, paid) };
 }
@@ -115,6 +118,18 @@ export const create = mutation({
     supplierName: v.string(),
     issueDate: v.number(),
     dueDate: v.optional(v.number()),
+    xmlInfo: v.optional(
+      v.object({
+        fileName: v.string(),
+        accessKey: v.string(),
+        authorization: v.string(),
+        authorizedAt: v.string(),
+        buyerRuc: v.string(),
+        buyerName: v.string(),
+        subtotal: v.number(),
+        total: v.number(),
+      }),
+    ),
     items: v.array(
       v.object({
         id: v.string(),
@@ -123,6 +138,7 @@ export const create = mutation({
         quantity: v.number(),
         unitCost: v.number(),
         total: v.number(),
+        vat: v.optional(v.union(v.literal("iva"), v.literal("cero"))),
       })
     ),
   },
@@ -144,6 +160,7 @@ export const create = mutation({
       receivedAt: undefined,
       issueDate: args.issueDate,
       dueDate: args.dueDate,
+      xmlInfo: args.xmlInfo,
       items,
       payments: [],
       createdAt: now,
@@ -246,7 +263,7 @@ async function applyPayment(ctx: MutationCtx, purchase: Doc<"purchases">, input:
 
 /** Egreso(s) confirmados de una compra (todos, o solo los de un pago). */
 async function confirmedTransactions(ctx: Pick<MutationCtx, "db">, purchase: Doc<"purchases">, paymentId?: string) {
-  return await ctx.db
+  const rows = await ctx.db
     .query("finance_transactions")
     .withIndex("by_org_and_sourceModule", (q) => q.eq("orgId", purchase.orgId).eq("sourceModule", "compras"))
     .filter((q) =>
@@ -257,6 +274,7 @@ async function confirmedTransactions(ctx: Pick<MutationCtx, "db">, purchase: Doc
       ),
     )
     .collect();
+  return rows.filter(isLiveTransaction);
 }
 
 export const addPayment = mutation({
@@ -575,6 +593,7 @@ export const updateItems = mutation({
         quantity: v.number(),
         unitCost: v.number(),
         total: v.number(),
+        vat: v.optional(v.union(v.literal("iva"), v.literal("cero"))),
       })
     ),
   },

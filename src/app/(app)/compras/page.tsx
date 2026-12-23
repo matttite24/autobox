@@ -26,7 +26,7 @@ import { useDebounce } from "@/hooks/use-debounce";
 import { documentLabel } from "@/lib/purchase-document";
 import { buildPurchaseRow, daysText, type PurchaseRow } from "@/lib/purchase-view";
 import { cn } from "@/lib/utils";
-import { Alert01Icon, ArrowDown01Icon, ArrowUp01Icon, Calendar01Icon, Cancel01Icon, Clock01Icon, MoneyBag01Icon, PackageReceiveIcon, PlusSignIcon, ShoppingCart01Icon } from "hugeicons-react";
+import { Alert01Icon, ArrowDown01Icon, ArrowUp01Icon, Calendar01Icon, Cancel01Icon, Clock01Icon, File01Icon, MoneyBag01Icon, PackageReceiveIcon, PlusSignIcon, ShoppingCart01Icon } from "hugeicons-react";
 import * as money from "@convex/lib/money";
 
 type Section = "compras" | "proveedores" | "agenda";
@@ -126,7 +126,8 @@ export default function ComprasPage() {
   useNewShortcut(() => setNewOpen(true));
 
   const taxRate = settings?.taxRate ?? 15;
-  const rows = useMemo(() => purchases?.map((purchase) => buildPurchaseRow(purchase, taxRate, now)), [purchases, taxRate, now]);
+  const zeroTaxRate = settings?.zeroTaxRate ?? 0;
+  const rows = useMemo(() => purchases?.map((purchase) => buildPurchaseRow(purchase, taxRate, zeroTaxRate, now)), [purchases, taxRate, zeroTaxRate, now]);
 
   // Búsqueda y fecha acotan la lista; el estado se aplica después para poder contar cada opción
   const scoped = useMemo(() => {
@@ -226,6 +227,10 @@ export default function ComprasPage() {
         view={
           <>
             {section === "compras" && <ViewToggle value={view} onChange={setView} />}
+            <Button size="sm" variant="outline" className="shrink-0" render={<Link href="/compras/importar" />} aria-label="Importar factura XML">
+              <File01Icon className="size-4" />
+              <span className="hidden sm:inline">Importar XML</span>
+            </Button>
             <Button size="sm" className="shrink-0" onClick={() => setNewOpen(true)} aria-label="Nueva compra">
               <PlusSignIcon className="size-4" />
               <span className="hidden sm:inline">Nueva Compra</span>

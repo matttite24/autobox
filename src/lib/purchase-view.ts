@@ -1,6 +1,7 @@
 import type { Doc } from "@convex/_generated/dataModel";
 import { allocateInstallments, nextInstallment, type InstallmentState } from "@convex/lib/installments";
 import * as money from "@convex/lib/money";
+import { purchaseTotals } from "@convex/lib/purchaseTax";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -26,8 +27,8 @@ export type PurchaseRow = {
   rank: number;
 };
 
-export function buildPurchaseRow(purchase: Doc<"purchases">, taxRate: number, now: number): PurchaseRow {
-  const { total } = money.withTax(money.sum((purchase.items ?? []).map((item) => item.total)), taxRate);
+export function buildPurchaseRow(purchase: Doc<"purchases">, taxRate: number, zeroTaxRate: number, now: number): PurchaseRow {
+  const { total } = purchaseTotals(purchase.items ?? [], taxRate, zeroTaxRate);
   const paid = money.sum((purchase.payments ?? []).map((payment) => payment.amount));
   const balance = money.sub(total, paid);
   const received = purchase.status === "Recibida";
