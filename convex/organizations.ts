@@ -2,7 +2,7 @@ import { query, mutation } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { requireOrgAccess } from "./access";
-import { acceptInvitationsForUser } from "./lib/invitations";
+import { normalizeEmail } from "./lib/invitations";
 
 export const get = query({
   args: {},
@@ -87,44 +87,59 @@ export const create = mutation({
   },
 });
 
-/** Convierte en membresías las invitaciones pendientes al correo del usuario (para cuentas ya existentes). */
-export const acceptPendingInvitations = mutation({
+/** Invitaciones pendientes al correo de quien tiene la sesión (se eligen en /onboarding). */
+export const myInvitations = query({
   args: {},
   handler: async (ctx) => {
     const userId = await getAuthUserId(ctx);
-    if (!userId) return 0;
-    return await acceptInvitationsForUser(ctx, userId);
+    if (!userId) return [];
+    const email = (await ctx.db.get(userId))?.email;
+    if (!email) return [];
+
+    const invitations = await ctx.db
+      .query("invitations")
+      .withIndex("by_email", (q) => q.eq("email", normalizeEmail(email)))
+      .take(20);
+
+    const rows = await Promise.all(
+      invitations.map(async (invitation) => {
+        const org = await ctx.db.get(invitation.orgId);
+        if (!org) return null;
+        const inviter = await ctx.db.get(invitation.invitedBy);
+        return {
+          _id: invitation._id,
+          orgName: org.name,
+          role: invitation.role,
+          invitedBy: inviter?.name ?? inviter?.email ?? null,
+        };
+      })
+    );
+    return rows.filter((row) => row !== null);
   },
 });
 
-export const initDefaultOrg = mutation({
-  args: {},
-  handler: async (ctx) => {
+/** Une al usuario al taller que lo invitó. Solo sirve si la invitación es para su correo. */
+export const acceptInvitation = mutation({
+  args: { invitationId: v.id("invitations") },
+  handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
-    if (!userId) return null;
-
-    const existingMembership = await ctx.db
-      .query("memberships")
-      .withIndex("by_user", (q) => q.eq("userId", userId))
-      .first();
-      
-    if (existingMembership) {
-      return existingMembership.orgId;
+    if (!userId) throw new ConvexError("No autenticado");
+    const email = (await ctx.db.get(userId))?.email;
+    const invitation = await ctx.db.get(args.invitationId);
+    if (!invitation || !email || invitation.email !== normalizeEmail(email)) {
+      throw new ConvexError("La invitación ya no está disponible.");
     }
-    
-    // Si no tiene membresía, creamos una por defecto
-    const user = await ctx.db.get(userId);
-    const orgId = await ctx.db.insert("organizations", {
-      name: `Taller de ${user?.name || user?.email?.split('@')[0] || "Usuario"}`,
-    });
-    
-    await ctx.db.insert("memberships", {
-      userId,
-      orgId,
-      role: "owner"
-    });
-    
-    return orgId;
+    if (!(await ctx.db.get(invitation.orgId))) throw new ConvexError("Ese taller ya no existe.");
+
+    const existing = await ctx.db
+      .query("memberships")
+      .withIndex("by_user_org", (q) => q.eq("userId", userId).eq("orgId", invitation.orgId))
+      .first();
+    if (!existing) {
+      await ctx.db.insert("memberships", { userId, orgId: invitation.orgId, role: invitation.role });
+    }
+    await ctx.db.delete(invitation._id);
+    return invitation.orgId;
   },
 });
 

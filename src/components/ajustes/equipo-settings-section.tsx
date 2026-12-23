@@ -1,10 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toastManager } from "@/components/ui/toast";
@@ -26,6 +27,9 @@ export function EquipoSettingsSection({ visible }: { visible: boolean }) {
   const revoke = useMutation(api.team.revokeInvitation);
   const updateRole = useMutation(api.team.updateMemberRole);
   const removeMember = useMutation(api.team.removeMember);
+  const resetPassword = useAction(api.passwords.resetMemberPassword);
+  const [temporary, setTemporary] = useState<{ who: string; password: string } | null>(null);
+  const [resetting, setResetting] = useState<Id<"memberships"> | null>(null);
 
   const [email, setEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<"admin" | "member">("member");
@@ -46,12 +50,25 @@ export function EquipoSettingsSection({ visible }: { visible: boolean }) {
       toastManager.add(
         res.status === "added"
           ? { type: "success", title: "Miembro agregado", description: "Ya tiene acceso al taller." }
-          : { type: "success", title: "Invitación creada", description: "Tendrá acceso cuando se registre con ese correo." },
+          : { type: "success", title: "Invitación creada", description: "Podrá unirse a tu taller al registrarse con ese correo." },
       );
     } catch (error) {
       fail("No se pudo invitar", error);
     } finally {
       setSending(false);
+    }
+  };
+
+  const reset = async (membershipId: Id<"memberships">, who: string) => {
+    if (!window.confirm(`¿Restablecer la contraseña de ${who}? Se cerrarán sus sesiones.`)) return;
+    setResetting(membershipId);
+    try {
+      const { password } = await resetPassword({ membershipId });
+      setTemporary({ who, password });
+    } catch (error) {
+      fail("No se pudo restablecer", error);
+    } finally {
+      setResetting(null);
     }
   };
 
@@ -80,7 +97,7 @@ export function EquipoSettingsSection({ visible }: { visible: boolean }) {
             <Button type="submit" disabled={!email.trim() || sending}>Invitar</Button>
           </div>
           <p className="text-xs text-muted-foreground">
-            Si el correo ya tiene cuenta, se agrega al instante. Si no, la invitación queda pendiente hasta que se registre.
+            Si el correo ya tiene cuenta, se agrega al instante. Si no, podrá unirse al registrarse con ese correo.
           </p>
         </form>
       )}
@@ -110,6 +127,17 @@ export function EquipoSettingsSection({ visible }: { visible: boolean }) {
                 </select>
               ) : (
                 <span className="text-sm text-muted-foreground">{ROLE_LABEL[m.role]}</span>
+              )}
+              {isOwner && !m.isMe && m.role !== "owner" && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  loading={resetting === m.membershipId}
+                  disabled={resetting !== null}
+                  onClick={() => reset(m.membershipId, m.name ?? m.email ?? "esta persona")}
+                >
+                  Restablecer clave
+                </Button>
               )}
               {canRemove && (
                 <Button
@@ -148,6 +176,31 @@ export function EquipoSettingsSection({ visible }: { visible: boolean }) {
           </div>
         </div>
       )}
+      <Dialog open={temporary !== null} onOpenChange={(open) => !open && setTemporary(null)}>
+        <DialogPopup>
+          <DialogHeader>
+            <DialogTitle>Contraseña temporal</DialogTitle>
+            <DialogDescription>Entrégasela a {temporary?.who}. No se volverá a mostrar.</DialogDescription>
+          </DialogHeader>
+          <DialogPanel>
+            <p className="select-all rounded-lg border bg-muted px-4 py-3 text-center font-mono text-lg tracking-widest">{temporary?.password}</p>
+          </DialogPanel>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() =>
+                navigator.clipboard
+                  .writeText(temporary?.password ?? "")
+                  .then(() => toastManager.add({ type: "success", title: "Copiada" }))
+                  .catch((err) => fail("No se pudo copiar", err))
+              }
+            >
+              Copiar
+            </Button>
+            <Button onClick={() => setTemporary(null)}>Listo</Button>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
     </section>
   );
 }

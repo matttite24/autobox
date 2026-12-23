@@ -13,7 +13,7 @@ import { OrgProvider } from "@/components/providers/org-provider";
 
 export const metadata: Metadata = {
   title: "Autobox",
-  description: "Sistema de gestión para talleres automotrices",
+  description: "Sistema de gestión de talleres",
 };
 
 export default function RootLayout({

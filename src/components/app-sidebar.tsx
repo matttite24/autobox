@@ -36,7 +36,7 @@ import {
   Sun01Icon,
   ComputerIcon,
   ArrowDown01Icon,
-  Wrench01Icon,
+  Settings03Icon,
 } from "hugeicons-react";
 import Link from "next/link";
 import { NEW_SHORTCUT_EVENT } from "@/lib/shortcuts";
@@ -352,7 +352,7 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
                 render={
                   <button type="button" className={cn(getButtonClass(false), "relative")} aria-label={`Taller ${org?.name ?? ""}. Cambiar de taller${notificationCount > 0 ? `. ${notificationCount} notificaciones` : ""}`}>
                     <div className="relative m-px flex aspect-square size-[18px] shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
-                      <Wrench01Icon className="size-2.5" strokeWidth={1.75} />
+                      <Settings03Icon className="size-2.5" strokeWidth={1.75} />
                       {notificationCount > 0 && (
                         <span className="absolute -right-1.5 -top-1.5 flex size-3.5 items-center justify-center rounded-full bg-destructive text-3xs font-bold text-white ring-1 ring-sidebar">
                           {notificationCount > 9 ? "9+" : notificationCount}

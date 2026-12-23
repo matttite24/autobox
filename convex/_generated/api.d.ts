@@ -33,6 +33,7 @@ import type * as lib_transactions from "../lib/transactions.js";
 import type * as notifications from "../notifications.js";
 import type * as onboarding from "../onboarding.js";
 import type * as organizations from "../organizations.js";
+import type * as passwords from "../passwords.js";
 import type * as payment_networks from "../payment_networks.js";
 import type * as payroll from "../payroll.js";
 import type * as purchases from "../purchases.js";
@@ -79,6 +80,7 @@ declare const fullApi: ApiFromModules<{
   notifications: typeof notifications;
   onboarding: typeof onboarding;
   organizations: typeof organizations;
+  passwords: typeof passwords;
   payment_networks: typeof payment_networks;
   payroll: typeof payroll;
   purchases: typeof purchases;

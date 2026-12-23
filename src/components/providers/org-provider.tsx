@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery, useConvexAuth } from "convex/react";
+import { useQuery, useConvexAuth } from "convex/react";
 import { api } from "@convex/_generated/api";
 import { Id } from "@convex/_generated/dataModel";
 
@@ -20,6 +20,8 @@ interface OrgContextType {
   orgs: OrgSummary[];
   setOrgId: (id: Id<"organizations">) => void;
   isLoading: boolean;
+  /** Sesión iniciada pero sin ningún taller: debe pasar por /onboarding. */
+  needsOnboarding: boolean;
 }
 
 const OrgContext = createContext<OrgContextType>({
@@ -28,6 +30,7 @@ const OrgContext = createContext<OrgContextType>({
   orgs: [],
   setOrgId: () => {},
   isLoading: true,
+  needsOnboarding: false,
 });
 
 export function useOrg() {
@@ -39,37 +42,11 @@ const STORAGE_KEY = "autobox.activeOrgId";
 export function OrgProvider({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, isLoading: isAuthLoading } = useConvexAuth();
   const [storedId, setStoredId] = useState<string | null>(null);
-  const [ready, setReady] = useState(false);
 
   const orgs = useQuery(api.organizations.listMine, isAuthenticated ? {} : "skip");
-  const initDefaultOrg = useMutation(api.organizations.initDefaultOrg);
-  const acceptPending = useMutation(api.organizations.acceptPendingInvitations);
-
   useEffect(() => {
     setStoredId(localStorage.getItem(STORAGE_KEY));
   }, []);
-
-  // Aplica invitaciones pendientes al correo del usuario y, si aún no tiene taller, crea uno por defecto.
-  useEffect(() => {
-    if (!isAuthenticated) {
-      setReady(false);
-      return;
-    }
-    let mounted = true;
-    (async () => {
-      try {
-        await acceptPending();
-        await initDefaultOrg();
-      } catch (error) {
-        console.error("Error initializing organization:", error);
-      } finally {
-        if (mounted) setReady(true);
-      }
-    })();
-    return () => {
-      mounted = false;
-    };
-  }, [isAuthenticated, acceptPending, initDefaultOrg]);
 
   const setOrgId = useCallback((id: Id<"organizations">) => {
     localStorage.setItem(STORAGE_KEY, id);
@@ -85,9 +62,10 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
       role: active?.role ?? null,
       orgs: list,
       setOrgId,
-      isLoading: isAuthLoading || (isAuthenticated && (!ready || orgs === undefined || !active)),
+      isLoading: isAuthLoading || (isAuthenticated && (orgs === undefined || !active)),
+      needsOnboarding: isAuthenticated && orgs !== undefined && orgs.length === 0,
     };
-  }, [orgs, storedId, setOrgId, isAuthLoading, isAuthenticated, ready]);
+  }, [orgs, storedId, setOrgId, isAuthLoading, isAuthenticated]);
 
   return <OrgContext.Provider value={value}>{children}</OrgContext.Provider>;
 }

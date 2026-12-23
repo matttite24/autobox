@@ -52,7 +52,7 @@ export const listInvitations = query({
 
 /**
  * Si el correo ya tiene cuenta, lo agrega al taller de inmediato; si no, deja una invitación
- * que se aplica cuando se registre con ese correo.
+ * que podrá aceptar al registrarse con ese correo.
  */
 export const invite = mutation({
   args: { orgId: v.id("organizations"), email: v.string(), role: roleValidator },
@@ -79,6 +79,12 @@ export const invite = mutation({
         .first();
       if (existing) throw new ConvexError("Esa persona ya es parte del taller");
       await ctx.db.insert("memberships", { userId: user._id, orgId: args.orgId, role: args.role });
+      // Si quedaba una invitación sin usar (creó su propio taller), ya no hace falta
+      const stale = await ctx.db
+        .query("invitations")
+        .withIndex("by_org_and_email", (q) => q.eq("orgId", args.orgId).eq("email", email))
+        .first();
+      if (stale) await ctx.db.delete(stale._id);
       return { status: "added" as const };
     }
 
