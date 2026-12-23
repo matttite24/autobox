@@ -23,6 +23,7 @@ import type * as lib_installments from "../lib/installments.js";
 import type * as lib_invitations from "../lib/invitations.js";
 import type * as lib_limits from "../lib/limits.js";
 import type * as lib_money from "../lib/money.js";
+import type * as lib_passwordHash from "../lib/passwordHash.js";
 import type * as lib_purchaseTax from "../lib/purchaseTax.js";
 import type * as lib_searchText from "../lib/searchText.js";
 import type * as lib_stock from "../lib/stock.js";
@@ -68,6 +69,7 @@ declare const fullApi: ApiFromModules<{
   "lib/invitations": typeof lib_invitations;
   "lib/limits": typeof lib_limits;
   "lib/money": typeof lib_money;
+  "lib/passwordHash": typeof lib_passwordHash;
   "lib/purchaseTax": typeof lib_purchaseTax;
   "lib/searchText": typeof lib_searchText;
   "lib/stock": typeof lib_stock;
