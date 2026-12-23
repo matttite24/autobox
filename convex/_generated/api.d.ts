@@ -43,6 +43,7 @@ import type * as passwords from "../passwords.js";
 import type * as payment_networks from "../payment_networks.js";
 import type * as payroll from "../payroll.js";
 import type * as purchases from "../purchases.js";
+import type * as reconciliations from "../reconciliations.js";
 import type * as reports from "../reports.js";
 import type * as sales from "../sales.js";
 import type * as search from "../search.js";
@@ -96,6 +97,7 @@ declare const fullApi: ApiFromModules<{
   payment_networks: typeof payment_networks;
   payroll: typeof payroll;
   purchases: typeof purchases;
+  reconciliations: typeof reconciliations;
   reports: typeof reports;
   sales: typeof sales;
   search: typeof search;

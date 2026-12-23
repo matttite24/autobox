@@ -1,0 +1,83 @@
+"use client";
+
+import { useState } from "react";
+import { useQuery } from "convex/react";
+import { api } from "@convex/_generated/api";
+import type { Id } from "@convex/_generated/dataModel";
+import * as money from "@convex/lib/money";
+import { Add01Icon } from "hugeicons-react";
+import { AppHeader } from "@/components/app-header";
+import { useOrg } from "@/components/providers/org-provider";
+import { NewReconciliationDialog } from "@/components/finanzas/new-reconciliation-dialog";
+import { monthLabel, ReconciliationView } from "@/components/finanzas/reconciliation-view";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+
+export default function ConciliacionPage() {
+  const { orgId } = useOrg();
+  const [selected, setSelected] = useState<Id<"bank_reconciliations"> | null>(null);
+  const [creating, setCreating] = useState(false);
+  const rows = useQuery(api.reconciliations.list, orgId ? { orgId } : "skip");
+
+  return (
+    <div className="flex h-[100dvh] w-full min-w-0 flex-col overflow-hidden">
+      <AppHeader title="Conciliación" mobileTitle="Conciliación">
+        <Button size="sm" onClick={() => setCreating(true)}>
+          <Add01Icon className="size-4" />
+          <span className="hidden sm:inline">Nueva conciliación</span>
+        </Button>
+      </AppHeader>
+
+      <main className="min-h-0 flex-1 overflow-auto p-4 sm:p-6">
+        {selected ? (
+          <ReconciliationView id={selected} onBack={() => setSelected(null)} />
+        ) : rows === undefined ? null : rows.length === 0 ? (
+          <p className="py-16 text-center text-sm text-muted-foreground">
+            Todavía no hay conciliaciones. Crea una con tu estado de cuenta a la mano.
+          </p>
+        ) : (
+          <div className="rounded-xl border bg-background">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Mes</TableHead>
+                  <TableHead>Cuenta</TableHead>
+                  <TableHead className="text-right">Saldo del estado</TableHead>
+                  <TableHead className="text-right">Diferencia</TableHead>
+                  <TableHead className="text-right">Estado</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((row) => (
+                  <TableRow key={row._id} className="cursor-pointer" onClick={() => setSelected(row._id)}>
+                    <TableCell className="font-medium">
+                      <button type="button" className="text-left">{monthLabel(row.year, row.month)}</button>
+                    </TableCell>
+                    <TableCell>{row.bankName}</TableCell>
+                    <TableCell className="text-right tabular-nums">{money.format(row.closingBalance)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{money.format(row.difference)}</TableCell>
+                    <TableCell className="text-right">
+                      <Badge variant={row.status === "Cerrada" ? "default" : "outline"}>{row.status}</Badge>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+      </main>
+
+      {creating && orgId && (
+        <NewReconciliationDialog
+          orgId={orgId}
+          onClose={() => setCreating(false)}
+          onCreated={(id) => {
+            setCreating(false);
+            setSelected(id);
+          }}
+        />
+      )}
+    </div>
+  );
+}

@@ -18,6 +18,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import * as money from "@convex/lib/money";
+import { toastManager } from "@/components/ui/toast";
+import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 
 type FinanceTransaction = {
   id: string;
@@ -204,7 +206,7 @@ export function TransactionDetailsSheet({
                 <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                   Cerrar
                 </Button>
-                {transaction.method === "Banco" && transaction.status !== "Anulada" ? (
+                {canAnnul(transaction) ? (
                   <ReversalButton transactionId={transaction.id} />
                 ) : null}
               </div>
@@ -216,8 +218,16 @@ export function TransactionDetailsSheet({
   );
 }
 
+/** Solo lo registrado en Finanzas: lo demás se anula desde su documento. */
+function canAnnul(tx: FinanceTransaction) {
+  if (tx.status === "Anulada" || tx.description.startsWith("Reversa de:")) return false;
+  if (tx.sourceModule && ["ordenes", "ventas", "compras"].includes(tx.sourceModule)) return false;
+  // Pagos de nómina y apertura/cierre de caja llevan referencia; los movimientos manuales y anticipos, no
+  return tx.kind === "Liquidación" || !tx.sourceId;
+}
+
 function ReversalButton({ transactionId }: { transactionId: string }) {
-  const reverseTransaction = useMutation(api.finances.reverseTransaction);
+  const reverseTransaction = useMutation(api.finances.annulMovement);
   const [reversing, setReversing] = useState(false);
 
   const handleReverse = async () => {
@@ -225,6 +235,8 @@ function ReversalButton({ transactionId }: { transactionId: string }) {
     setReversing(true);
     try {
       await reverseTransaction({ transactionId: transactionId as Id<"finance_transactions"> });
+    } catch (error) {
+      toastManager.add({ type: "error", title: "No se pudo anular", description: errorMessage(error, "Inténtalo de nuevo.") });
     } finally {
       setReversing(false);
     }
@@ -232,7 +244,7 @@ function ReversalButton({ transactionId }: { transactionId: string }) {
 
   return (
     <Button type="button" variant="destructive" disabled={reversing} onClick={handleReverse}>
-      {reversing ? "Revirtiendo..." : "Revertir"}
+      {reversing ? "Anulando..." : "Anular"}
     </Button>
   );
 }

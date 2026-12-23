@@ -1,6 +1,7 @@
 import { mutation, query, type MutationCtx } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { Id } from "./_generated/dataModel";
+import { api } from "./_generated/api";
 import { requireOrgAccess, requireDocAccess } from "./access";
 import * as money from "./lib/money";
 import { isLiveTransaction, REVERSAL_PREFIX } from "./lib/transactions";
@@ -172,7 +173,7 @@ async function recordPaymentNetworkLiquidation(
   },
 ) {
   const network = await ctx.db.get(args.paymentNetworkId);
-  if (!network) {
+  if (!network || network.orgId !== args.orgId) {
     throw new ConvexError("La red de cobro no existe.");
   }
   if (network.status !== "Activo") {
@@ -180,7 +181,7 @@ async function recordPaymentNetworkLiquidation(
   }
 
   const bank = await ctx.db.get(args.bankId);
-  if (!bank) {
+  if (!bank || bank.orgId !== args.orgId) {
     throw new ConvexError("La cuenta bancaria no existe.");
   }
 
@@ -317,6 +318,10 @@ export const reverseTransaction = mutation({
     if (tx.status === "Anulada" || tx.reversedById || tx.reversalOfId) {
       throw new ConvexError("El movimiento ya fue anulado.");
     }
+    const reconciliation = tx.reconciliationId ? await ctx.db.get(tx.reconciliationId) : null;
+    if (reconciliation?.status === "Cerrada") {
+      throw new ConvexError("El movimiento está en una conciliación cerrada. Reábrela antes de anularlo.");
+    }
 
     const now = Date.now();
     const openSessionId = await getOpenSessionId(ctx, tx.orgId);
@@ -355,12 +360,46 @@ export const reverseTransaction = mutation({
       await adjustBankBalance(ctx, tx.bankId, delta);
     }
 
+    // Una liquidación anulada devuelve el dinero a la red de cobro
+    if (tx.paymentNetworkId && tx.kind === "Liquidación") {
+      await adjustPaymentNetworkBalance(ctx, tx.paymentNetworkId, tx.amount);
+    }
+
     if (tx.paymentNetworkId && tx.method === "Tarjeta") {
       const networkDelta = tx.flow === "Ingreso" ? -(tx.netAmount ?? tx.amount) : (tx.netAmount ?? tx.amount);
       await adjustPaymentNetworkBalance(ctx, tx.paymentNetworkId, networkDelta);
     }
 
     return resultId;
+  },
+});
+
+/**
+ * Anular desde la pantalla de Finanzas: solo lo que se registró ahí. Los cobros y pagos de órdenes, ventas,
+ * compras y nómina se anulan desde su documento, para que no quede como pagado sin dinero.
+ */
+export const annulMovement = mutation({
+  args: { transactionId: v.id("finance_transactions") },
+  handler: async (ctx, args): Promise<Id<"finance_transactions">> => {
+    const { doc: tx } = await requireDocAccess(ctx, "finance_transactions", args.transactionId);
+    if (tx.sourceModule && ["ordenes", "ventas", "compras"].includes(tx.sourceModule)) {
+      throw new ConvexError(`Este movimiento viene de ${tx.sourceModule}: quita el pago desde ese documento.`);
+    }
+    if (tx.sourceModule === "nomina" && tx.sourceId) throw new ConvexError("Este pago se anula desde Nómina.");
+    if (tx.source === "Caja diaria" && tx.sourceId) throw new ConvexError("La apertura y el cierre de caja no se anulan.");
+    if (tx.method === "Efectivo") {
+      const openSessionId = await getOpenSessionId(ctx, tx.orgId);
+      if (!openSessionId) throw new ConvexError("Abre la caja para anular un movimiento en efectivo.");
+    }
+    if (tx.kind === "Anticipo") {
+      const advance = (await ctx.db.query("salary_advances").withIndex("by_org_and_status", (q) => q.eq("orgId", tx.orgId)).collect())
+        .find((a) => a.financeTransactionId === tx._id);
+      if (advance && advance.status !== "Pendiente" && advance.status !== "Anulado") {
+        throw new ConvexError("El anticipo ya está en una nómina: quítalo de ahí primero.");
+      }
+      if (advance) await ctx.db.patch(advance._id, { status: "Anulado", updatedAt: Date.now() });
+    }
+    return await ctx.runMutation(api.finances.reverseTransaction, args);
   },
 });
 
@@ -632,6 +671,10 @@ export const createTransaction = mutation({
     if ((args.method === "Banco" || args.method === "Transferencia") && !args.bankId) {
       throw new ConvexError("Selecciona una cuenta bancaria.");
     }
+    if (args.bankId && (await ctx.db.get(args.bankId))?.orgId !== args.orgId) {
+      throw new ConvexError("Cuenta bancaria no válida para este taller.");
+    }
+    const amount = money.round(args.amount);
     const now = Date.now();
     const txId = await ctx.db.insert("finance_transactions", {
       orgId: args.orgId,
@@ -639,7 +682,7 @@ export const createTransaction = mutation({
       kind: args.kind,
       flow: args.flow,
       method: args.method,
-      amount: args.amount,
+      amount,
       description: args.description,
       source: args.source,
       sourceModule: args.kind === "Anticipo" ? "nomina" : "manual",
@@ -657,7 +700,7 @@ export const createTransaction = mutation({
         orgId: args.orgId,
         workerId: args.workerId,
         financeTransactionId: txId,
-        amount: args.amount,
+        amount,
         status: "Pendiente",
         requestedAt: args.confirmedAt ?? now,
         createdAt: now,
@@ -666,7 +709,7 @@ export const createTransaction = mutation({
     }
 
     if (args.bankId) {
-      const delta = args.flow === "Ingreso" ? args.amount : -args.amount;
+      const delta = args.flow === "Ingreso" ? amount : -amount;
       await adjustBankBalance(ctx, args.bankId, delta);
     }
 

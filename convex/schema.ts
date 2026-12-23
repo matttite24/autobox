@@ -126,6 +126,7 @@ export default defineSchema({
     bankId: v.optional(v.id("banks")),
     paymentNetworkId: v.optional(v.id("payment_networks")),
     paymentId: v.optional(v.string()),
+    reconciliationId: v.optional(v.id("bank_reconciliations")), // Marcado en la conciliación bancaria
     grossAmount: v.optional(v.number()),
     commissionRate: v.optional(v.number()),
     commissionAmount: v.optional(v.number()),
@@ -151,6 +152,8 @@ export default defineSchema({
     reversalOfId: v.optional(v.id("finance_transactions")),
     reversedById: v.optional(v.id("finance_transactions")),
   })
+    .index("by_bank_confirmedAt", ["bankId", "confirmedAt"])
+    .index("by_reconciliation", ["reconciliationId"])
     .index("by_org_and_confirmedAt", ["orgId", "confirmedAt"])
     .index("by_org_and_sessionId", ["orgId", "sessionId"])
     .index("by_org_and_sourceModule", ["orgId", "sourceModule"]),
@@ -167,6 +170,24 @@ export default defineSchema({
   })
     .index("by_org", ["orgId"])
     .index("by_org_and_status", ["orgId", "status"]),
+
+  // Conciliación mensual de una cuenta contra su estado de cuenta
+  bank_reconciliations: defineTable({
+    orgId: v.id("organizations"),
+    bankId: v.id("banks"),
+    year: v.number(),
+    month: v.number(),
+    from: v.number(),
+    to: v.number(),
+    openingBalance: v.number(),
+    closingBalance: v.number(),
+    status: v.union(v.literal("Abierta"), v.literal("Cerrada")),
+    closedAt: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_org", ["orgId"])
+    .index("by_bank_period", ["bankId", "year", "month"]),
 
   banks: defineTable({
     orgId: v.id("organizations"),

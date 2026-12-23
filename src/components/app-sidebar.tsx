@@ -80,6 +80,7 @@ const HISTORIAL_SUB = [
 
 const FINANZAS_SUB = [
   { title: "Movimientos", url: "/finanzas" },
+  { title: "Conciliación", url: "/finanzas/conciliacion" },
   { title: "Nómina",      url: "/nomina" },
 ];
 
