@@ -227,12 +227,6 @@ export const upsertSettings = mutation({
       updatedAt: v.number(),
     }))),
     blockTemplates: v.optional(v.string()),
-    datilApiKey: v.optional(v.string()),
-    datilCertPassword: v.optional(v.string()),
-    datilAmbiente: v.optional(v.union(v.literal(1), v.literal(2))),
-    datilEstablecimiento: v.optional(v.string()),
-    datilPuntoEmision: v.optional(v.string()),
-    datilObligadoContabilidad: v.optional(v.union(v.literal("SI"), v.literal("NO"))),
     allowNegativeStock: v.optional(v.boolean()),
     assetConfig: v.optional(v.object({
       assetLabel: v.string(),
@@ -277,12 +271,6 @@ export const upsertSettings = mutation({
       saleTemplate: args.saleTemplate,
       templates: args.templates,
       blockTemplates: args.blockTemplates,
-      datilApiKey: args.datilApiKey,
-      datilCertPassword: args.datilCertPassword,
-      datilAmbiente: args.datilAmbiente,
-      datilEstablecimiento: args.datilEstablecimiento,
-      datilPuntoEmision: args.datilPuntoEmision,
-      datilObligadoContabilidad: args.datilObligadoContabilidad,
       allowNegativeStock: args.allowNegativeStock,
       assetConfig: args.assetConfig,
       updatedAt: now,
@@ -301,38 +289,3 @@ export const upsertSettings = mutation({
   },
 });
 
-export const upsertDatilConfig = mutation({
-  args: {
-    orgId: v.id("organizations"),
-    datilApiKey: v.optional(v.string()),
-    datilCertPassword: v.optional(v.string()),
-    datilAmbiente: v.optional(v.union(v.literal(1), v.literal(2))),
-    datilEstablecimiento: v.optional(v.string()),
-    datilPuntoEmision: v.optional(v.string()),
-    datilObligadoContabilidad: v.optional(v.union(v.literal("SI"), v.literal("NO"))),
-  },
-  handler: async (ctx, args) => {
-    await requireOrgAccess(ctx, args.orgId);
-    const existing = await ctx.db
-      .query("organization_settings")
-      .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
-      .first();
-
-    const patch = {
-      datilApiKey: args.datilApiKey,
-      datilCertPassword: args.datilCertPassword,
-      datilAmbiente: args.datilAmbiente,
-      datilEstablecimiento: args.datilEstablecimiento,
-      datilPuntoEmision: args.datilPuntoEmision,
-      datilObligadoContabilidad: args.datilObligadoContabilidad,
-      updatedAt: Date.now(),
-    };
-
-    if (existing) {
-      return await ctx.db.patch(existing._id, patch);
-    }
-
-    // No settings doc yet — create a minimal one
-    throw new ConvexError("Primero guarda los ajustes generales de la organización.");
-  },
-});

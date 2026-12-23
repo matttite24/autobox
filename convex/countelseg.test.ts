@@ -1,0 +1,199 @@
+import { convexTest } from "convex-test";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { api, internal } from "./_generated/api";
+import { armarFactura, fechaEcuador } from "./countelseg/calculo";
+import schema from "./schema";
+
+const modules = import.meta.glob("./**/*.ts");
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+async function setup(ambiente: "PRUEBAS" | "PRODUCCION" = "PRODUCCION") {
+  const t = convexTest(schema, modules);
+  const ids = await t.run(async (ctx) => {
+    const userId = await ctx.db.insert("users", { email: "duena@taller.com" });
+    const orgId = await ctx.db.insert("organizations", { name: "Uno" });
+    await ctx.db.insert("memberships", { userId, orgId, role: "owner" });
+    const workerId = await ctx.db.insert("users", { email: "empleado@taller.com" });
+    await ctx.db.insert("memberships", { userId: workerId, orgId, role: "member" });
+    const clientId = await ctx.db.insert("clients", { orgId, name: "Ana Paz", documentId: "0102030405", type: "Cliente" });
+    const saleId = await ctx.db.insert("sales", {
+      orgId, number: 7, clientId, clientName: "Ana Paz", status: "Pendiente",
+      items: [{ id: "1", type: "part", description: "Aceite", quantity: 2, unitPrice: 10, total: 20 }],
+      payments: [{ id: "p", amount: 23, method: "Efectivo", date: 0 }],
+      createdAt: 0, updatedAt: 0,
+    } as never);
+    return { userId, workerId, orgId, saleId };
+  });
+  const owner = t.withIdentity({ subject: `${ids.userId}|s` });
+  const worker = t.withIdentity({ subject: `${ids.workerId}|s` });
+  await owner.mutation(api.countelseg.publico.saveConfig, { orgId: ids.orgId, ambiente, establecimiento: "001", puntoEmision: "001", token: "secreto" });
+  const emitir = () => worker.mutation(api.countelseg.publico.emitir, { sourceType: "venta", sourceId: ids.saleId });
+  const factura = () => t.run((ctx) => ctx.db.query("countelseg_invoices").collect());
+  const venta = () => t.run((ctx) => ctx.db.get(ids.saleId));
+  return { t, owner, worker, emitir, factura, venta, ...ids };
+}
+
+const respuesta = (status: number, body: unknown) => new Response(typeof body === "string" ? body : JSON.stringify(body), { status });
+
+test("el token no vuelve al navegador y solo el propietario configura", async () => {
+  const { worker, orgId } = await setup();
+  const config = await worker.query(api.countelseg.publico.config, { orgId });
+  expect(JSON.stringify(config)).not.toContain("secreto");
+  expect(config).toMatchObject({ hasToken: true, isOwner: false });
+  await expect(worker.mutation(api.countelseg.publico.saveConfig, { orgId, ambiente: "PRUEBAS", establecimiento: "001", puntoEmision: "001" })).rejects.toThrow("propietario");
+});
+
+test("doble clic y doble ejecución: un solo POST; en producción sin referencia", async () => {
+  const { t, emitir, factura, venta } = await setup();
+  const post = vi.fn(async () => respuesta(202, { result: "ok", id: 15, serie: "001001", numero: "000000001", total: 23 }));
+  vi.stubGlobal("fetch", post);
+  const id = await emitir();
+  expect(await emitir()).toBe(id);
+  await t.action(internal.countelseg.facturas.enviar, { id });
+  await t.action(internal.countelseg.facturas.enviar, { id });
+  expect(post).toHaveBeenCalledTimes(1);
+  const init = (post.mock.calls[0] as unknown as [string, RequestInit])[1];
+  expect(init.headers).not.toHaveProperty("Idempotency-Key");
+  expect(JSON.parse(init.body as string)).not.toHaveProperty("referencia");
+  expect((await factura())[0]).toMatchObject({ estado: "PENDIENTE", apiId: 15 });
+  expect((await venta())?.facturacionStatus).toBe("enviada");
+});
+
+test.each([
+  ["500", () => respuesta(500, { result: "fail" })],
+  ["502 con HTML", () => respuesta(502, "<html>")],
+  ["202 sin id", () => respuesta(202, { result: "ok" })],
+  ["corte de red", () => Promise.reject(new Error("timeout"))],
+])("%s queda INCIERTA, sin segundo POST", async (_, reply) => {
+  const { t, emitir, factura, venta, owner } = await setup();
+  const post = vi.fn(reply as () => Promise<Response>);
+  vi.stubGlobal("fetch", post);
+  const id = await emitir();
+  await t.action(internal.countelseg.facturas.enviar, { id });
+  vi.advanceTimersByTime(60 * 60 * 1000);
+  await t.mutation(internal.countelseg.facturas.procesarVencidas, {});
+  expect(await emitir()).toBe(id);
+  expect(post).toHaveBeenCalledTimes(1);
+  expect((await factura())[0].estado).toBe("INCIERTA");
+  expect((await venta())?.facturacionStatus).toBe("enviando");
+  // Solo al descartarla tras revisar se puede intentar de nuevo
+  await owner.mutation(api.countelseg.publico.descartar, { id, nota: "No aparece en el portal" });
+  expect(await emitir()).not.toBe(id);
+});
+
+test("rechazo confirmado permite otro intento; interrumpido queda INCIERTA", async () => {
+  const { t, emitir, factura } = await setup();
+  vi.stubGlobal("fetch", vi.fn(async () => respuesta(409, { result: "fail", mensaje: "Sin cupo" })));
+  const first = await emitir();
+  await t.action(internal.countelseg.facturas.enviar, { id: first });
+  expect((await factura())[0]).toMatchObject({ estado: "RECHAZADA", mensaje: "Sin cupo" });
+  const second = await emitir();
+  expect(second).not.toBe(first);
+  await t.mutation(internal.countelseg.facturas.reclamar, { id: second });
+  vi.advanceTimersByTime(10 * 60 * 1000);
+  await t.mutation(internal.countelseg.facturas.procesarVencidas, {});
+  expect((await factura())[1].estado).toBe("INCIERTA");
+});
+
+test("autorizada con error de correo: guarda PDF y XML; las pruebas no marcan la venta", async () => {
+  const { t, emitir, factura, venta } = await setup("PRUEBAS");
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (url.endsWith("/factura")) return respuesta(202, { result: "ok", id: 3, total: 23, ambiente: "PRUEBAS" });
+    if (url.endsWith("/estado")) return respuesta(200, { estado: "ERROR_CORREO", clave_acceso: "123" });
+    return respuesta(200, "archivo");
+  }));
+  const id = await emitir();
+  await t.action(internal.countelseg.facturas.enviar, { id });
+  await t.action(internal.countelseg.facturas.consultar, { id });
+  const [f] = await factura();
+  expect(f).toMatchObject({ estado: "ERROR_CORREO", claveAcceso: "123" });
+  expect(f.pdfId && f.xmlId).toBeTruthy();
+  expect((await venta())?.facturacionStatus).toBeUndefined();
+});
+
+test("armado: fecha de Ecuador, rebajas en porcentaje, consumidor final y pagos", () => {
+  expect(fechaEcuador(Date.UTC(2026, 2, 6, 3, 0))).toBe("2026-03-05");
+  const base = { establecimiento: "001", puntoEmision: "001", ahora: 0, tasaIva: 15, referencia: "VTA-0001", lineas: [{ description: "Mano de obra", quantity: 1, unitPrice: 20, total: 18 }], pagos: [{ method: "Transferencia", amount: 20.7 }] };
+  const { payload, total } = armarFactura({ ...base, cliente: { name: "Ana", documentId: "0102030405001" } });
+  expect(total).toBe(20.7);
+  expect(payload.items[0]).toMatchObject({ precio: 20, descuento: 10, codigo_iva: 4 });
+  expect(payload.items[0].codigo_principal).toMatch(/^SRV-/);
+  expect(payload.cliente.tipo_identificacion).toBe("04");
+  expect(payload.pagos[0].forma_pago).toBe("20");
+  expect(() => armarFactura({ ...base, pagos: [] })).toThrow("sumar el total");
+  expect(() => armarFactura({ ...base, lineas: [{ description: "x", quantity: 1, unitPrice: 60, total: 60 }], pagos: [{ method: "Efectivo", amount: 69 }] })).toThrow("identificar al cliente");
+});
+
+async function autorizada(cliente?: string) {
+  const s = await setup("PRUEBAS");
+  if (cliente === "final") await s.t.run(async (ctx) => { const v = await ctx.db.get(s.saleId); await ctx.db.patch(v!.clientId!, { documentId: undefined }); });
+  const posts: { headers: Record<string, string>; body: any }[] = [];
+  const nota = { reply: () => respuesta(202, { result: "ok", id: 90, total: 11.5 }) as Response | Promise<Response> };
+  let registradas: unknown[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+    if (url.endsWith("/factura")) return respuesta(202, { result: "ok", id: 3, total: 23, ambiente: "PRUEBAS" });
+    if (url.endsWith("/factura/3/estado")) return respuesta(200, { estado: "AUTORIZADO" });
+    if (url.endsWith("/disponible")) return respuesta(200, { puede_emitir: true, saldo_acreditable: 23, lineas: [{ detalle_id: 8, codigo_principal: "x", cantidad_disponible: 2 }], notas_credito: registradas });
+    if (url.endsWith("/nota-credito")) {
+      posts.push({ headers: init.headers as Record<string, string>, body: JSON.parse(init.body as string) });
+      return nota.reply();
+    }
+    return respuesta(200, "archivo");
+  }));
+  const invoiceId = await s.emitir();
+  await s.t.action(internal.countelseg.facturas.enviar, { id: invoiceId });
+  await s.t.action(internal.countelseg.facturas.consultar, { id: invoiceId });
+  const emitirNota = (cantidad = 1) => s.worker.action(api.countelseg.notas.emitir, { invoiceId, motivo: "Devolución", devolucionTotal: false, lineas: [{ detalleId: 8, cantidad }] });
+  const notas = () => s.t.run((ctx) => ctx.db.query("countelseg_credit_notes").collect());
+  return { ...s, invoiceId, emitirNota, notas, posts, nota, setRegistradas: (r: unknown[]) => (registradas = r) };
+}
+
+test("nota de crédito: valida cantidades, va sin precios y no admite dos a la vez", async () => {
+  const { t, emitirNota, notas, posts } = await autorizada();
+  await expect(emitirNota(3)).rejects.toThrow("supera");
+  await emitirNota();
+  await expect(emitirNota()).rejects.toThrow("en proceso");
+  const [n] = await notas();
+  await t.action(internal.countelseg.notas.enviar, { id: n._id });
+  await t.action(internal.countelseg.notas.enviar, { id: n._id });
+  expect(posts).toHaveLength(1);
+  expect(posts[0].body).toMatchObject({ factura_id: 3, items: [{ detalle_id: 8, cantidad: 1 }], referencia: n.referencia });
+  expect(posts[0].headers["Idempotency-Key"]).toBe(n.referencia);
+  expect(JSON.stringify(posts[0].body)).not.toContain("precio");
+  expect((await notas())[0]).toMatchObject({ estado: "PENDIENTE", apiId: 90 });
+});
+
+test("una nota queda por revisar hasta que alguien confirma stock y dinero", async () => {
+  const { worker, invoiceId, emitirNota } = await autorizada();
+  const id = await emitirNota();
+  const ver = () => worker.query(api.countelseg.notas.deFactura, { invoiceId });
+  expect((await ver())[0]).toMatchObject({ porRevisar: true, devuelto: [{ cantidad: 1 }] });
+  await worker.mutation(api.countelseg.notas.marcarRevisada, { id });
+  expect((await ver())[0].porRevisar).toBe(false);
+});
+
+test("consumidor final no admite nota de crédito", async () => {
+  const { emitirNota } = await autorizada("final");
+  await expect(emitirNota()).rejects.toThrow("consumidor final");
+});
+
+test("nota dudosa: se reenvía con la misma referencia solo si consta que no está", async () => {
+  const { t, owner, emitirNota, notas, posts, nota, setRegistradas } = await autorizada();
+  nota.reply = () => respuesta(409, { result: "fail", mensaje: "Referencia en proceso" });
+  await emitirNota();
+  const [n] = await notas();
+  await t.action(internal.countelseg.notas.enviar, { id: n._id });
+  expect((await notas())[0].estado).toBe("INCIERTA");
+  setRegistradas([{ id: 1 }]); // sin referencia: no se puede saber
+  await expect(owner.action(api.countelseg.notas.verificar, { id: n._id })).rejects.toThrow("No se puede saber");
+  setRegistradas([]);
+  nota.reply = () => respuesta(200, { repetida: true, id: 91 });
+  await owner.action(api.countelseg.notas.verificar, { id: n._id });
+  await t.action(internal.countelseg.notas.enviar, { id: n._id });
+  expect(posts[1].body.referencia).toBe(posts[0].body.referencia);
+  expect((await notas())[0]).toMatchObject({ estado: "PENDIENTE", apiId: 91 });
+});

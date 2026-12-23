@@ -1,5 +1,5 @@
 import { v, ConvexError } from "convex/values";
-import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
+import { mutation, query } from "./_generated/server";
 import { api } from "./_generated/api";
 import { requireOrgAccess, requireDocAccess } from "./access";
 import * as money from "./lib/money";
@@ -294,17 +294,6 @@ export const getById = query({
   },
 });
 
-export const getForFacturacion = internalQuery({
-  args: { id: v.id("work_orders") },
-  handler: async (ctx, args) => {
-    const order = await ctx.db.get(args.id);
-    if (!order) return null;
-    const client = await ctx.db.get(order.clientId);
-    const vehicle = order.vehicleId ? await ctx.db.get(order.vehicleId) : null;
-    return { order, client, vehicle };
-  },
-});
-
 export const getByVehicle = query({
   args: {
     orgId: v.id("organizations"),
@@ -437,35 +426,6 @@ export const assignWorker = mutation({
     if (args.assignedWorkerId !== undefined) patch.assignedWorkerId = args.assignedWorkerId ?? undefined;
     if (args.estimatedDeliveryDate !== undefined) patch.estimatedDeliveryDate = args.estimatedDeliveryDate ?? undefined;
     return await ctx.db.patch(args.id, patch);
-  },
-});
-
-export const setFacturacionState = internalMutation({
-  args: {
-    id: v.id("work_orders"),
-    facturacionStatus: v.union(
-      v.literal("pendiente"),
-      v.literal("enviando"),
-      v.literal("enviada"),
-      v.literal("error")
-    ),
-    facturacionLabel: v.optional(v.string()),
-    datilInvoiceId: v.optional(v.string()),
-    datilInvoiceUrl: v.optional(v.string()),
-    datilPdfUrl: v.optional(v.string()),
-    datilXmlUrl: v.optional(v.string()),
-    datilStatus: v.optional(v.string()),
-    datilLastError: v.optional(v.string()),
-    facturadaAt: v.optional(v.number()),
-    facturacionAttempts: v.optional(v.number()),
-  },
-  handler: async (ctx, args) => {
-    // Internal mutations skip auth
-    const { id, ...fields } = args;
-    await ctx.db.patch(id, {
-      ...fields,
-      updatedAt: Date.now(),
-    });
   },
 });
 

@@ -1,4 +1,4 @@
-import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
+import { mutation, query } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { api } from "./_generated/api";
 import { requireOrgAccess, requireDocAccess } from "./access";
@@ -87,16 +87,6 @@ export const getById = query({
   },
 });
 
-export const getForFacturacion = internalQuery({
-  args: { id: v.id("sales") },
-  handler: async (ctx, args) => {
-    const sale = await ctx.db.get(args.id); // Internal queries skip auth
-    if (!sale) return null;
-    const client = sale.clientId ? await ctx.db.get(sale.clientId) : null;
-    return { sale, client };
-  },
-});
-
 export const create = mutation({
   args: {
     orgId: v.id("organizations"),
@@ -164,35 +154,6 @@ export const updateStatus = mutation({
       await applyStockDelta(ctx, [], items, saleOrigin(sale));
     }
     return await ctx.db.patch(args.id, { status: args.status, updatedAt: Date.now() });
-  },
-});
-
-export const setFacturacionState = internalMutation({
-  args: {
-    id: v.id("sales"),
-    facturacionStatus: v.union(
-      v.literal("pendiente"),
-      v.literal("enviando"),
-      v.literal("enviada"),
-      v.literal("error")
-    ),
-    facturacionLabel: v.optional(v.string()),
-    datilInvoiceId: v.optional(v.string()),
-    datilInvoiceUrl: v.optional(v.string()),
-    datilPdfUrl: v.optional(v.string()),
-    datilXmlUrl: v.optional(v.string()),
-    datilStatus: v.optional(v.string()),
-    datilLastError: v.optional(v.string()),
-    facturadaAt: v.optional(v.number()),
-    facturacionAttempts: v.optional(v.number()),
-  },
-  handler: async (ctx, args) => {
-    // Internal mutations skip auth
-    const { id, ...fields } = args;
-    await ctx.db.patch(id, {
-      ...fields,
-      updatedAt: Date.now(),
-    });
   },
 });
 

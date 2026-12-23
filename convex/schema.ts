@@ -64,6 +64,7 @@ export default defineSchema({
       updatedAt: v.number(),
     }))),
     blockTemplates: v.optional(v.string()),
+    // Restos de la integración anterior: ya no se usan, pero hay ajustes guardados con ellos
     datilApiKey: v.optional(v.string()),
     datilCertPassword: v.optional(v.string()),
     datilAmbiente: v.optional(v.union(v.literal(1), v.literal(2))),
@@ -90,6 +91,79 @@ export default defineSchema({
   })
     .index("by_org", ["orgId"])
     .index("by_org_and_defaultProfitPlanId", ["orgId", "defaultProfitPlanId"]),
+
+  // Facturación electrónica del taller (COUNTELSEG). El token no sale del servidor.
+  billing_config: defineTable({
+    orgId: v.id("organizations"),
+    ambiente: v.union(v.literal("PRUEBAS"), v.literal("PRODUCCION")),
+    establecimiento: v.string(),
+    puntoEmision: v.string(),
+    token: v.optional(v.string()),
+    updatedAt: v.number(),
+  }).index("by_org", ["orgId"]),
+
+  countelseg_invoices: defineTable({
+    orgId: v.id("organizations"),
+    sourceType: v.union(v.literal("venta"), v.literal("orden")),
+    sourceId: v.string(),
+    ambiente: v.union(v.literal("PRUEBAS"), v.literal("PRODUCCION")),
+    referencia: v.string(),
+    estado: v.union(
+      v.literal("EN_COLA"), v.literal("ENVIANDO"), v.literal("RECHAZADA"), v.literal("INCIERTA"),
+      v.literal("PENDIENTE"), v.literal("RECIBIDA"), v.literal("AUTORIZADO"), v.literal("ENVIADO"),
+      v.literal("ERROR_CORREO"), v.literal("ERROR"),
+    ),
+    payload: v.string(), // JSON exacto de lo enviado
+    totalEstimado: v.number(),
+    apiId: v.optional(v.number()),
+    serie: v.optional(v.string()),
+    numero: v.optional(v.string()),
+    claveAcceso: v.optional(v.string()),
+    total: v.optional(v.number()),
+    mensaje: v.optional(v.string()),
+    ultimaRespuesta: v.optional(v.string()),
+    consultas: v.number(),
+    proximaAccionEn: v.optional(v.number()),
+    pdfId: v.optional(v.id("_storage")),
+    xmlId: v.optional(v.id("_storage")),
+    resolucion: v.optional(v.object({ userId: v.id("users"), at: v.number(), nota: v.string() })),
+    createdAt: v.number(),
+  })
+    .index("by_source", ["sourceId", "ambiente"])
+    .index("by_org", ["orgId"])
+    .index("by_proxima_accion", ["proximaAccionEn"]),
+
+  countelseg_credit_notes: defineTable({
+    orgId: v.id("organizations"),
+    invoiceId: v.id("countelseg_invoices"),
+    ambiente: v.union(v.literal("PRUEBAS"), v.literal("PRODUCCION")),
+    referencia: v.string(), // una por devolución; no cambia al reenviar
+    estado: v.union(
+      v.literal("EN_COLA"), v.literal("ENVIANDO"), v.literal("RECHAZADA"), v.literal("INCIERTA"),
+      v.literal("PENDIENTE"), v.literal("RECIBIDA"), v.literal("AUTORIZADO"), v.literal("ENVIADO"),
+      v.literal("ERROR_CORREO"), v.literal("ERROR"), v.literal("ANULADA"),
+    ),
+    motivo: v.string(),
+    payload: v.string(),
+    // La nota no mueve stock ni caja: queda pendiente hasta que alguien lo revise
+    devuelto: v.array(v.object({ nombre: v.string(), cantidad: v.number() })),
+    revisada: v.optional(v.object({ userId: v.id("users"), at: v.number() })),
+    apiId: v.optional(v.number()),
+    serie: v.optional(v.string()),
+    numero: v.optional(v.string()),
+    claveAcceso: v.optional(v.string()),
+    total: v.optional(v.number()),
+    mensaje: v.optional(v.string()),
+    ultimaRespuesta: v.optional(v.string()),
+    consultas: v.number(),
+    proximaAccionEn: v.optional(v.number()),
+    pdfId: v.optional(v.id("_storage")),
+    xmlId: v.optional(v.id("_storage")),
+    resolucion: v.optional(v.object({ userId: v.id("users"), at: v.number(), nota: v.string() })),
+    createdAt: v.number(),
+  })
+    .index("by_invoice", ["invoiceId"])
+    .index("by_proxima_accion", ["proximaAccionEn"]),
 
   cash_sessions: defineTable({
     orgId: v.id("organizations"),
@@ -418,12 +492,6 @@ export default defineSchema({
       v.literal("error")
     )),
     facturacionLabel: v.optional(v.string()),
-    datilInvoiceId: v.optional(v.string()),
-    datilInvoiceUrl: v.optional(v.string()),
-    datilPdfUrl: v.optional(v.string()),
-    datilXmlUrl: v.optional(v.string()),
-    datilStatus: v.optional(v.string()),
-    datilLastError: v.optional(v.string()),
     facturadaAt: v.optional(v.number()),
     facturacionAttempts: v.optional(v.number()),
     kind: v.optional(v.union(v.literal("orden"), v.literal("cotizacion"))),
@@ -488,12 +556,6 @@ export default defineSchema({
       v.literal("error")
     )),
     facturacionLabel: v.optional(v.string()),
-    datilInvoiceId: v.optional(v.string()),
-    datilInvoiceUrl: v.optional(v.string()),
-    datilPdfUrl: v.optional(v.string()),
-    datilXmlUrl: v.optional(v.string()),
-    datilStatus: v.optional(v.string()),
-    datilLastError: v.optional(v.string()),
     facturadaAt: v.optional(v.number()),
     facturacionAttempts: v.optional(v.number()),
     createdAt: v.number(),
@@ -741,18 +803,4 @@ export default defineSchema({
       searchField: "supplierName",
       filterFields: ["orgId"],
     }),
-
-  facturacion_events: defineTable({
-    orgId: v.id("organizations"),
-    sourceType: v.union(v.literal("orden"), v.literal("venta")),
-    sourceId: v.string(),
-    status: v.union(v.literal("pendiente"), v.literal("enviando"), v.literal("enviada"), v.literal("error")),
-    action: v.union(v.literal("request"), v.literal("retry"), v.literal("success"), v.literal("failure")),
-    attempt: v.number(),
-    message: v.optional(v.string()),
-    datilInvoiceId: v.optional(v.string()),
-    createdAt: v.number(),
-  })
-    .index("by_org_and_sourceType_and_sourceId", ["orgId", "sourceType", "sourceId"])
-    .index("by_org_and_createdAt", ["orgId", "createdAt"]),
 });

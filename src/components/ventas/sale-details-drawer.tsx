@@ -49,7 +49,7 @@ const SALE_STEPS = ["Pendiente", "Completada"];
 // Una venta completada es el estado final feliz: va en verde
 const SALE_ACCENT: Record<string, string> = { ...ORDER_STATUS_ACCENT, Completada: "bg-success" };
 const COMPLETE_ACTION = "bg-success text-white border-transparent hover:bg-success/90";
-import { DatilInvoiceModal } from "@/components/facturacion/datil-invoice-modal";
+import { FacturarButton } from "@/components/facturacion/facturar-button";
 import { LineItemsTable } from "@/components/ui/line-items-table";
 import { PrintTemplateButton } from "@/components/documentos/print-template-button";
 import * as money from "@convex/lib/money";
@@ -284,22 +284,19 @@ export function SaleDetailsDrawer({ sale, open, onOpenChange }: SaleDetailsDrawe
                 <PrintTemplateButton kind="venta" id={String(sale._id)} label="Imprimir" variant={editable ? "outline" : "default"} />
               </div>
 
-              {sale.status === "Completada" && (
-                <DatilInvoiceModal
+              <FacturarButton
+                  canEmit={sale.status === "Completada"}
                   orgId={sale.orgId}
                   sourceType="venta"
                   sourceId={sale._id}
                   label={`Venta #${sale.number ?? "S/N"}`}
-                  title="Enviar venta a facturar"
                   summary={[
                     { label: "Cliente", value: sale.clientName },
                     { label: "Total", value: money.format(total) },
                     { label: "Pagado", value: money.format(pagado) },
                     { label: "Saldo", value: money.format(balance) },
                   ]}
-                  trigger={<Button>Facturar</Button>}
                 />
-              )}
 
               {editable && (
                 <Button

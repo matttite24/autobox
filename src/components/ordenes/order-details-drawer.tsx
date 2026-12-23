@@ -41,7 +41,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { FinancialSummaryFooter } from "@/components/ui/financial-summary-footer";
 import { toastManager } from "@/components/ui/toast";
-import { DatilInvoiceModal } from "@/components/facturacion/datil-invoice-modal";
+import { FacturarButton } from "@/components/facturacion/facturar-button";
 import { PrintTemplateButton } from "@/components/documentos/print-template-button";
 import { Cancel01Icon, MoreHorizontalIcon, Delete02Icon, FloppyDiskIcon, Note01Icon, NoteEditIcon, PencilEdit01Icon, PlusSignIcon, UserIcon, UserSettings01Icon } from "hugeicons-react";
 import { InsetPanel } from "@/components/ordenes/inset-panel";
@@ -718,22 +718,19 @@ export function OrderDetailsDrawer({
               <PrintTemplateButton kind="orden" id={String(order._id)} label="Imprimir" variant={flow.primary || order.status === "Completada" ? "outline" : "default"} />
             </div>
 
-            {order.status === "Completada" && (
-              <DatilInvoiceModal
+            <FacturarButton
+                  canEmit={order.status === "Completada"}
                   orgId={order.orgId}
                   sourceType="orden"
                   sourceId={String(order._id)}
                   label={`Orden #${order.number || "?"}`}
-                  title="Enviar orden a facturar"
                   summary={[
                     { label: "Cliente", value: order.clientName },
                     { label: config.assetLabel, value: order.vehicleData ? `${(order.vehicleData as VehicleSummary).make ?? ""} ${(order.vehicleData as VehicleSummary).model ?? ""}`.trim() : order.vehicle || "N/A" },
                     { label: "Total", value: money.format(total) },
                     { label: "Saldo", value: money.format(balance) },
                   ]}
-                  trigger={<Button>Facturar</Button>}
                 />
-            )}
 
             {flow.primary && (
               <Button type="button" className={ORDER_STATUS_ACTION[flow.primary.target]} onClick={flow.primary.run}>

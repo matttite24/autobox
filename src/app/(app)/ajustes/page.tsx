@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense } from "react";
+import { CountelsegSettings } from "@/components/facturacion/countelseg-settings";
 import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
@@ -27,7 +28,6 @@ function AjustesPage() {
   const paymentNetworks = useQuery(api.payment_networks.get, orgId ? { orgId } : "skip");
   const saveOrg = useMutation(api.organizations.updateCurrent);
   const saveSettings = useMutation(api.organizations.upsertSettings);
-  const saveDatilConfig = useMutation(api.organizations.upsertDatilConfig);
   const createBank = useMutation(api.banks.create);
   const createPaymentNetwork = useMutation(api.payment_networks.create);
 
@@ -119,14 +119,7 @@ function AjustesPage() {
           zeroTaxRate={bank.zeroTaxRate}
           currency={bank.currency}
           roundingMode={bank.roundingMode}
-          datilConfig={{
-            datilApiKey: settings?.datilApiKey,
-            datilCertPassword: settings?.datilCertPassword,
-            datilAmbiente: settings?.datilAmbiente,
-            datilEstablecimiento: settings?.datilEstablecimiento,
-            datilPuntoEmision: settings?.datilPuntoEmision,
-            datilObligadoContabilidad: settings?.datilObligadoContabilidad,
-          }}
+          billing={orgId ? <CountelsegSettings orgId={orgId} /> : null}
           onSave={async (next) => {
             if (!orgId) return;
             await saveSettings({
@@ -146,10 +139,6 @@ function AjustesPage() {
               profitPlans: bank.profitPlans,
               defaultProfitPlanId: bank.defaultProfitPlanId,
             });
-          }}
-          onSaveDatil={async (config) => {
-            if (!orgId) return;
-            await saveDatilConfig({ orgId, ...config });
           }}
         />
         <ActivoSettingsSection
