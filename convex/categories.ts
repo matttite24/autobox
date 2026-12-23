@@ -2,6 +2,16 @@ import { query, mutation } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { requireOrgAccess, requireDocAccess } from "./access";
 
+/** Si algún producto usa la categoría (basta con encontrar uno). */
+export const inUse = query({
+  args: { id: v.id("categories") },
+  handler: async (ctx, args) => {
+    const { doc } = await requireDocAccess(ctx, "categories", args.id);
+    const product = await ctx.db.query("inventory").withIndex("by_category", (q) => q.eq("orgId", doc.orgId).eq("categoryId", doc._id)).first();
+    return product !== null;
+  },
+});
+
 export const list = query({
   args: { orgId: v.id("organizations") },
   handler: async (ctx, args) => {

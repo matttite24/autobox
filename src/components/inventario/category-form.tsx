@@ -5,7 +5,7 @@ import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import { Id } from "@convex/_generated/dataModel";
-import { SelectField } from "@/components/ui/select-field";
+import { SearchSelect } from "@/components/ui/search-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -45,19 +45,11 @@ export function CategoryForm({
   const createCategory = useMutation(api.categories.create);
   const updateCategory = useMutation(api.categories.update);
   const removeCategory = useMutation(api.categories.remove);
-  const allCategories = useQuery(api.categories.list, orgId ? { orgId } : "skip");
-  const categoryItems = useQuery(
-    api.inventory.get,
-    category && orgId
-      ? {
-          orgId,
-          categoryId: category._id,
-          searchTerm: "",
-        }
-      : "skip",
-  );
-  
   const [open, setOpen] = useState(false);
+  // Las consultas esperan a que se abra: hay un formulario por cada categoría del panel
+  const allCategories = useQuery(api.categories.list, open && orgId ? { orgId } : "skip");
+  const inUse = useQuery(api.categories.inUse, open && category ? { id: category._id } : "skip");
+  
   const [name, setName] = useState(category?.name || "");
   const [selectedParentId, setSelectedParentId] = useState<Id<"categories"> | "">((category?.parentId || parentId) || "");
   const isSubcategory = !!category?.parentId || !!parentId;
@@ -108,7 +100,7 @@ export function CategoryForm({
 
   const handleDelete = async () => {
     if (!category) return;
-    if ((categoryItems?.length ?? 0) > 0) {
+    if (inUse) {
       toastManager.add({
         type: "error",
         title: "No se puede eliminar",
@@ -176,7 +168,7 @@ export function CategoryForm({
             {!isSubcategory && (
               <div className="space-y-2">
                 <Label htmlFor="parentCat">Categoría Padre (Opcional)</Label>
-                <SelectField
+                <SearchSelect
                   id="parentCat"
                   value={selectedParentId}
                   options={[{ value: "", label: "(Ninguna - Categoría Principal)" }, ...availableParents.filter((c) => !c.parentId).map((c) => ({ value: c._id as string, label: c.name }))]}
@@ -201,12 +193,12 @@ export function CategoryForm({
                 variant="ghost"
                 className="mr-auto text-destructive-foreground hover:text-destructive-foreground"
                 onClick={handleDelete}
-                disabled={(categoryItems?.length ?? 0) > 0}
+                disabled={inUse !== false}
               >
                 Eliminar
               </Button>
             )}
-            {isEditing && (categoryItems?.length ?? 0) > 0 && (
+            {isEditing && inUse && (
               <span className="mr-auto text-xs text-muted-foreground">
                 Tiene productos asociados
               </span>

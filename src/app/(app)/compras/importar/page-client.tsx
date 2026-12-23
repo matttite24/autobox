@@ -1,6 +1,6 @@
 "use client";
 
-import { searchMatcher } from "@convex/lib/searchText";
+import { useStableQuery } from "@/hooks/use-stable-query";
 import { useDebounce } from "@/hooks/use-debounce";
 import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -35,7 +35,6 @@ export default function PurchaseXmlImportPage() {
   const router = useRouter();
   const createPurchase = useMutation(api.purchases.create);
   const suppliers = useQuery(api.clients.get, orgId ? { orgId, type: "Proveedor" } : "skip");
-  const inventory = useQuery(api.inventory.get, orgId ? { orgId } : "skip");
   const settings = useQuery(api.organizations.settings, orgId ? { orgId } : "skip");
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -63,24 +62,33 @@ export default function PurchaseXmlImportPage() {
     else setError(result.error);
   };
 
+  // Del catálogo solo bajan los productos con los códigos de la factura y los elegidos a mano
+  const codes = useMemo(
+    () => (parsed?.invoice.lines ?? []).flatMap((line) => [...(line.code ? [line.code.toUpperCase()] : []), ...codesInText(line.description)]),
+    [parsed],
+  );
+  const pickedIds = useMemo(() => Object.values(picks).filter((id): id is Id<"inventory"> => Boolean(id)), [picks]);
+  const byCode = useStableQuery(api.inventory.byCodes, orgId && parsed ? { orgId, codes } : "skip");
+  const chosen = useStableQuery(api.inventory.byIds, orgId && pickedIds.length ? { orgId, ids: pickedIds } : "skip");
+
   const taxRate = settings?.taxRate ?? 15;
   const zeroTaxRate = settings?.zeroTaxRate ?? 0;
 
   // Proveedor por RUC y producto por código (SKU o código interno). Un código repetido es ambiguo y no se adivina.
   const review = useMemo(() => {
-    if (!parsed || !suppliers || !inventory || !settings) return null;
+    if (!parsed || !suppliers || !byCode || !settings) return null;
     const { invoice } = parsed;
     const supplier = invoice.supplier.ruc ? suppliers.find((s) => s.documentId?.trim() === invoice.supplier.ruc) : undefined;
 
-    const byKey = new Map<string, typeof inventory>();
-    for (const product of inventory) {
+    const byKey = new Map<string, typeof byCode>();
+    for (const product of byCode) {
       for (const key of new Set([product.sku, product.code].filter(Boolean).map((k) => k!.trim().toUpperCase()))) {
         byKey.set(key, [...(byKey.get(key) ?? []), product]);
       }
     }
     const unique = (key: string) => (byKey.get(key)?.length === 1 ? byKey.get(key)![0] : undefined);
 
-    const byId = new Map(inventory.map((p) => [p._id, p]));
+    const byId = new Map([...byCode, ...(chosen ?? [])].map((p) => [p._id, p]));
     const lines = invoice.lines.map((line, i) => {
       const keys = [...(line.code ? [line.code.toUpperCase()] : []), ...codesInText(line.description)];
       const auto = keys.map(unique).find(Boolean);
@@ -98,7 +106,7 @@ export default function PurchaseXmlImportPage() {
       unmatched: lines.filter((l) => !l.product).length,
       balanced: money.eq(totals.subtotal, expected) && money.eq(totals.total, expectedTotal),
     };
-  }, [parsed, suppliers, inventory, settings, taxRate, zeroTaxRate, picks]);
+  }, [parsed, suppliers, byCode, chosen, settings, taxRate, zeroTaxRate, picks]);
 
   const handleImport = async () => {
     if (!orgId || !parsed || !review?.supplier) return;
@@ -217,7 +225,7 @@ export default function PurchaseXmlImportPage() {
                         <TableCell className="text-right tabular-nums">{money.format(total)}</TableCell>
                         <TableCell className="text-right tabular-nums text-muted-foreground">{line.vat}%</TableCell>
                         <TableCell>
-                          <ProductPicker inventory={inventory ?? []} product={product} auto={auto} onPick={(id) => setPicks((prev) => ({ ...prev, [i]: id }))} />
+                          <ProductPicker orgId={orgId!} product={product} auto={auto} onPick={(id) => setPicks((prev) => ({ ...prev, [i]: id }))} />
                         </TableCell>
                       </TableRow>
                     ))}
@@ -317,17 +325,13 @@ function TotalRow({ label, xml, saved, strong }: { label: string; xml?: number; 
 }
 
 /** Producto del inventario de una línea: muestra el emparejado (automático o elegido) y permite buscar otro o dejarla manual. */
-function ProductPicker({ inventory, product, auto, onPick }: { inventory: Doc<"inventory">[]; product?: Doc<"inventory">; auto: boolean; onPick: (id: Id<"inventory"> | null) => void }) {
+function ProductPicker({ orgId, product, auto, onPick }: { orgId: Id<"organizations">; product?: Pick<Doc<"inventory">, "_id" | "name">; auto: boolean; onPick: (id: Id<"inventory"> | null) => void }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const term = useDebounce(search.trim());
-  const matches = useMemo(
-    () => {
-      const matches = searchMatcher(term);
-      return inventory.filter((item) => item.status === "Activo" && matches(item.name, item.brand, item.sku, item.code, item.partNumber, item.altPartNumbers)).slice(0, 8);
-    },
-    [inventory, term],
-  );
+  const recent = useQuery(api.inventory.list, open && !term ? { orgId, limit: 8 } : "skip");
+  const found = useStableQuery(api.inventory.searchForOrder, open && term ? { orgId, term, limit: 8 } : "skip");
+  const matches = (term ? found : recent)?.items ?? [];
   const choose = (id: Id<"inventory"> | null) => { onPick(id); setOpen(false); setSearch(""); };
 
   return (

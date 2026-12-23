@@ -164,6 +164,28 @@ export const list = query({
   },
 });
 
+/** Productos concretos (las líneas de un documento), sin bajar el catálogo. */
+export const byIds = query({
+  args: { orgId: v.id("organizations"), ids: v.array(v.id("inventory")) },
+  handler: async (ctx, args) => {
+    await requireOrgAccess(ctx, args.orgId);
+    const docs = await Promise.all([...new Set(args.ids)].slice(0, 500).map((id) => ctx.db.get(id)));
+    return docs.flatMap((doc) => (doc && doc.orgId === args.orgId ? [toClient(doc)] : []));
+  },
+});
+
+/** Productos cuyo SKU o código interno es alguno de los pedidos (p. ej. los de una factura XML). */
+export const byCodes = query({
+  args: { orgId: v.id("organizations"), codes: v.array(v.string()) },
+  handler: async (ctx, args) => {
+    await requireOrgAccess(ctx, args.orgId);
+    const wanted = new Set(args.codes.map((code) => code.trim().toUpperCase()));
+    const has = (value?: string) => Boolean(value) && wanted.has(value!.trim().toUpperCase());
+    const products = await ctx.db.query("inventory").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).take(MAX_LIST);
+    return products.filter((product) => has(product.sku) || has(product.code)).map(toClient);
+  },
+});
+
 /** Existencias actuales de varios productos (para que un ajuste parta de lo real y no de lo que se vio hace rato). */
 export const quantities = query({
   args: { orgId: v.id("organizations"), ids: v.array(v.id("inventory")) },

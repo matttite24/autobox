@@ -1,10 +1,9 @@
 "use client";
 
-import { searchMatcher } from "@convex/lib/searchText";
+import { useStableQuery } from "@/hooks/use-stable-query";
 import { useDebounce } from "@/hooks/use-debounce";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useMutation } from "convex/react";
-import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import type { Doc } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
@@ -20,8 +19,6 @@ type Inventory = Doc<"inventory">;
 /** Agrega líneas a la compra: busca en el inventario (trae el último costo) o escribe una línea manual. */
 export function PurchaseItemAdder({ purchase }: { purchase: Purchase }) {
   const updateItems = useMutation(api.purchases.updateItems);
-  const inventory = useQuery(api.inventory.get, { orgId: purchase.orgId });
-
   const [search, setSearch] = useState("");
   const [picked, setPicked] = useState<Inventory | null>(null);
   const [description, setDescription] = useState("");
@@ -30,13 +27,8 @@ export function PurchaseItemAdder({ purchase }: { purchase: Purchase }) {
   const [saving, setSaving] = useState(false);
 
   const term = useDebounce(search.trim());
-  const matches = useMemo(() => {
-    if (!term || picked) return [];
-    const matches = searchMatcher(term);
-    return (inventory ?? [])
-      .filter((item) => item.status === "Activo" && matches(item.name, item.brand, item.sku, item.code, item.partNumber, item.altPartNumbers))
-      .slice(0, 6);
-  }, [inventory, term, picked]);
+  const found = useStableQuery(api.inventory.searchForOrder, term && !picked ? { orgId: purchase.orgId, term, limit: 6 } : "skip");
+  const matches = term && !picked ? ((found?.items ?? []) as Inventory[]) : [];
 
   const reset = () => {
     setSearch("");

@@ -1,6 +1,7 @@
 "use client";
 
 import { searchMatcher } from "@convex/lib/searchText";
+import { SearchSelect } from "@/components/ui/search-select";
 import { useState, useRef, useEffect } from "react";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
@@ -283,7 +284,7 @@ export function InventoryForm({
     }
   };
 
-  const categoryItems = (categories ?? []).map((c) => ({ value: c._id as string, label: c.name }));
+  const categoryItems = (categories ?? []).map((c) => ({ value: c._id as string, label: c.name })).sort((a, b) => a.label.localeCompare(b.label, "es"));
 
   return (
     <Drawer position="right" open={open} onOpenChange={setOpen}>
@@ -354,12 +355,7 @@ export function InventoryForm({
               </Field>
               <Field>
                 <FieldLabel>Categoría</FieldLabel>
-                <Select value={formData.categoryId || null} onValueChange={(value) => value && set("categoryId", value)} items={categoryItems}>
-                  <SelectTrigger><SelectValue placeholder="Seleccionar..." /></SelectTrigger>
-                  <SelectContent>
-                    {categoryItems.map((c) => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
-                  </SelectContent>
-                </Select>
+                <SearchSelect label="Categoría" value={formData.categoryId} options={categoryItems} onChange={(value) => set("categoryId", value)} placeholder="Buscar categoría..." />
               </Field>
               <Field>
                 <FieldLabel>Estado</FieldLabel>

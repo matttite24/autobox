@@ -394,7 +394,7 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
       e.preventDefault();
       const pick = matches[activeIdx];
       if (pick) selectClient(pick);
-      else if (clientSearch.trim()) setNewClient({ name: clientSearch.trim(), phone: "", email: "" });
+      else if (results !== undefined && clientSearch.trim()) setNewClient({ name: clientSearch.trim(), phone: "", email: "" });
     }
   };
 
@@ -473,7 +473,7 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
             ) : (
               <div className="space-y-2">
                 <div className="relative">
-                  <Search01Icon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                  <Search01Icon className="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     ref={searchRef}
                     autoFocus
@@ -516,10 +516,6 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
                   </div>
                 )}
 
-                {term !== "" && results !== undefined && matches.length === 0 && (
-                  <p className="px-1 py-2 text-sm text-muted-foreground">Sin resultados para «{term}».</p>
-                )}
-
                 {!orphan && term !== "" && orphansMatching(term).length > 0 && (
                   <div className="space-y-1">
                     <p className="px-1 text-xs font-medium text-muted-foreground">{config.assetLabelPlural} sin propietario</p>
@@ -543,16 +539,16 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
                   </div>
                 )}
 
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="gap-1.5"
-                  onClick={() => setNewClient({ name: clientSearch.trim(), phone: "", email: "" })}
-                >
-                  <UserAdd01Icon className="size-4" />
-                  {clientSearch.trim() ? `Crear cliente «${clientSearch.trim()}»` : "Nuevo cliente"}
-                </Button>
+                {/* Crear solo se ofrece cuando la búsqueda no encontró a nadie */}
+                {term !== "" && results !== undefined && matches.length === 0 && (
+                  <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed px-3 py-5 text-center">
+                    <p className="text-sm text-muted-foreground">No hay clientes con «{term}».</p>
+                    <Button type="button" size="sm" className="gap-1.5" onClick={() => setNewClient({ name: clientSearch.trim(), phone: "", email: "" })}>
+                      <UserAdd01Icon className="size-4" />
+                      Crear cliente
+                    </Button>
+                  </div>
+                )}
               </div>
             )}
           </Section>

@@ -35,7 +35,8 @@ export function PurchaseLoadDialog({
   /** Motivo por el que no se puede cargar todavía (p. ej. plan de crédito incompleto). */
   blocker?: string;
 }) {
-  const inventory = useQuery(api.inventory.get, open ? { orgId: purchase.orgId } : "skip");
+  const ids = (purchase.items ?? []).flatMap((line) => (line.inventoryId ? [line.inventoryId] : []));
+  const inventory = useQuery(api.inventory.byIds, open ? { orgId: purchase.orgId, ids } : "skip");
   const [loading, setLoading] = useState(false);
 
   const checks = useMemo<Check[] | undefined>(() => {

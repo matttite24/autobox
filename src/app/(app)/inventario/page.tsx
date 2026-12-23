@@ -16,7 +16,7 @@ import { AppHeader } from "@/components/app-header";
 import { FilterChips } from "@/components/list-toolbar";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { SearchSelect } from "@/components/ui/search-select";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@/components/ui/menu";
 import {
   AlertDialog,
@@ -231,17 +231,12 @@ export default function InventarioPage() {
           <div className="flex min-w-0 flex-1 flex-col overflow-y-auto pb-6">
             {/* En pantallas estrechas el panel lateral no cabe: los filtros pasan a un selector */}
             <div className="p-4 md:hidden">
-              <Select
+              <SearchSelect
+                label="Filtrar productos"
                 value={categoryFilter}
-                onValueChange={(value) => value && setCategoryFilter(value)}
-                items={[...QUICK_FILTERS, ...(categories ?? []).map((c) => ({ value: c._id as string, label: c.name }))]}
-              >
-                <SelectTrigger aria-label="Filtrar productos"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {QUICK_FILTERS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
-                  {(categories ?? []).map((c) => <SelectItem key={c._id} value={c._id}>{c.name}</SelectItem>)}
-                </SelectContent>
-              </Select>
+                onChange={setCategoryFilter}
+                options={[...QUICK_FILTERS, ...(categories ?? []).map((c) => ({ value: c._id as string, label: c.name }))]}
+              />
             </div>
 
             <Table>

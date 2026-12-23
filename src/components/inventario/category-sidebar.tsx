@@ -1,7 +1,9 @@
 "use client";
 
 import { searchMatcher } from "@convex/lib/searchText";
-import { useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { useDebounce } from "@/hooks/use-debounce";
+import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { CategoryForm, CategoryDoc } from "./category-form";
 import { cn } from "@/lib/utils";
@@ -168,6 +170,9 @@ export function CategorySidebar({
   );
 }
 
+/** Filas que se dibujan de una vez; al acercarse al final se suman otras tantas. */
+const CHUNK = 60;
+
 // Subcomponente que renderiza el árbol de categorías
 function CategoriesList({
   categories,
@@ -178,21 +183,47 @@ function CategoriesList({
   selectedCategoryId: string;
   onSelectCategory: (id: string) => void;
 }) {
-  const rootCategories = categories.filter((c) => !c.parentId);
-  const childrenMap = new Map<string, CategoryDoc[]>();
-  categories.forEach((c) => {
-    if (c.parentId) {
-      if (!childrenMap.has(c.parentId)) childrenMap.set(c.parentId, []);
-      childrenMap.get(c.parentId)!.push(c);
-    }
-  });
+  const [search, setSearch] = useState("");
+  const term = useDebounce(search.trim());
+  const [shown, setShown] = useState({ term, count: CHUNK });
+  if (shown.term !== term) setShown({ term, count: CHUNK });
 
-  const renderNode = (category: CategoryDoc, level = 0): React.ReactNode => {
+  // El árbol en una sola lista (cada padre seguido de sus hijas), ya filtrado por la búsqueda
+  const rows = useMemo(() => {
+    const byName = [...categories].sort((a, b) => a.name.localeCompare(b.name, "es"));
+    const children = new Map<string, CategoryDoc[]>();
+    for (const c of byName) if (c.parentId) children.set(c.parentId, [...(children.get(c.parentId) ?? []), c]);
+    const matches = searchMatcher(term);
+    return byName
+      .filter((c) => !c.parentId)
+      .flatMap((root) => {
+        const all = children.get(root._id) ?? [];
+        const found = matches(root.name) ? all : all.filter((child) => matches(child.name));
+        if (!matches(root.name) && found.length === 0) return [];
+        return [{ category: root, level: 0, hasChildren: all.length > 0 }, ...found.map((child) => ({ category: child, level: 1, hasChildren: false }))];
+      });
+  }, [categories, term]);
+
+  // La marca del final se vuelve a montar tras cada tanda, por si sigue a la vista
+  const loadMore = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return;
+        observer.disconnect();
+        setShown((current) => ({ ...current, count: current.count + CHUNK }));
+      },
+      { rootMargin: "200px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  const renderRow = ({ category, level, hasChildren }: { category: CategoryDoc; level: number; hasChildren: boolean }) => {
     const isSelected = selectedCategoryId === category._id;
-    const hasChildren = childrenMap.has(category._id) && childrenMap.get(category._id)!.length > 0;
 
     return (
-      <div key={category._id} className="flex flex-col w-full">
+      <div key={category._id} className="flex w-full shrink-0 flex-col">
         <div
           className={cn(
             "group flex items-center justify-between rounded-md transition-colors text-sm",
@@ -223,11 +254,6 @@ function CategoriesList({
             />
           </div>
         </div>
-        {hasChildren && (
-          <div className="flex flex-col mt-0.5">
-            {childrenMap.get(category._id)!.map((child) => renderNode(child, level + 1))}
-          </div>
-        )}
       </div>
     );
   };
@@ -238,6 +264,7 @@ function CategoriesList({
         <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground px-1">Categorías</h2>
         <CategoryForm trigger={<Button variant="outline" size="sm">+ Crear</Button>} />
       </div>
+      <Input size="sm" type="search" aria-label="Buscar categoría" placeholder="Buscar categoría..." value={search} onChange={(e) => setSearch(e.target.value)} />
       <div className="flex flex-1 flex-col gap-0.5 overflow-y-auto pr-1 -mr-1 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
         <button
           className={cn(
@@ -251,11 +278,12 @@ function CategoriesList({
           <div className="p-0.5 ml-1"><PackageIcon className="size-4" /></div>
           <span>Todos</span>
         </button>
-        {rootCategories.length === 0 ? (
-          <div className="text-center py-4 text-xs text-muted-foreground">No hay categorías.</div>
+        {rows.length === 0 ? (
+          <div className="text-center py-4 text-xs text-muted-foreground">{term ? "Sin coincidencias." : "No hay categorías."}</div>
         ) : (
-          rootCategories.map((cat) => renderNode(cat, 0))
+          rows.slice(0, shown.count).map(renderRow)
         )}
+        {rows.length > shown.count && <div key={shown.count} ref={loadMore} className="h-4 shrink-0" />}
       </div>
     </div>
   );
