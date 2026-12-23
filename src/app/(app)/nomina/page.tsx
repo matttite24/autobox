@@ -9,6 +9,7 @@ import { type Id } from "@convex/_generated/dataModel";
 import { useOrg } from "@/components/providers/org-provider";
 import { AppHeader } from "@/components/app-header";
 import { PaginationBar } from "@/components/pagination-bar";
+import { usePageSize } from "@/hooks/use-page-size";
 import { SearchFilterBar } from "@/components/search-filter-bar";
 import { cn } from "@/lib/utils";
 import { SelectField } from "@/components/ui/select-field";
@@ -102,6 +103,7 @@ export default function NominaPage() {
   const [selectedPaymentId, setSelectedPaymentId] = useState<string | null>(null);
   const [payingPaymentId, setPayingPaymentId] = useState<string | null>(null);
   const [paymentsPage, setPaymentsPage] = useState(1);
+  const [paymentsPageSize] = usePageSize(10);
   const [addWorkerOpen, setAddWorkerOpen] = useState(false);
   const [annulDialogOpen, setAnnulDialogOpen] = useState(false);
   const [workerId, setWorkerId] = useState("");
@@ -170,13 +172,12 @@ export default function NominaPage() {
       return roles.includes("Trabajador") && worker.employmentStatus === "Activo" && !used.has(String(worker._id));
     });
   }, [details?.payments, workers]);
-  const paymentsPageSize = 10;
   const paymentsTotal = filteredPayments.length;
   const paymentsTotalPages = Math.max(1, Math.ceil(paymentsTotal / paymentsPageSize));
   const safePaymentsPage = Math.min(paymentsPage, paymentsTotalPages);
   const pagedPayments = useMemo(
     () => filteredPayments.slice((safePaymentsPage - 1) * paymentsPageSize, safePaymentsPage * paymentsPageSize),
-    [filteredPayments, safePaymentsPage],
+    [filteredPayments, safePaymentsPage, paymentsPageSize],
   );
   const runExistsForSelection = (allYearRuns ?? []).some((run) => run.status !== "Anulado" && run.periodYear === year && run.periodMonth === newMonth);
 
@@ -402,7 +403,7 @@ export default function NominaPage() {
                   totalPages={paymentsTotalPages}
                   onPageChange={setPaymentsPage}
                   total={paymentsTotal}
-                  pageSize={paymentsPageSize}
+                  pageSize={10}
                 />
               </div>
             </div>

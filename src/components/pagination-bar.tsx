@@ -1,113 +1,79 @@
 "use client";
 
+import { ArrowLeft01Icon, ArrowRight01Icon } from "hugeicons-react";
 import { Button } from "@/components/ui/button";
-import {
-  Pagination,
-  PaginationContent,
-  PaginationItem,
-  PaginationNext,
-  PaginationPrevious,
-} from "@/components/ui/pagination";
-import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { usePageSize } from "@/hooks/use-page-size";
 
 type PaginationBarProps = {
   page: number;
   totalPages: number;
   onPageChange: (page: number) => void;
   total?: number;
+  /** Cantidad por página de partida de la lista; la persona puede cambiarla. */
   pageSize?: number;
 };
 
-export function PaginationBar({
-  page,
-  totalPages,
-  onPageChange,
-  total,
-  pageSize = 10,
-}: PaginationBarProps) {
-  const safeTotal = total ?? 0;
-  
-  const resultRanges = Array.from({ length: Math.max(1, totalPages) }, (_, i) => {
-    if (safeTotal === 0) return { label: "0-0", value: 1 };
-    const start = i * pageSize + 1;
-    const end = Math.min((i + 1) * pageSize, safeTotal);
-    const pageNum = i + 1;
-    return { label: `${start}-${end}`, value: pageNum };
-  });
+/** Primera, última y las vecinas de la actual; `null` marca un salto. Siempre ocupa lo mismo (hasta 7). */
+function pageNumbers(page: number, total: number): (number | null)[] {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+  if (page <= 4) return [1, 2, 3, 4, 5, null, total];
+  if (page >= total - 3) return [1, null, total - 4, total - 3, total - 2, total - 1, total];
+  return [1, null, page - 1, page, page + 1, null, total];
+}
+
+export function PaginationBar({ page, totalPages, onPageChange, total = 0, pageSize = 20 }: PaginationBarProps) {
+  const [size, setSize] = usePageSize(pageSize);
+  const options = (pageSize === 12 ? [12, 24, 48, 96] : pageSize === 10 ? [10, 20, 50] : [pageSize, 50, 100]).map((value) => ({ value, label: String(value) }));
+  const pages = Math.max(1, totalPages);
 
   return (
-    <div className="flex flex-nowrap items-center justify-between gap-2 overflow-x-auto whitespace-nowrap">
-      {/* Selector de rango de resultados */}
-      <div className="flex min-w-0 items-center gap-2 whitespace-nowrap">
-        <p className="text-muted-foreground text-xs sm:text-sm">Mostrando</p>
-        <Select
-          items={resultRanges}
-          onValueChange={(value) => onPageChange(value as number)}
-          value={page}
-        >
-          <SelectTrigger
-            aria-label="Seleccionar rango de resultados"
-            className="w-20 sm:w-fit sm:min-w-none"
-            size="sm"
-          >
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <div className="flex items-center gap-2 whitespace-nowrap text-xs text-muted-foreground sm:text-sm">
+        <span className="hidden sm:inline">Por página</span>
+        <Select items={options} value={size} onValueChange={(value) => setSize(value as number)}>
+          <SelectTrigger aria-label="Cantidad por página" className="w-18 min-w-none" size="sm">
             <SelectValue />
           </SelectTrigger>
-          <SelectPopup popupClassName="min-w-24">
-            {resultRanges.map(({ label, value }) => (
+          <SelectPopup popupClassName="min-w-20">
+            {options.map(({ label, value }) => (
               <SelectItem key={value} value={value}>
                 {label}
               </SelectItem>
             ))}
           </SelectPopup>
         </Select>
-        <p className="hidden sm:block text-muted-foreground text-sm">
-          de{" "}
-          <strong className="font-medium text-foreground">
-            {safeTotal}
-          </strong>{" "}
-          resultados
-        </p>
+        <span>
+          <strong className="font-medium tabular-nums text-foreground">{total.toLocaleString("es-EC")}</strong> {total === 1 ? "resultado" : "resultados"}
+        </span>
       </div>
 
-      {/* Paginación */}
-      <div className="shrink-0">
-        <Pagination>
-          <PaginationContent className="w-full justify-between gap-2">
-            <PaginationItem>
-              <PaginationPrevious
-                className="sm:*:[svg]:hidden"
-                render={
-                  <Button
-                    disabled={page <= 1}
-                    onClick={() => page > 1 && onPageChange(page - 1)}
-                    size="sm"
-                    variant="outline"
-                  />
-                }
-              />
-            </PaginationItem>
-            <PaginationItem>
-              <PaginationNext
-                className="sm:*:[svg]:hidden"
-                render={
-                  <Button
-                    disabled={page >= totalPages || totalPages === 0}
-                    onClick={() => page < totalPages && onPageChange(page + 1)}
-                    size="sm"
-                    variant="outline"
-                  />
-                }
-              />
-            </PaginationItem>
-          </PaginationContent>
-        </Pagination>
-      </div>
+      <nav aria-label="Paginación" className="ml-auto flex items-center gap-1">
+        <Button size="icon-sm" variant="outline" aria-label="Página anterior" disabled={page <= 1} onClick={() => onPageChange(page - 1)}>
+          <ArrowLeft01Icon className="size-4" />
+        </Button>
+        {pageNumbers(page, pages).map((number, i) =>
+          number === null ? (
+            <span key={`salto-${i}`} className="hidden w-7 text-center text-sm text-muted-foreground sm:inline">…</span>
+          ) : (
+            <Button
+              key={number}
+              size="sm"
+              variant={number === page ? "default" : "ghost"}
+              aria-label={`Página ${number}`}
+              aria-current={number === page ? "page" : undefined}
+              className="hidden min-w-8 tabular-nums sm:inline-flex"
+              onClick={() => onPageChange(number)}
+            >
+              {number}
+            </Button>
+          ),
+        )}
+        <span className="px-2 text-sm tabular-nums text-muted-foreground sm:hidden">{page} / {pages}</span>
+        <Button size="icon-sm" variant="outline" aria-label="Página siguiente" disabled={page >= pages} onClick={() => onPageChange(page + 1)}>
+          <ArrowRight01Icon className="size-4" />
+        </Button>
+      </nav>
     </div>
   );
 }

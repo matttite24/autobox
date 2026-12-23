@@ -152,13 +152,15 @@ export const list = query({
     searchTerm: v.optional(v.string()),
     filter: v.optional(SMART_FILTERS),
     limit: v.optional(v.number()),
+    offset: v.optional(v.number()),
   },
-  handler: async (ctx, args): Promise<{ items: ReturnType<typeof toClient<Doc<"inventory">>>[]; hasMore: boolean }> => {
+  handler: async (ctx, args): Promise<{ items: ReturnType<typeof toClient<Doc<"inventory">>>[]; hasMore: boolean; total: number }> => {
     await requireOrgAccess(ctx, args.orgId);
-    const { limit, ...rest } = args;
+    const { limit, offset, ...rest } = args;
     const all = await findProducts(ctx, rest);
     const cap = Math.min(Math.max(limit ?? LIST_PAGE, 1), MAX_LIST);
-    return { items: all.slice(0, cap).map(toClient), hasMore: all.length > cap };
+    const start = Math.max(offset ?? 0, 0);
+    return { items: all.slice(start, start + cap).map(toClient), hasMore: all.length > start + cap, total: all.length };
   },
 });
 

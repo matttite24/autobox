@@ -1,11 +1,13 @@
 import { useState } from "react";
+import { usePageSize } from "@/hooks/use-page-size";
 
 /**
  * `resetKey` son la búsqueda y los filtros: al cambiar se vuelve a la primera página. Que los datos se actualicen
  * (un ajuste, un cobro, otra persona editando) no mueve de página.
  */
-export function usePagination<T>(items: T[] | undefined, pageSize = 20, resetKey: unknown = "") {
-  const key = JSON.stringify(resetKey);
+export function usePagination<T>(items: T[] | undefined, defaultPageSize = 20, resetKey: unknown = "") {
+  const [pageSize] = usePageSize(defaultPageSize);
+  const key = JSON.stringify([resetKey, pageSize]);
   const [state, setState] = useState({ key, page: 1 });
   if (state.key !== key) setState({ key, page: 1 });
   const setPage = (page: number) => setState({ key, page });

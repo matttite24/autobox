@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { toastManager } from "@/components/ui/toast";
 import { CategorySidebar } from "@/components/inventario/category-sidebar";
-import { usePagination } from "@/hooks/use-pagination";
+import { usePageSize } from "@/hooks/use-page-size";
 import { PaginationBar } from "@/components/pagination-bar";
 import { AppHeader } from "@/components/app-header";
 import { FilterChips } from "@/components/list-toolbar";
@@ -93,13 +93,19 @@ export default function InventarioPage() {
 
   const isSmartFilter = categoryFilter.startsWith("filter:");
 
-  // Búsqueda y filtros se resuelven en el servidor, que entrega el catálogo por tandas de 200
-  const [limit, setLimit] = useState(200);
+  // Búsqueda, filtros y paginación se resuelven en el servidor: solo baja la página que se ve
+  const [pageSize] = usePageSize(20);
+  const pageKey = JSON.stringify([debouncedSearchTerm, categoryFilter, supplierFilter, pageSize]);
+  const [pageState, setPageState] = useState({ key: pageKey, page: 1 });
+  if (pageState.key !== pageKey) setPageState({ key: pageKey, page: 1 });
+  const page = pageState.key === pageKey ? pageState.page : 1;
+  const setPage = (next: number) => setPageState({ key: pageKey, page: next });
   const result = useStableQuery(
     api.inventory.list,
     orgId
       ? {
-          limit,
+          limit: pageSize,
+          offset: (page - 1) * pageSize,
           orgId,
           categoryId: !isSmartFilter && categoryFilter !== "all" ? (categoryFilter as Id<"categories">) : undefined,
           supplierId: supplierFilter !== "all" ? supplierFilter : undefined,
@@ -110,7 +116,10 @@ export default function InventarioPage() {
   );
 
   const items = result?.items;
-  const { page, setPage, totalPages, paginatedItems, total } = usePagination(items, 20, [debouncedSearchTerm, categoryFilter, supplierFilter]);
+  const total = result?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  // Si la lista se acortó (p. ej. al eliminar), la página pedida puede quedar fuera
+  if (result && page > totalPages) setPage(totalPages);
   const supplierMap = new Map(suppliers?.map((s) => [s._id, s.name]) ?? []);
   const categoryMap = new Map(categories?.map((c) => [c._id, c.name]) ?? []);
 
@@ -143,7 +152,7 @@ export default function InventarioPage() {
     });
   };
 
-  const pageItems = (paginatedItems ?? []) as InventoryDoc[];
+  const pageItems = (items ?? []) as InventoryDoc[];
   const allPageSelected = pageItems.length > 0 && pageItems.every((i) => selected.has(i._id));
 
   const togglePageSelected = () => {
@@ -170,14 +179,6 @@ export default function InventarioPage() {
     setCategoryFilter("all");
     setSupplierFilter("all");
   };
-
-  // Con otra búsqueda o filtro se vuelve a la primera tanda
-  const filterKey = `${debouncedSearchTerm}|${categoryFilter}|${supplierFilter}`;
-  const [lastFilterKey, setLastFilterKey] = useState(filterKey);
-  if (filterKey !== lastFilterKey) {
-    setLastFilterKey(filterKey);
-    setLimit(200);
-  }
 
   if (!orgId) return null;
 
@@ -379,14 +380,6 @@ export default function InventarioPage() {
             <Button size="sm" className="ml-auto gap-2" onClick={() => setAdjustTarget(Array.from(selected.values()))}>
               <SlidersHorizontalIcon className="size-4" />
               Ajustar inventario ({selected.size})
-            </Button>
-          </div>
-        )}
-        {result?.hasMore && (
-          <div className="flex shrink-0 items-center justify-center gap-3 border-t bg-muted/30 px-6 py-2 text-sm text-muted-foreground">
-            Se muestran los primeros {result.items.length} productos.
-            <Button variant="outline" size="sm" onClick={() => setLimit((current) => Math.min(current + 200, 2000))}>
-              Cargar más
             </Button>
           </div>
         )}
