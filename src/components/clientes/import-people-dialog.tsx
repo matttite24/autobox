@@ -22,7 +22,7 @@ const TEMPLATE = `nombre,documento,tipo,telefono,correo,empresa,direccion,notas
 Juan Pérez,0912345678,Cliente,0991234567,juan@email.com,,Av. Principal 123,
 Repuestos Andina,1791234567001,Cliente/Proveedor,022345678,ventas@andina.com,Repuestos Andina Cía.,,`;
 
-const BATCH = 500;
+const BATCH = 200;
 const PLURAL = { Cliente: "clientes", Proveedor: "proveedores", Trabajador: "trabajadores" } as const;
 const TITLES = { file: "Importar personas", map: "Conciliar columnas", review: "Revisar", done: "Importación terminada" };
 type Step = keyof typeof TITLES;

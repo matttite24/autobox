@@ -3,7 +3,7 @@ import type { Id } from "./_generated/dataModel";
 import { v, ConvexError } from "convex/values";
 import { requireOrgAccess, requireDocAccess } from "./access";
 import * as money from "./lib/money";
-import { findOwner, plateKey, unplatedKey } from "./lib/importVehicles";
+import { createOwnerIndex, plateKey, unplatedKey } from "./lib/importVehicles";
 
 /** El propietario debe ser un cliente de la misma organización. */
 async function assertClientInOrg(ctx: QueryCtx, orgId: Id<"organizations">, clientId: Id<"clients">) {
@@ -299,6 +299,7 @@ export const bulkCreate = mutation({
 
     const people = await ctx.db.query("clients").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).collect();
     const vehicles = await ctx.db.query("vehicles").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).collect();
+    const owners = createOwnerIndex(people);
     const byPlate = new Map(vehicles.flatMap((vehicle) => (plateKey(vehicle.plate) ? [[plateKey(vehicle.plate), vehicle._id] as const] : [])));
     const ownerNames = new Map(people.map((person) => [person._id, person.name]));
     // Solo contra lo ya guardado: dos filas iguales del mismo archivo son dos vehículos
@@ -314,7 +315,7 @@ export const bulkCreate = mutation({
       const model = item.model.trim();
       const name = ownerName?.trim();
       const documentId = ownerDocument?.trim() || undefined;
-      const { owner, ambiguous } = findOwner(people, name, documentId);
+      const { owner, ambiguous } = owners.find(name, documentId);
       const currentId = key ? byPlate.get(key) : unplated.get(unplatedKey({ ...item, make, model }, owner?.name ?? name));
       if ((currentId && !args.updateExisting) || (!currentId && (!make || !model))) {
         result.skipped++;
@@ -335,7 +336,7 @@ export const bulkCreate = mutation({
           documentId,
           phone: ownerPhone?.trim() || undefined,
         });
-        people.push((await ctx.db.get(clientId))!);
+        owners.add((await ctx.db.get(clientId))!);
         result.owners++;
       }
 

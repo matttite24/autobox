@@ -19,7 +19,7 @@ import { useAssetConfig } from "@/hooks/use-asset-config";
 import { downloadCsvTemplate } from "@/lib/csv";
 import { readImportFile, type SourceSheet } from "@/lib/import-file";
 
-const BATCH = 500;
+const BATCH = 100;
 const TITLES = { file: "Importar", map: "Conciliar columnas", review: "Revisar", done: "Importación terminada" };
 type Step = keyof typeof TITLES;
 

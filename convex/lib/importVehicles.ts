@@ -68,19 +68,35 @@ export const unplatedKey = (v: { make: string; model: string; version?: string; 
   [v.make, v.model, v.version, v.year, v.color, v.vin, owner].map((part) => normalize(String(part ?? ""))).join("|");
 
 /**
- * Por CI/RUC primero. Por nombre solo si es inequívoco, y nunca contra alguien
+ * Índice de propietarios: se arma una vez, porque recorrer todas las personas en cada fila
+ * supera el límite de tiempo de Convex.
+ * Busca por CI/RUC primero. Por nombre solo si es inequívoco, y nunca contra alguien
  * que ya tiene un documento distinto al del archivo.
  */
-export function findOwner<T extends OwnerCandidate>(people: T[], name?: string, document?: string): { owner?: T; ambiguous?: boolean } {
-  const doc = document?.trim();
-  if (doc) {
-    const byDocument = people.find((p) => p.documentId?.trim() === doc);
-    if (byDocument) return { owner: byDocument };
-  }
-  const key = name ? normalize(name) : "";
-  if (!key) return {};
-  const byName = people.filter((p) => normalize(p.name) === key && !(doc && p.documentId?.trim()));
-  return byName.length > 1 ? { ambiguous: true } : { owner: byName[0] };
+export function createOwnerIndex<T extends OwnerCandidate>(people: T[]) {
+  const byDocument = new Map<string, T>();
+  const byName = new Map<string, T[]>();
+  const add = (person: T) => {
+    const doc = person.documentId?.trim();
+    if (doc && !byDocument.has(doc)) byDocument.set(doc, person);
+    const key = normalize(person.name);
+    const same = byName.get(key);
+    if (same) same.push(person);
+    else byName.set(key, [person]);
+  };
+  people.forEach(add);
+  return {
+    add,
+    find(name?: string, document?: string): { owner?: T; ambiguous?: boolean } {
+      const doc = document?.trim();
+      const match = doc ? byDocument.get(doc) : undefined;
+      if (match) return { owner: match };
+      const key = name ? normalize(name) : "";
+      if (!key) return {};
+      const named = (byName.get(key) ?? []).filter((p) => !(doc && p.documentId?.trim()));
+      return named.length > 1 ? { ambiguous: true } : { owner: named[0] };
+    },
+  };
 }
 
 /** "45.000 km", "45,000" o "45000" → 45000. */
@@ -104,7 +120,8 @@ export function buildVehicles(
   const unplated = new Map(options.vehicles.filter((v) => !plateKey(v.plate)).map((v) => [unplatedKey(v, v.owner), `${v.make} ${v.model}` as string]));
   const seen = new Set<string>();
   // Los propietarios nuevos se reutilizan entre filas del mismo archivo
-  const people: (OwnerCandidate & { key?: string })[] = [...options.people];
+  const people = createOwnerIndex<OwnerCandidate & { key?: string }>(options.people);
+  const saved = createOwnerIndex(options.people);
 
   return rows.map(({ line, cells }) => {
     const value = (key: VehicleFieldKey) => (mapping[key] >= 0 ? (cells[mapping[key]] ?? "").trim() : "");
@@ -148,9 +165,9 @@ export function buildVehicles(
     }
     if (isDamagedNumber(ownerDocument)) errors.push("CI/RUC dañado: formatea la columna como texto");
 
-    if (!key) duplicateOf = unplated.get(unplatedKey({ make, model, version: text("version"), year, color: text("color"), vin: text("vin") }, findOwner(options.people, ownerName, ownerDocument).owner?.name ?? ownerName));
+    if (!key) duplicateOf = unplated.get(unplatedKey({ make, model, version: text("version"), year, color: text("color"), vin: text("vin") }, saved.find(ownerName, ownerDocument).owner?.name ?? ownerName));
 
-    const { owner, ambiguous } = findOwner(people, ownerName, ownerDocument);
+    const { owner, ambiguous } = people.find(ownerName, ownerDocument);
     let ownerLabel = owner?.name ?? ownerName;
     let newOwner: string | undefined;
     if (owner) newOwner = owner.key;
@@ -158,7 +175,7 @@ export function buildVehicles(
     else if (ownerName && options.createOwners) {
       newOwner = ownerDocument || normalize(ownerName);
       // Solo si la fila se va a importar, para no prometer propietarios que no se crearán
-      if (errors.length === 0) people.push({ name: ownerName, documentId: ownerDocument || undefined, key: newOwner });
+      if (errors.length === 0) people.add({ name: ownerName, documentId: ownerDocument || undefined, key: newOwner });
     } else if (!duplicateOf) warnings.push("Propietario pendiente");
     ownerLabel ||= "";
 
