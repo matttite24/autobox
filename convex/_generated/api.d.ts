@@ -41,6 +41,7 @@ import type * as reports from "../reports.js";
 import type * as sales from "../sales.js";
 import type * as search from "../search.js";
 import type * as services from "../services.js";
+import type * as setup from "../setup.js";
 import type * as team from "../team.js";
 import type * as templates from "../templates.js";
 import type * as users from "../users.js";
@@ -88,6 +89,7 @@ declare const fullApi: ApiFromModules<{
   sales: typeof sales;
   search: typeof search;
   services: typeof services;
+  setup: typeof setup;
   team: typeof team;
   templates: typeof templates;
   users: typeof users;

@@ -81,7 +81,7 @@ export function FiscalSettingsSection({
             try {
               await onSave({
                 commercialName,
-                fiscalName: fiscalName || undefined,
+                fiscalName,
                 taxRate: Number(tax || "0"),
                 zeroTaxRate: Number(zeroTax || "0"),
                 roundingMode: rounding,

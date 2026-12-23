@@ -289,7 +289,9 @@ export const upsertSettings = mutation({
     };
 
     if (existing) {
-      return await ctx.db.patch(existing._id, data);
+      // Cada sección de Ajustes envía solo lo suyo: un campo ausente no debe borrar el guardado
+      const patch = Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined));
+      return await ctx.db.patch(existing._id, patch);
     }
 
     return await ctx.db.insert("organization_settings", {

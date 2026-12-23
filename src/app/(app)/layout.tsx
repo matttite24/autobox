@@ -1,6 +1,7 @@
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
 import { AppShell } from "@/components/app-shell";
+import { SetupDialog } from "@/components/onboarding/setup-dialog";
 import { RequireOrg } from "@/components/onboarding/require-org";
 import { cookies } from "next/headers";
 
@@ -17,6 +18,7 @@ export default async function AppLayout({
       <SidebarProvider defaultOpen={defaultOpen}>
         <AppSidebar />
         <AppShell>{children}</AppShell>
+        <SetupDialog />
       </SidebarProvider>
     </RequireOrg>
   );
