@@ -1,10 +1,10 @@
 import { Suspense } from "react";
-import { OrderHistoryList } from "@/components/ordenes/order-history-list";
+import { HistorialView } from "@/components/ordenes/historial-view";
 
 export default function HistorialOrdenesPage() {
   return (
     <Suspense>
-      <OrderHistoryList view="historial" />
+      <HistorialView />
     </Suspense>
   );
 }

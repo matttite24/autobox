@@ -165,6 +165,42 @@ export default defineSchema({
     .index("by_invoice", ["invoiceId"])
     .index("by_proxima_accion", ["proximaAccionEn"]),
 
+  // Órdenes del sistema anterior: solo consulta. No tocan stock, caja, numeración ni facturación
+  legacy_orders: defineTable({
+    orgId: v.id("organizations"),
+    number: v.string(), // el del sistema anterior, p. ej. «ODS-3729»
+    date: v.number(),
+    completedAt: v.optional(v.number()),
+    status: v.string(),
+    closed: v.boolean(),
+    type: v.optional(v.string()),
+    customerName: v.string(),
+    clientId: v.optional(v.id("clients")),
+    vehicleId: v.optional(v.id("vehicles")),
+    plate: v.string(),
+    vehicleName: v.string(),
+    mileage: v.optional(v.number()),
+    total: v.number(),
+    paid: v.number(),
+    items: v.array(
+      v.object({
+        kind: v.union(v.literal("service"), v.literal("part")),
+        name: v.string(),
+        quantity: v.number(),
+        unit: v.string(),
+        unitPrice: v.number(),
+      }),
+    ),
+    reason: v.optional(v.string()),
+    notes: v.optional(v.string()),
+    contract: v.optional(v.string()),
+    replacedBy: v.optional(v.number()), // número de la orden nueva que la continúa
+  })
+    .index("by_org_number", ["orgId", "number"])
+    .index("by_org_date", ["orgId", "date"])
+    .index("by_client", ["clientId", "date"])
+    .index("by_vehicle", ["vehicleId", "date"]),
+
   cash_sessions: defineTable({
     orgId: v.id("organizations"),
     openingAmount: v.number(),

@@ -257,7 +257,8 @@ export const remove = mutation({
       .withIndex("by_org_and_vehicle", (q) => q.eq("orgId", vehicle.orgId).eq("vehicleId", args.id))
       .first();
 
-    if (order) {
+    const legacy = await ctx.db.query("legacy_orders").withIndex("by_vehicle", (q) => q.eq("vehicleId", args.id)).first();
+    if (order || legacy) {
       throw new ConvexError("No se puede eliminar: tiene órdenes de trabajo asociadas. Puedes editarlo en su lugar.");
     }
 

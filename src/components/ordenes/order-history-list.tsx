@@ -74,7 +74,7 @@ const STATUS_OPTIONS: ChipOption<StatusFilter>[] = [
 export type HistoryView = "historial" | "cotizaciones";
 
 /** Lista del historial: órdenes cerradas o anuladas, o cotizaciones, según la vista. */
-export function OrderHistoryList({ view }: { view: HistoryView }) {
+export function OrderHistoryList({ view, originFilter }: { view: HistoryView; originFilter?: React.ReactNode }) {
   const { orgId } = useOrg();
   const assetConfig = useAssetConfig();
   const searchParams = useSearchParams();
@@ -180,6 +180,7 @@ export function OrderHistoryList({ view }: { view: HistoryView }) {
         onClearFilters={clearFilters}
         filters={
           <>
+            {originFilter}
             {activeTab === "historial" && <FilterChips label="Estado de la orden" caption="Estado:" value={statusFilter} onChange={setStatusFilter} options={STATUS_OPTIONS} />}
             <div className="flex shrink-0 items-center gap-1">
               <Popover>

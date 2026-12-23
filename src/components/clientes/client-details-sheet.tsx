@@ -1,5 +1,6 @@
 "use client";
 
+import { LegacyOrdersSection } from "@/components/ordenes/legacy-orders-section";
 import { useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
 import { ClienteForm, ClientDoc } from "./cliente-form";
@@ -199,6 +200,7 @@ export function ClientDetailsSheet({ client, open, onOpenChange }: ClientDetails
                         </ul>
                       </>
                     )}
+                    <LegacyOrdersSection clientId={client._id} />
                   </DrawerPanel>
                 </TabsPanel>
               )}

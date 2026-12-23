@@ -387,6 +387,9 @@ export const remove = mutation({
       const workOrders = await ctx.db.query("work_orders").withIndex("by_client", q => q.eq("clientId", args.id)).first();
       if (workOrders) throw new ConvexError("No se puede eliminar porque tiene órdenes de trabajo asociadas.");
 
+      const legacy = await ctx.db.query("legacy_orders").withIndex("by_client", q => q.eq("clientId", args.id)).first();
+      if (legacy) throw new ConvexError("No se puede eliminar porque tiene órdenes históricas asociadas.");
+
       const sales = await ctx.db.query("sales").withIndex("by_client", q => q.eq("clientId", args.id)).first();
       if (sales) throw new ConvexError("No se puede eliminar porque tiene ventas asociadas.");
     }

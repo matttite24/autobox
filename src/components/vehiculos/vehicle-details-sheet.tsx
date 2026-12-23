@@ -1,5 +1,6 @@
 "use client";
 
+import { LegacyOrdersSection } from "@/components/ordenes/legacy-orders-section";
 import { VehicleDoc } from "./vehiculo-form";
 import {
   Drawer,
@@ -335,7 +336,7 @@ export function VehicleDetailsSheet({ vehicle, client, open, onOpenChange }: Veh
                 ) : history.length === 0 ? (
                   <div className="flex flex-col items-center justify-center py-10 border border-dashed rounded-xl bg-muted/20 text-center">
                     <config.AssetIcon className="size-10 text-muted-foreground/30 mb-3" />
-                    <p className="text-sm text-muted-foreground font-medium">Sin historial todavía</p>
+                    <p className="text-sm text-muted-foreground font-medium">Sin órdenes en Autobox</p>
                     <p className="text-xs text-muted-foreground mt-1">Las órdenes de trabajo aparecerán aquí</p>
                   </div>
                 ) : (
@@ -346,6 +347,8 @@ export function VehicleDetailsSheet({ vehicle, client, open, onOpenChange }: Veh
                   </ul>
                 )}
               </div>
+
+              <LegacyOrdersSection vehicleId={vehicle._id} />
 
             </div>
           </>
