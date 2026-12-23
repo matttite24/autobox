@@ -4,17 +4,21 @@ import { useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "convex/react";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
+import type { DateRange } from "react-day-picker";
+import { Calendar01Icon, Cancel01Icon } from "hugeicons-react";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import * as money from "@convex/lib/money";
 import { normalizeSearch } from "@convex/lib/searchText";
 import { AppHeader } from "@/components/app-header";
-import { FilterChips, type ChipOption } from "@/components/list-toolbar";
 import { ImportLegacyDialog } from "@/components/ordenes/import-legacy-dialog";
 import { LegacyOrderSheet } from "@/components/ordenes/legacy-order-sheet";
 import { PaginationBar } from "@/components/pagination-bar";
+import PresetCalendar from "@/components/p-calendar-21";
 import { useOrg } from "@/components/providers/org-provider";
 import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { SelectField } from "@/components/ui/select-field";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useAssetConfig } from "@/hooks/use-asset-config";
@@ -23,10 +27,10 @@ import { usePagination } from "@/hooks/use-pagination";
 
 type State = "Todas" | "cerradas" | "abiertas";
 
-const STATES: ChipOption<State>[] = [
+const STATES: { value: State; label: string }[] = [
   { value: "Todas", label: "Todas" },
-  { value: "cerradas", label: "Cerradas", dot: "bg-success" },
-  { value: "abiertas", label: "Sin cerrar", dot: "bg-warning" },
+  { value: "cerradas", label: "Cerradas" },
+  { value: "abiertas", label: "Sin cerrar" },
 ];
 
 /** Órdenes del sistema anterior, con la misma vista del historial. */
@@ -36,17 +40,38 @@ export function LegacyOrderList({ origin }: { origin: ReactNode }) {
   const orders = useQuery(api.legacyOrders.list, orgId ? { orgId } : "skip");
   const [search, setSearch] = useState("");
   const [state, setState] = useState<State>("Todas");
+  const [year, setYear] = useState(0); // 0 = todos
+  const [dateRange, setDateRange] = useState<DateRange | undefined>(undefined);
+  const [month, setMonth] = useState(() => new Date());
   const [openId, setOpenId] = useState<Id<"legacy_orders"> | null>(null);
   const term = normalizeSearch(useDebounce(search));
 
   const indexed = useMemo(() => orders?.map((o) => ({ ...o, search: normalizeSearch(`${o.search} ${o.plate.replace(/-/g, "")}`) })), [orders]);
-  const visible = useMemo(
-    () => indexed?.filter((o) => (state === "Todas" || o.closed === (state === "cerradas")) && (!term || o.search.includes(term))),
-    [indexed, state, term],
-  );
+  const years = useMemo(() => [...new Set(orders?.map((o) => new Date(o.date).getFullYear()))].sort((a, b) => b - a), [orders]);
+  const visible = useMemo(() => {
+    const from = dateRange?.from?.getTime();
+    // El último día entra completo
+    const last = dateRange?.to ?? dateRange?.from;
+    const to = last && new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1).getTime();
+    return indexed?.filter(
+      (o) =>
+        (state === "Todas" || o.closed === (state === "cerradas")) &&
+        (!year || new Date(o.date).getFullYear() === year) &&
+        (!from || (o.date >= from && o.date < to!)) &&
+        (!term || o.search.includes(term)),
+    );
+  }, [indexed, state, year, dateRange, term]);
   const { page, setPage, totalPages, paginatedItems, total } = usePagination(visible, 20);
-  const filtering = Boolean(term || state !== "Todas");
-  const clear = () => { setSearch(""); setState("Todas"); };
+  const filtering = Boolean(term || state !== "Todas" || year || dateRange?.from);
+  const clear = () => { setSearch(""); setState("Todas"); setYear(0); setDateRange(undefined); };
+  // El calendario salta al año elegido, sin retroceder mes a mes
+  const chooseYear = (next: number) => {
+    setYear(next);
+    setDateRange(undefined);
+    // La lista viene de la más reciente a la más antigua: abre en el último mes con órdenes de ese año
+    const latest = orders?.find((o) => !next || new Date(o.date).getFullYear() === next);
+    setMonth(new Date(latest?.date ?? Date.now()));
+  };
 
   return (
     <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
@@ -60,7 +85,39 @@ export function LegacyOrderList({ origin }: { origin: ReactNode }) {
         filters={
           <>
             {origin}
-            <FilterChips label="Estado de la orden" caption="Estado:" value={state} onChange={setState} options={STATES} />
+            <div className="w-32 shrink-0">
+              <SelectField label="Estado de la orden" value={state} options={STATES} onChange={setState} />
+            </div>
+            <div className="w-36 shrink-0">
+              <SelectField label="Año" value={year} options={[{ value: 0, label: "Todos los años" }, ...years.map((y) => ({ value: y, label: String(y) }))]} onChange={chooseYear} />
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              <Popover>
+                <PopoverTrigger
+                  render={
+                    <Button variant={dateRange?.from ? "secondary" : "outline"} size="sm" className="gap-1.5 rounded-full px-3" aria-label="Filtrar por fecha">
+                      <Calendar01Icon className="size-4" />
+                      {dateRange?.from ? (
+                        <span className="text-xs tabular-nums">
+                          {format(dateRange.from, "d MMM yyyy", { locale: es })}
+                          {dateRange.to ? ` – ${format(dateRange.to, "d MMM yyyy", { locale: es })}` : ""}
+                        </span>
+                      ) : (
+                        <span className="text-sm font-normal">Fecha</span>
+                      )}
+                    </Button>
+                  }
+                />
+                <PopoverContent className="w-auto p-2">
+                  <PresetCalendar selected={dateRange} onSelect={setDateRange} month={month} onMonthChange={setMonth} disabled={[{ after: new Date() }]} />
+                </PopoverContent>
+              </Popover>
+              {dateRange?.from && (
+                <Button type="button" variant="ghost" size="icon-sm" aria-label="Quitar filtro de fecha" className="text-muted-foreground" onClick={() => setDateRange(undefined)}>
+                  <Cancel01Icon className="size-4" />
+                </Button>
+              )}
+            </div>
           </>
         }
         view={orgId ? <ImportLegacyDialog orgId={orgId} hasOrders={Boolean(orders?.length)} /> : null}
