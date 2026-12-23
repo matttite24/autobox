@@ -53,7 +53,7 @@ test("guarda propietarios y vehículos, y actualiza sin borrar", async () => {
   });
   const owner = t.withIdentity({ subject: `${userId}|s` });
   const items = [
-    { plate: "abc-111", make: "Honda", model: "CB", color: "Rojo", ownerName: "Luis Vera" },
+    { plate: "abc-111", make: "Honda", model: "CB", version: "160F", notes: "Llave de repuesto", pin: "0042", color: "Rojo", ownerName: "Luis Vera" },
     { plate: "ABC-222", make: "Honda", model: "XR", ownerName: "luis vera", ownerDocument: "0102030405" },
     { plate: "ABC-333", make: "Honda", model: "XR" },
   ];
@@ -66,6 +66,10 @@ test("guarda propietarios y vehículos, y actualiza sin borrar", async () => {
 
   const vehicles = await t.run((ctx) => ctx.db.query("vehicles").collect());
   expect(vehicles).toHaveLength(2);
-  expect(vehicles[0]).toMatchObject({ make: "Honda", model: "CB", color: "Rojo", mileage: 500 });
+  expect(vehicles[0]).toMatchObject({ make: "Honda", model: "CB", color: "Rojo", mileage: 500, version: "160F", notes: "Llave de repuesto", pin: "0042" });
+
+  // El formulario: vacía borra la versión
+  await owner.mutation(api.vehicles.update, { id: vehicles[0]._id, clientId: vehicles[0].clientId, plate: "ABC-111", make: "Honda", model: "CB", version: "" });
+  expect((await t.run((ctx) => ctx.db.get(vehicles[0]._id)))?.version).toBeUndefined();
   expect(vehicles[0].clientId).toBe(vehicles[1].clientId);
 });

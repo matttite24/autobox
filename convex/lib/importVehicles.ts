@@ -5,6 +5,7 @@ export const VEHICLE_FIELDS = [
   { key: "plate", label: "Placa", required: true, aliases: ["placa", "matricula", "identificador", "plate", "codigo"] },
   { key: "make", label: "Marca", required: true, aliases: ["marca", "make", "fabricante"] },
   { key: "model", label: "Modelo", required: true, aliases: ["modelo", "model"] },
+  { key: "version", label: "Versión", aliases: ["version", "variante", "version del modelo"] },
   { key: "ownerName", label: "Propietario", aliases: ["propietario", "cliente", "dueno", "nombre", "nombre del cliente", "nombre propietario", "owner"] },
   { key: "ownerDocument", label: "CI / RUC del propietario", aliases: ["documento", "cedula", "ruc", "ci", "identificacion", "cedula ruc", "ci ruc", "cedula propietario", "documento propietario"] },
   { key: "ownerPhone", label: "Teléfono del propietario", aliases: ["telefono", "celular", "movil", "telefono propietario", "contacto"] },
@@ -16,6 +17,8 @@ export const VEHICLE_FIELDS = [
   { key: "tireSize", label: "Medida de llanta", aliases: ["llanta", "llantas", "medida de llanta", "neumatico"] },
   { key: "mileage", label: "Kilometraje", aliases: ["kilometraje", "km", "kilometros", "recorrido", "mileage"] },
   { key: "nextMileage", label: "Próximo servicio (km)", aliases: ["proximo servicio", "proximo mantenimiento", "proximo km", "proximo cambio"] },
+  { key: "pin", label: "PIN", aliases: ["pin", "codigo pin", "clave pin"] },
+  { key: "notes", label: "Notas", aliases: ["notas", "nota", "observaciones", "observacion", "comentarios", "notes"] },
 ] as const;
 
 export type VehicleFieldKey = (typeof VEHICLE_FIELDS)[number]["key"];
@@ -27,6 +30,9 @@ export type ImportVehicle = {
   plate: string;
   make: string;
   model: string;
+  version?: string;
+  notes?: string;
+  pin?: string;
   year?: number;
   color?: string;
   vin?: string;
@@ -160,6 +166,9 @@ export function buildVehicles(
         plate,
         make,
         model,
+        version: text("version"),
+        notes: text("notes"),
+        pin: text("pin"),
         year,
         color: text("color"),
         vin: text("vin"),

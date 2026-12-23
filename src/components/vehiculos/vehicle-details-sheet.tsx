@@ -223,7 +223,7 @@ export function VehicleDetailsSheet({ vehicle, client, open, onOpenChange }: Veh
               <div className="flex items-center gap-3">
                 <div className="min-w-0">
                   <DrawerTitle className="text-xl leading-tight">
-                    {vehicle.make} {vehicle.model}
+                    {vehicle.make} {vehicle.model} {vehicle.version}
                     {config.useYear && vehicle.year && <span className="text-muted-foreground font-normal"> · {vehicle.year}</span>}
                   </DrawerTitle>
                   <DrawerDescription className="flex items-center gap-2 mt-0.5 flex-wrap">
@@ -265,6 +265,20 @@ export function VehicleDetailsSheet({ vehicle, client, open, onOpenChange }: Veh
                     {client.phone && <p className="text-xs text-muted-foreground">{client.phone}</p>}
                     {client.email && <p className="text-xs text-muted-foreground">{client.email}</p>}
                   </div>
+                </div>
+              )}
+
+              {vehicle.pin && (
+                <div className="space-y-1">
+                  <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">PIN</h3>
+                  <p className="select-all font-mono text-sm">{vehicle.pin}</p>
+                </div>
+              )}
+
+              {vehicle.notes && (
+                <div className="space-y-1">
+                  <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">Notas</h3>
+                  <p className="whitespace-pre-wrap text-sm">{vehicle.notes}</p>
                 </div>
               )}
 

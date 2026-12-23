@@ -101,7 +101,7 @@ function VehiculosPageContent() {
       if (!active.every((chip) => chip.match(vehicle))) return false;
       if (!term) return true;
       return normalizeSearch(
-        [vehicle.make, vehicle.model, vehicle.plate, vehicle.clientName, vehicle.color, vehicle.vin, vehicle.year ? String(vehicle.year) : ""]
+        [vehicle.make, vehicle.model, vehicle.version, vehicle.plate, vehicle.clientName, vehicle.color, vehicle.vin, vehicle.year ? String(vehicle.year) : ""]
           .filter(Boolean)
           .join(" "),
       ).includes(term);
@@ -226,7 +226,7 @@ function VehiculosPageContent() {
                             aria-haspopup="dialog"
                             className="rounded-sm text-left outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/50"
                           >
-                            {v.make} {v.model} {config.useYear && v.year ? `· ${v.year}` : ""}
+                            {v.make} {v.model} {v.version} {config.useYear && v.year ? `· ${v.year}` : ""}
                           </button>
                         </TableCell>
                         {config.useIdentifier && (

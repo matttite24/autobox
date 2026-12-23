@@ -17,7 +17,12 @@ function cleanVehicle<T extends { plate: string; make: string; model: string }>(
   const model = data.model.trim();
   if (!plate) throw new ConvexError("La placa o identificador es obligatorio.");
   if (!make || !model) throw new ConvexError("Marca y modelo son obligatorios.");
-  return { ...data, plate, make, model };
+  // Solo los que vienen: vacío borra lo guardado; ausente lo conserva
+  const optional: { version?: string; notes?: string; pin?: string } = {};
+  for (const key of ["version", "notes", "pin"] as const) {
+    if (key in data) optional[key] = (data as typeof optional)[key]?.trim() || undefined;
+  }
+  return { ...data, ...optional, plate, make, model };
 }
 
 export const getByClient = query({
@@ -42,6 +47,9 @@ export const create = mutation({
     plate: v.string(),
     make: v.string(),
     model: v.string(),
+    version: v.optional(v.string()),
+    notes: v.optional(v.string()),
+    pin: v.optional(v.string()),
     year: v.optional(v.number()),
     color: v.optional(v.string()),
     vin: v.optional(v.string()),
@@ -163,6 +171,9 @@ export const update = mutation({
     plate: v.string(),
     make: v.string(),
     model: v.string(),
+    version: v.optional(v.string()),
+    notes: v.optional(v.string()),
+    pin: v.optional(v.string()),
     year: v.optional(v.number()),
     color: v.optional(v.string()),
     vin: v.optional(v.string()),
@@ -263,6 +274,9 @@ export const bulkCreate = mutation({
         plate: v.string(),
         make: v.string(),
         model: v.string(),
+        version: optionalText,
+        notes: optionalText,
+        pin: optionalText,
         year: v.optional(v.number()),
         color: optionalText,
         vin: optionalText,

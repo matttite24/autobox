@@ -221,7 +221,7 @@ export function ClientDetailsSheet({ client, open, onOpenChange }: ClientDetails
                           <li key={v._id} className="flex items-center gap-3 py-3">
                             <config.AssetIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                             <div className="min-w-0 flex-1">
-                              <p className="truncate text-sm font-medium">{v.make} {v.model}{v.year ? ` · ${v.year}` : ""}</p>
+                              <p className="truncate text-sm font-medium">{v.make} {v.model}{v.version ? ` ${v.version}` : ""}{v.year ? ` · ${v.year}` : ""}</p>
                               <p className="truncate text-xs text-muted-foreground">
                                 {[v.color, v.mileage !== undefined ? `${v.mileage.toLocaleString()} km` : null, v.vin ? `VIN ${v.vin}` : null].filter(Boolean).join(" · ") || "Sin más datos"}
                               </p>

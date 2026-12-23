@@ -165,7 +165,7 @@ function ImportVehicles({ orgId, onClose }: { orgId: Id<"organizations">; onClos
               rows={rows}
               columns={[
                 { label: config.identifierLabel, value: (row) => row.data.plate },
-                { label: "Marca y modelo", value: (row) => `${row.data.make} ${row.data.model}`.trim() },
+                { label: "Marca y modelo", value: (row) => [row.data.make, row.data.model, row.data.version].filter(Boolean).join(" ") },
                 { label: "Propietario", value: (row) => (row.newOwner ? `${row.ownerLabel} (nuevo)` : row.ownerLabel) },
               ]}
               duplicatesLabel={`${config.assetLabelPlural} que ya existen (${config.identifierLabel.toLowerCase()})`}
@@ -192,7 +192,7 @@ function ImportVehicles({ orgId, onClose }: { orgId: Id<"organizations">; onClos
       <DialogFooter>
         {step === "file" && (
           <Button variant="ghost" className="sm:me-auto" onClick={() => {
-            const sample: Partial<Record<VehicleFieldKey, string>> = { plate: "PBA-1234", make: "Chevrolet", model: "Sail", ownerName: "Juan Pérez", ownerDocument: "0912345678", ownerPhone: "0991234567", year: "2020", color: "Blanco", mileage: "45000" };
+            const sample: Partial<Record<VehicleFieldKey, string>> = { plate: "PBA-1234", make: "Chevrolet", model: "Sail", version: "LS", ownerName: "Juan Pérez", ownerDocument: "0912345678", ownerPhone: "0991234567", year: "2020", color: "Blanco", mileage: "45000" };
             const csv = [fields.map((f) => f.label), fields.map((f) => sample[f.key] ?? "")].map((line) => line.join(",")).join("\n");
             downloadCsvTemplate(csv, `plantilla_${plural}.csv`);
           }}>

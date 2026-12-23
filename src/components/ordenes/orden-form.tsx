@@ -34,6 +34,7 @@ import { Cancel01Icon, PlusSignIcon, Search01Icon, Tick02Icon, UserAdd01Icon } f
 type NewVehicle = {
   make: string;
   model: string;
+  version: string;
   year: string;
   plate: string;
   color: string;
@@ -56,7 +57,7 @@ type FormData = {
   estimatedDeliveryDate?: number;
 };
 
-const EMPTY_VEHICLE: NewVehicle = { make: "", model: "", year: "", plate: "", color: "", vin: "", serialNumber: "", engineSize: "", tireSize: "" };
+const EMPTY_VEHICLE: NewVehicle = { make: "", model: "", version: "", year: "", plate: "", color: "", vin: "", serialNumber: "", engineSize: "", tireSize: "" };
 
 const EMPTY: FormData = {
   clientId: "",
@@ -248,7 +249,7 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
   const vehicleSummary = form.isNewVehicle
     ? `${form.newVehicle.make} ${form.newVehicle.model}`.trim() || `Nuevo ${asset}`
     : selectedVehicle
-      ? `${selectedVehicle.make} ${selectedVehicle.model}${selectedVehicle.plate ? ` · ${selectedVehicle.plate}` : ""}`
+      ? `${selectedVehicle.make} ${selectedVehicle.model}${selectedVehicle.version ? ` ${selectedVehicle.version}` : ""}${selectedVehicle.plate ? ` · ${selectedVehicle.plate}` : ""}`
       : vehicleOptional ? "Sin vehículo" : undefined;
 
   const setVehicleField = (patch: Partial<NewVehicle>) => setForm((d) => ({ ...d, newVehicle: { ...d.newVehicle, ...patch } }));
@@ -308,6 +309,7 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
           plate: config.useIdentifier && v.plate ? v.plate : "S/N",
           make: v.make.trim(),
           model: v.model.trim(),
+          version: v.version.trim() || undefined,
           year: config.useYear && v.year ? parseInt(v.year) : undefined,
           color: config.useColor && v.color ? v.color : undefined,
           vin: config.useVIN && v.vin ? v.vin : undefined,
@@ -537,7 +539,7 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium">
-                        {v.make} {v.model}{v.year ? ` · ${v.year}` : ""}
+                        {v.make} {v.model}{v.version ? ` ${v.version}` : ""}{v.year ? ` · ${v.year}` : ""}
                       </span>
                       <span className="block font-mono text-xs uppercase tracking-widest text-muted-foreground">{v.plate}</span>
                     </span>
@@ -578,6 +580,10 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
                     <Field>
                       <FieldLabel>Modelo</FieldLabel>
                       <Input placeholder="Corolla" value={form.newVehicle.model} onChange={(e) => setVehicleField({ model: e.target.value })} />
+                    </Field>
+                    <Field>
+                      <FieldLabel>Versión (opcional)</FieldLabel>
+                      <Input placeholder="XLi, Sport, 4x4" value={form.newVehicle.version} onChange={(e) => setVehicleField({ version: e.target.value })} />
                     </Field>
                     {config.useIdentifier && (
                       <Field>

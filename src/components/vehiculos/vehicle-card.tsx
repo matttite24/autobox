@@ -58,7 +58,7 @@ export function VehicleCard({
 }) {
   const config = useAssetConfig();
   const toService = kmToService(vehicle);
-  const title = `${vehicle.make} ${vehicle.model}`;
+  const title = [vehicle.make, vehicle.model, vehicle.version].filter(Boolean).join(" ");
   const paint = VEHICLE_COLORS.find((c) => c.label === vehicle.color);
 
   return (

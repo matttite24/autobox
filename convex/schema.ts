@@ -315,6 +315,10 @@ export default defineSchema({
     plate: v.string(),
     make: v.string(),
     model: v.string(),
+    // Versión del modelo, por ejemplo "LT", "Sport" o "4x4"
+    version: v.optional(v.string()),
+    notes: v.optional(v.string()),
+    pin: v.optional(v.string()),
     year: v.optional(v.number()),
     color: v.optional(v.string()),
     vin: v.optional(v.string()),

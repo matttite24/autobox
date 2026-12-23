@@ -116,7 +116,7 @@ function DocumentPrintPage() {
         ? {
             label: asset?.assetLabel ?? "Vehículo",
             identifierLabel: asset?.identifierLabel ?? "Placa",
-            description: [vehicle.make, vehicle.model, vehicle.year].filter(Boolean).join(" "),
+            description: [vehicle.make, vehicle.model, vehicle.version, vehicle.year].filter(Boolean).join(" "),
             identifier: vehicle.plate,
             details: [["Color", vehicle.color], ["VIN", vehicle.vin], ["Serie", vehicle.serialNumber], ["Km", mileage]],
           }
@@ -134,7 +134,7 @@ function DocumentPrintPage() {
       number,
       date,
       client: clientName,
-      vehicle: vehicle ? [vehicle.make, vehicle.model, vehicle.plate].filter(Boolean).join(" ") : undefined,
+      vehicle: vehicle ? [vehicle.make, vehicle.model, vehicle.version, vehicle.plate].filter(Boolean).join(" ") : undefined,
       ...amounts,
     };
   }

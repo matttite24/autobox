@@ -6,6 +6,7 @@ import { api } from "@convex/_generated/api";
 import { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 import {
@@ -34,6 +35,7 @@ export type VehicleDoc = {
   plate: string;
   make: string;
   model: string;
+  version?: string;
   year?: number;
   color?: string;
   vin?: string;
@@ -43,6 +45,7 @@ export type VehicleDoc = {
   mileage?: number;
   nextMileage?: number;
   notes?: string;
+  pin?: string;
   clientName?: string;
   clientData?: import("@convex/_generated/dataModel").Doc<"clients"> | null;
 };
@@ -75,6 +78,9 @@ export function VehiculoForm({ vehicle, trigger, open: openProp, onOpenChange }:
     plate: vehicle?.plate ?? "",
     make: vehicle?.make ?? "",
     model: vehicle?.model ?? "",
+    version: vehicle?.version ?? "",
+    notes: vehicle?.notes ?? "",
+    pin: vehicle?.pin ?? "",
     year: vehicle?.year?.toString() ?? "",
     color: vehicle?.color ?? "",
     vin: vehicle?.vin ?? "",
@@ -138,6 +144,10 @@ export function VehiculoForm({ vehicle, trigger, open: openProp, onOpenChange }:
       clientId: form.clientId,
       make: form.make.trim(),
       model: form.model.trim(),
+      // Siempre se envía: así, al vaciar el campo, se borra
+      version: form.version.trim(),
+      notes: form.notes.trim(),
+      pin: form.pin.trim(),
       // Al editar se conserva el identificador existente; solo un vehículo nuevo recibe uno generado
       plate: config.useIdentifier ? form.plate.trim().toUpperCase() : (vehicle?.plate ?? `SN-${Date.now().toString().slice(-6)}`),
       year: config.useYear && form.year ? parseInt(form.year) : undefined,
@@ -278,6 +288,10 @@ export function VehiculoForm({ vehicle, trigger, open: openProp, onOpenChange }:
                 <FieldLabel>Modelo</FieldLabel>
                 <Input value={form.model} onChange={(e) => set("model", e.target.value)} required />
               </Field>
+              <Field>
+                <FieldLabel>Versión (opcional)</FieldLabel>
+                <Input value={form.version} onChange={(e) => set("version", e.target.value)} placeholder="ej: LT, Sport, 4x4" />
+              </Field>
               {config.useIdentifier && (
                 <Field>
                   <FieldLabel>{config.identifierLabel}</FieldLabel>
@@ -354,6 +368,16 @@ export function VehiculoForm({ vehicle, trigger, open: openProp, onOpenChange }:
                 </div>
               </Field>
             )}
+
+            <Field>
+              <FieldLabel>PIN (opcional)</FieldLabel>
+              <Input value={form.pin} onChange={(e) => set("pin", e.target.value)} autoComplete="off" className="font-mono" />
+            </Field>
+
+            <Field>
+              <FieldLabel>Notas (opcional)</FieldLabel>
+              <Textarea value={form.notes} onChange={(e) => set("notes", e.target.value)} placeholder="Cualquier dato extra" rows={3} />
+            </Field>
           </form>
         </div>
 
