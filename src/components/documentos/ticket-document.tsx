@@ -1,0 +1,86 @@
+import type { LineItem } from "./types";
+import * as money from "@convex/lib/money";
+
+export type TicketData = {
+  organization: { name: string; ruc?: string; address?: string; contact?: string };
+  title: string;
+  number: string;
+  date: string;
+  client?: string;
+  vehicle?: string;
+  items: LineItem[];
+  subtotal: number;
+  tax: number;
+  total: number;
+  paid: number;
+  balance: number;
+};
+
+const rule: React.CSSProperties = { borderTop: "1px dashed #000", margin: "6px 0" };
+
+/**
+ * Ticket para impresora térmica: una sola columna, letra monoespaciada y solo negro.
+ * `ref` sirve para medir el largo y pedir una página de ese tamaño.
+ */
+export function TicketDocument({ data, width, ref }: { data: TicketData; width: 58 | 80; ref?: React.Ref<HTMLDivElement> }) {
+  const { organization } = data;
+  return (
+    <div
+      ref={ref}
+      className="ticket-paper"
+      style={{
+        boxSizing: "border-box",
+        width: `${width}mm`,
+        flexShrink: 0,
+        // El cabezal no imprime hasta el borde: 80 mm → 72 útiles, 58 mm → 50 útiles
+        padding: "2mm 4mm 6mm",
+        background: "#fff",
+        color: "#000",
+        fontFamily: "'Courier New', Courier, monospace",
+        fontSize: width === 58 ? 11 : 12,
+        fontWeight: 600,
+        lineHeight: 1.35,
+        overflowWrap: "anywhere",
+      }}
+    >
+      <div style={{ textAlign: "center" }}>
+        <div style={{ fontSize: "1.25em", fontWeight: 700 }}>{organization.name}</div>
+        {organization.ruc && <div>RUC {organization.ruc}</div>}
+        {organization.address && <div>{organization.address}</div>}
+        {organization.contact && <div>{organization.contact}</div>}
+        <div style={{ marginTop: 6 }}>
+          {data.title} N° {data.number}
+        </div>
+        <div>{data.date}</div>
+      </div>
+
+      {(data.client || data.vehicle) && (
+        <>
+          <div style={rule} />
+          {data.client && <div>Cliente: {data.client}</div>}
+          {data.vehicle && <div>Vehículo: {data.vehicle}</div>}
+        </>
+      )}
+
+      <div style={rule} />
+      {data.items.map((item) => (
+        <div key={item.id} style={{ marginBottom: 6 }}>
+          <div>{item.description}</div>
+          <div>Cantidad: {item.quantity}</div>
+          <div>Precio: {money.formatPlain(item.unitPrice)}</div>
+          <div>Importe: {money.formatPlain(item.total)}</div>
+        </div>
+      ))}
+
+      <div style={rule} />
+      <div>Subtotal: {money.formatPlain(data.subtotal)}</div>
+      <div>IVA: {money.formatPlain(data.tax)}</div>
+      <div style={{ fontSize: "1.25em", fontWeight: 700 }}>TOTAL: {money.formatPlain(data.total)}</div>
+      {data.paid > 0 && <div>Pagado: {money.formatPlain(data.paid)}</div>}
+      {data.paid > 0 && <div>Saldo: {money.formatPlain(data.balance)}</div>}
+
+      <div style={rule} />
+      <div style={{ textAlign: "center" }}>Gracias por su compra</div>
+    </div>
+  );
+}

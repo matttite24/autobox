@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
 import { Id } from "@convex/_generated/dataModel";
+import { SelectField } from "@/components/ui/select-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -174,17 +175,12 @@ export function CategoryForm({
             {!isSubcategory && (
               <div className="space-y-2">
                 <Label htmlFor="parentCat">Categoría Padre (Opcional)</Label>
-                <select 
+                <SelectField
                   id="parentCat"
                   value={selectedParentId}
-                  onChange={e => setSelectedParentId(e.target.value as Id<"categories"> | "")}
-                  className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                >
-                  <option value="">(Ninguna - Categoría Principal)</option>
-                  {availableParents.filter(c => !c.parentId).map(c => (
-                    <option key={c._id} value={c._id}>{c.name}</option>
-                  ))}
-                </select>
+                  options={[{ value: "", label: "(Ninguna - Categoría Principal)" }, ...availableParents.filter((c) => !c.parentId).map((c) => ({ value: c._id as string, label: c.name }))]}
+                  onChange={(next) => setSelectedParentId(next as Id<"categories"> | "")}
+                />
                 <p className="text-xs text-muted-foreground">
                   Si seleccionas un padre, esta será una subcategoría.
                 </p>

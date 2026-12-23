@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { SelectField } from "@/components/ui/select-field";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -133,28 +134,22 @@ export function DatilSettingsSection({ visible, formId, currentSettings, onSave 
 
           <div className="space-y-2">
             <Label htmlFor="datilAmbiente">Ambiente</Label>
-            <select
+            <SelectField
               id="datilAmbiente"
-              className="h-9 w-full rounded-lg border bg-background px-3 text-sm"
               value={ambiente}
-              onChange={(e) => setAmbiente(Number(e.target.value) as 1 | 2)}
-            >
-              <option value={1}>Sandbox (pruebas)</option>
-              <option value={2}>Producción</option>
-            </select>
+              options={[{ value: 1, label: "Sandbox (pruebas)" }, { value: 2, label: "Producción" }]}
+              onChange={(next) => setAmbiente(next as 1 | 2)}
+            />
           </div>
 
           <div className="space-y-2">
             <Label htmlFor="datilObligado">Obligado a llevar contabilidad</Label>
-            <select
+            <SelectField
               id="datilObligado"
-              className="h-9 w-full rounded-lg border bg-background px-3 text-sm"
               value={obligado}
-              onChange={(e) => setObligado(e.target.value as "SI" | "NO")}
-            >
-              <option value="NO">NO</option>
-              <option value="SI">SI</option>
-            </select>
+              options={[{ value: "NO", label: "NO" }, { value: "SI", label: "SI" }]}
+              onChange={(next) => setObligado(next as "SI" | "NO")}
+            />
           </div>
 
           <div className="space-y-2">

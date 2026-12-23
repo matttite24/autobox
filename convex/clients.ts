@@ -227,19 +227,23 @@ export const update = mutation({
   },
 });
 
+/** Importación: crea las personas nuevas y omite o actualiza las que ya tienen ese RUC/CI. */
 export const bulkCreate = mutation({
   args: {
     orgId: v.id("organizations"),
+    updateExisting: v.optional(v.boolean()),
     items: v.array(
       v.object({
         roles: v.optional(v.array(v.union(v.literal("Cliente"), v.literal("Proveedor"), v.literal("Trabajador")))),
-        // legacy support
+        // Tipo para las personas nuevas cuando no viene `roles`
         type: v.optional(v.union(v.literal("Cliente"), v.literal("Proveedor"), v.literal("Trabajador"))),
         name: v.string(),
         documentId: v.optional(v.string()),
         email: v.optional(v.string()),
         phone: v.optional(v.string()),
         company: v.optional(v.string()),
+        address: v.optional(v.string()),
+        notes: v.optional(v.string()),
       })
     ),
   },
@@ -251,37 +255,56 @@ export const bulkCreate = mutation({
       .query("clients")
       .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
       .collect();
-    const existingDocs = new Set(
-      existing.flatMap((c) => (c.documentId ? [c.documentId.trim()] : []))
-    );
+    const byDocument = new Map(existing.flatMap((c) => (c.documentId ? [[c.documentId.trim(), c] as const] : [])));
 
     let created = 0;
+    let updated = 0;
     let skipped = 0;
 
     for (const item of args.items) {
-      const doc = item.documentId?.trim();
-      if (doc) {
-        if (existingDocs.has(doc)) { skipped++; continue; }
-        existingDocs.add(doc);
-      }
+      const name = item.name.trim();
+      const email = item.email?.trim() || undefined;
+      if (!name || (email && !EMAIL_RE.test(email))) { skipped++; continue; }
 
-      const roles: ClientRole[] = item.roles ?? (item.type ? [item.type] : ["Cliente"]);
-      const isTrabajador = roles.includes("Trabajador");
-
-      await ctx.db.insert("clients", {
-        orgId: args.orgId,
-        roles,
-        name: item.name.trim(),
-        documentId: item.documentId?.trim() || undefined,
-        email: item.email?.trim() || "",
+      const doc = item.documentId?.trim() || undefined;
+      const fields = {
+        name,
+        email,
         phone: item.phone?.trim() || undefined,
         company: item.company?.trim() || undefined,
-        ...(isTrabajador ? { employmentStatus: "Activo" as const, baseSalary: 0 } : {}),
+        address: item.address?.trim() || undefined,
+        notes: item.notes?.trim() || undefined,
+      };
+
+      const current = doc ? byDocument.get(doc) : undefined;
+      if (current) {
+        if (!args.updateExisting) { skipped++; continue; }
+        // Una celda vacía no borra lo que ya estaba guardado
+        const patch = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
+        const roles = item.roles ? [...new Set([...effectiveRoles(current), ...item.roles])] : undefined;
+        const becomesWorker = roles?.includes("Trabajador") && !hasRole(current, "Trabajador");
+        await ctx.db.patch(current._id, {
+          ...patch,
+          ...(roles ? { roles } : {}),
+          ...(becomesWorker ? { employmentStatus: "Activo" as const, baseSalary: current.baseSalary ?? 0 } : {}),
+        });
+        updated++;
+        continue;
+      }
+
+      const roles: ClientRole[] = item.roles ?? [item.type ?? "Cliente"];
+      const id = await ctx.db.insert("clients", {
+        orgId: args.orgId,
+        roles,
+        documentId: doc,
+        ...fields,
+        ...(roles.includes("Trabajador") ? { employmentStatus: "Activo" as const, baseSalary: 0 } : {}),
       });
+      if (doc) byDocument.set(doc, (await ctx.db.get(id))!);
       created++;
     }
 
-    return { created, skipped };
+    return { created, updated, skipped };
   },
 });
 

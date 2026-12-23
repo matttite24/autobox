@@ -202,7 +202,7 @@ export function InventoryDetails({
         <DrawerFooter className="shrink-0 flex-row flex-wrap items-center justify-between gap-2 border-t py-3">
           {orgId && (
             <div className="w-40">
-              <PrintTemplateButton kind="etiqueta" id={String(item._id)} orgId={String(orgId)} label="Imprimir etiqueta" variant="ghost" />
+              <PrintTemplateButton kind="etiqueta" id={String(item._id)} label="Imprimir etiqueta" variant="ghost" />
             </div>
           )}
           <div className="flex items-center gap-2">

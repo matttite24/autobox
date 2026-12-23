@@ -274,7 +274,7 @@ export function CotizacionDetailsDrawer({ order, trigger, onConverted, open: con
                 </MenuPopup>
               </Menu>
               <div className="w-28">
-                <PrintTemplateButton kind="cotizacion" id={String(order._id)} orgId={String(order.orgId)} label="Imprimir" variant="outline" />
+                <PrintTemplateButton kind="cotizacion" id={String(order._id)} label="Imprimir" variant="outline" />
               </div>
               <Button type="button" className="gap-1.5" onClick={() => setConvertDialogOpen(true)}>
                 Convertir a ODT <ArrowRight01Icon className="h-4 w-4" />

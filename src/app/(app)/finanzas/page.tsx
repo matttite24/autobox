@@ -12,6 +12,7 @@ import { AppHeader } from "@/components/app-header";
 import { SearchFilterBar } from "@/components/search-filter-bar";
 import { usePagination } from "@/hooks/use-pagination";
 import { PaginationBar } from "@/components/pagination-bar";
+import { SelectField } from "@/components/ui/select-field";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -775,35 +776,23 @@ export default function FinanzasPage() {
             <DrawerPanel className="grid gap-4">
               <div className="space-y-2">
                 <Label htmlFor="movementMode">Tipo</Label>
-                <select
+                <SelectField
                   id="movementMode"
-                  className="h-9 w-full rounded-lg border bg-background px-3 text-sm"
                   value={movementMode}
-                  onChange={(e) => setMovementMode(e.target.value as "Egreso" | "Ingreso" | "Anticipo" | "Liquidación")}
-                >
-                  <option value="Egreso">Egreso</option>
-                  <option value="Anticipo">Anticipo</option>
-                  <option value="Ingreso">Ingreso</option>
-                  <option value="Liquidación">Liquidación</option>
-                </select>
+                  options={[{ value: "Egreso", label: "Egreso" }, { value: "Anticipo", label: "Anticipo" }, { value: "Ingreso", label: "Ingreso" }, { value: "Liquidación", label: "Liquidación" }]}
+                  onChange={(next) => setMovementMode(next as "Egreso" | "Ingreso" | "Anticipo" | "Liquidación")}
+                />
               </div>
               {movementMode === "Liquidación" ? (
                 <>
                   <div className="space-y-2">
                     <Label htmlFor="movementPaymentNetworkId">Red de cobro</Label>
-                    <select
+                    <SelectField
                       id="movementPaymentNetworkId"
-                      className="h-9 w-full rounded-lg border bg-background px-3 text-sm"
                       value={movementPaymentNetworkId}
-                      onChange={(e) => setMovementPaymentNetworkId(e.target.value)}
-                    >
-                      <option value="">Selecciona una red</option>
-                      {activePaymentNetworks.map((network) => (
-                        <option key={network._id} value={network._id}>
-                          {network.name}
-                        </option>
-                      ))}
-                    </select>
+                      options={[{ value: "", label: "Selecciona una red" }, ...activePaymentNetworks.map((item) => ({ value: item._id as string, label: item.name }))]}
+                      onChange={setMovementPaymentNetworkId}
+                    />
                   </div>
                   <div className="rounded-2xl border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
                     <span className="block text-2xs uppercase tracking-wide text-muted-foreground/80">
@@ -817,19 +806,12 @@ export default function FinanzasPage() {
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="movementLiquidationBankId">Banco destino</Label>
-                    <select
+                    <SelectField
                       id="movementLiquidationBankId"
-                      className="h-9 w-full rounded-lg border bg-background px-3 text-sm"
                       value={movementLiquidationBankId}
-                      onChange={(e) => setMovementLiquidationBankId(e.target.value)}
-                    >
-                      <option value="">Selecciona un banco</option>
-                      {banks?.map((bank) => (
-                        <option key={bank._id} value={bank._id}>
-                          {bank.name}
-                        </option>
-                      ))}
-                    </select>
+                      options={[{ value: "", label: "Selecciona un banco" }, ...(banks ?? []).map((item) => ({ value: item._id as string, label: item.name }))]}
+                      onChange={setMovementLiquidationBankId}
+                    />
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="movementAmount">Monto a liquidar</Label>
@@ -863,36 +845,28 @@ export default function FinanzasPage() {
                   {movementMode === "Anticipo" && (
                     <div className="space-y-2">
                       <Label htmlFor="movementWorkerId">Trabajador</Label>
-                      <select
+                      <SelectField
                         id="movementWorkerId"
-                        className="h-9 w-full rounded-lg border bg-background px-3 text-sm"
                         value={movementWorkerId}
-                        onChange={(e) => {
-                          const workerName = workers?.find((worker) => worker._id === e.target.value)?.name;
-                          setMovementWorkerId(e.target.value);
+                        options={[{ value: "", label: "Selecciona trabajador" }, ...(workers ?? []).filter((worker) => worker.employmentStatus === "Activo").map((item) => ({ value: item._id as string, label: item.name }))]}
+                        onChange={(next) => {
+                          const workerName = workers?.find((worker) => worker._id === next)?.name;
+                          setMovementWorkerId(next);
                           if (workerName && !movementDescription.trim()) {
                             setMovementDescription(`Anticipo sueldo - ${workerName}`);
                           }
                         }}
-                      >
-                        <option value="">Selecciona trabajador</option>
-                        {workers?.filter((worker) => worker.employmentStatus === "Activo").map((worker) => (
-                          <option key={worker._id} value={worker._id}>{worker.name}</option>
-                        ))}
-                      </select>
+                      />
                     </div>
                   )}
                   <div className="space-y-2">
                     <Label htmlFor="movementSource">Origen</Label>
-                    <select
+                    <SelectField
                       id="movementSource"
-                      className="h-9 w-full rounded-lg border bg-background px-3 text-sm"
                       value={movementSource}
-                      onChange={(e) => setMovementSource(e.target.value)}
-                    >
-                      <option value="Caja diaria">Caja diaria</option>
-                      <option value="Banco">Banco</option>
-                    </select>
+                      options={[{ value: "Caja diaria", label: "Caja diaria" }, { value: "Banco", label: "Banco" }]}
+                      onChange={setMovementSource}
+                    />
                   </div>
                   {movementSource === "Caja diaria" && !cashSessionState.open ? (
                     <p className="text-xs text-muted-foreground">
@@ -902,19 +876,12 @@ export default function FinanzasPage() {
                   {movementSource === "Banco" && (
                     <div className="space-y-2">
                       <Label htmlFor="movementBankId">Cuenta bancaria</Label>
-                      <select
+                      <SelectField
                         id="movementBankId"
-                        className="h-9 w-full rounded-lg border bg-background px-3 text-sm"
                         value={movementBankId}
-                        onChange={(e) => setMovementBankId(e.target.value)}
-                      >
-                        <option value="">Selecciona un banco</option>
-                        {banks?.map((bank) => (
-                          <option key={bank._id} value={bank._id}>
-                            {bank.name}
-                          </option>
-                        ))}
-                      </select>
+                        options={[{ value: "", label: "Selecciona un banco" }, ...(banks ?? []).map((item) => ({ value: item._id as string, label: item.name }))]}
+                        onChange={setMovementBankId}
+                      />
                     </div>
                   )}
                 </>

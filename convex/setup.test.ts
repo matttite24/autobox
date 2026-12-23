@@ -26,14 +26,14 @@ test("configura el taller una sola vez y crea el banco", async () => {
   const orgId = s.orgId;
   expect(await owner.query(api.setup.needed, { orgId })).toBe(true);
 
-  const args = { orgId, asset: "motorbike" as const, taxRate: 12, paymentMethods: ["Efectivo" as const], bank: { name: "Pichincha", initialBalance: 100 } };
+  const args = { orgId, asset: "motorbike" as const, taxRate: 12, paymentMethods: ["Efectivo" as const], bank: { bankName: "Pichincha", accountNumber: "2200112233" } };
   await owner.mutation(api.setup.complete, args);
   await owner.mutation(api.setup.complete, args);
 
   expect(await owner.query(api.setup.needed, { orgId })).toBe(false);
   expect(await owner.query(api.organizations.settings, { orgId })).toMatchObject({ commercialName: "Taller Uno", taxRate: 12, assetConfig: { assetLabel: "Moto" } });
   const banks = await s.t.run((ctx) => ctx.db.query("banks").collect());
-  expect(banks).toMatchObject([{ name: "Pichincha", currentBalance: 100 }]);
+  expect(banks).toMatchObject([{ name: "Pichincha", bankName: "Pichincha", accountNumber: "2200112233", currentBalance: 0 }]);
 });
 
 test("un miembro no lo ve ni puede configurarlo", async () => {

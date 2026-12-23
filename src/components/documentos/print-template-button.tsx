@@ -1,12 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { PrinterIcon } from "hugeicons-react";
-import { TemplatePickerDialog } from "./template-picker-dialog";
-import { resolveTemplates } from "@/lib/block-templates";
-import { useDocumentTemplates } from "@/hooks/use-document-templates";
+import { DropdownMenu, DropdownMenuItem, DropdownMenuPopup, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
 function PrintingOverlay({ onDismiss }: { onDismiss: () => void }) {
   useEffect(() => {
@@ -32,43 +29,30 @@ function PrintingOverlay({ onDismiss }: { onDismiss: () => void }) {
   );
 }
 
-const KIND_TO_TEMPLATE: Record<string, "orden" | "cotizacion" | "venta" | "etiqueta" | "ticket" | "custom"> = {
-  orden: "orden",
-  cotizacion: "cotizacion",
-  venta: "venta",
-  compra: "venta",
-  etiqueta: "etiqueta",
-  ticket: "ticket",
-};
+const FORMATS = [
+  { label: "Hoja A4", query: "" },
+  { label: "Ticket 80 mm", query: "&format=ticket" },
+  { label: "Ticket 58 mm", query: "&format=ticket&w=58" },
+];
 
 export function PrintTemplateButton({
   kind,
   id,
-  orgId,
   label = "Imprimir",
   variant = "secondary",
   iconOnly = false,
-  alsoKinds = [],
 }: {
-  kind: "orden" | "cotizacion" | "venta" | "compra" | "etiqueta" | "ticket";
+  kind: "orden" | "cotizacion" | "venta" | "etiqueta";
   id: string;
-  orgId: string;
   label?: string;
   variant?: "outline" | "ghost" | "default" | "secondary";
   /** Solo el ícono (el texto queda como nombre accesible), para pies de panel con poco espacio. */
   iconOnly?: boolean;
-  /** Otros tipos de documento que se ofrecen en el mismo selector (p. ej. la venta también como ticket). */
-  alsoKinds?: Array<"ticket">;
 }) {
-  const { templates: savedTemplates } = useDocumentTemplates(orgId ? (orgId as Id<"organizations">) : null);
-  const [open, setOpen] = useState(false);
   const [printing, setPrinting] = useState(false);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
-  const allTemplates = resolveTemplates(savedTemplates);
-  const templateKind = KIND_TO_TEMPLATE[kind] ?? "custom";
-  // Filter templates matching this kind (fall back to all if none match)
-  const matchingTemplates = allTemplates.filter((t) => t.kind === templateKind || (alsoKinds as string[]).includes(t.kind));
-  const templates = matchingTemplates.length > 0 ? matchingTemplates : allTemplates;
+  // Ventas y órdenes se imprimen en hoja o en ticket; cotización y etiqueta tienen un solo formato
+  const formats = kind === "venta" || kind === "orden" ? FORMATS : null;
 
   useEffect(() => {
     return () => {
@@ -110,30 +94,50 @@ export function PrintTemplateButton({
     frameRef.current = iframe;
   };
 
+  const print = (query: string) => {
+    setPrinting(true);
+    printInFrame(`/documentos/imprimir?kind=${kind}&id=${id}${query}`);
+  };
+
+  const content = iconOnly ? (
+    <PrinterIcon className="size-4" />
+  ) : (
+    <>
+      <PrinterIcon className="mr-2 h-4 w-4" /> {label}
+    </>
+  );
+  const trigger = iconOnly ? (
+    <Button variant={variant} size="icon" aria-label={label} title={label} className="text-muted-foreground" />
+  ) : (
+    <Button variant={variant} className="w-full" />
+  );
+
   return (
     <>
       {printing && <PrintingOverlay onDismiss={() => setPrinting(false)} />}
-      {iconOnly ? (
-        <Button variant={variant} size="icon" aria-label={label} title={label} className="text-muted-foreground" onClick={() => setOpen(true)}>
-          <PrinterIcon className="size-4" />
-        </Button>
+      {formats ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger render={trigger}>{content}</DropdownMenuTrigger>
+          <DropdownMenuPopup>
+            {formats.map((format) => (
+              <DropdownMenuItem key={format.label} onClick={() => print(format.query)}>
+                {format.label}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuPopup>
+        </DropdownMenu>
       ) : (
-        <Button variant={variant} className="w-full" onClick={() => setOpen(true)}>
-          <PrinterIcon className="mr-2 h-4 w-4" /> {label}
+        <Button
+          variant={variant}
+          size={iconOnly ? "icon" : "default"}
+          aria-label={iconOnly ? label : undefined}
+          title={iconOnly ? label : undefined}
+          className={iconOnly ? "text-muted-foreground" : "w-full"}
+          onClick={() => print("")}
+        >
+          {content}
         </Button>
       )}
-      <TemplatePickerDialog
-        open={open}
-        onOpenChange={setOpen}
-        templates={templates}
-        onSelect={(template) => {
-          setOpen(false);
-          setPrinting(true);
-          // Una plantilla de ticket se imprime con el contexto de ticket aunque el botón sea de otro documento
-          const printKind = (alsoKinds as string[]).includes(template.kind) ? template.kind : kind;
-          printInFrame(`/documentos/imprimir?kind=${printKind}&id=${id}&templateId=${template.id}`);
-        }}
-      />
     </>
   );
 }

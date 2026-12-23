@@ -5,8 +5,8 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import {
-  BankIcon, Bicycle01Icon, Call02Icon, Car01Icon, ComputerIcon, IdentificationIcon, Location01Icon,
-  Motorbike01Icon, Store01Icon, TruckIcon,
+  BankIcon, Bicycle01Icon, Call02Icon, Car01Icon, CheckmarkCircle02Icon, CircleIcon, ComputerIcon, CreditCardIcon,
+  IdentificationIcon, Location01Icon, Money03Icon, Motorbike01Icon, PercentIcon, Store01Icon, TruckIcon,
 } from "hugeicons-react";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 import { useOrg } from "@/components/providers/org-provider";
@@ -18,7 +18,7 @@ import { InputGroup, InputGroupAddon } from "@/components/ui/input-group";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
-const STEPS = ["Datos del taller", "¿Qué atiendes?", "Cobros"];
+const STEPS = ["Datos del taller", "¿Qué atiendes?", "Cobros", "Cuenta bancaria"];
 const ASSETS = [
   { id: "car", label: "Autos", icon: Car01Icon },
   { id: "motorbike", label: "Motos", icon: Motorbike01Icon },
@@ -26,7 +26,11 @@ const ASSETS = [
   { id: "bicycle", label: "Bicicletas", icon: Bicycle01Icon },
   { id: "computer", label: "Electrónica", icon: ComputerIcon },
 ] as const;
-const METHODS = ["Efectivo", "Transferencia", "Tarjeta"] as const;
+const METHODS = [
+  { id: "Efectivo", icon: Money03Icon },
+  { id: "Transferencia", icon: BankIcon },
+  { id: "Tarjeta", icon: CreditCardIcon },
+] as const;
 
 const choice = (active: boolean) =>
   cn(
@@ -51,9 +55,9 @@ function Field({ id, label, icon: Icon, ...props }: { id: string; label: string;
 function SetupForm({ orgId, orgName }: { orgId: Id<"organizations">; orgName: string }) {
   const complete = useMutation(api.setup.complete);
   const [step, setStep] = useState(0);
-  const [data, setData] = useState({ commercialName: orgName, ruc: "", contact: "", address: "", taxRate: "15", bankName: "", balance: "" });
+  const [data, setData] = useState({ commercialName: orgName, ruc: "", contact: "", address: "", taxRate: "15", bankName: "", accountNumber: "" });
   const [asset, setAsset] = useState<(typeof ASSETS)[number]["id"]>("car");
-  const [methods, setMethods] = useState<(typeof METHODS)[number][]>([...METHODS]);
+  const [methods, setMethods] = useState<(typeof METHODS)[number]["id"][]>(METHODS.map((m) => m.id));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -77,13 +81,13 @@ function SetupForm({ orgId, orgName }: { orgId: Id<"organizations">; orgName: st
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!last) return setStep(step + 1);
-    const { bankName, balance, taxRate, ...workshop } = data;
+    const { bankName, accountNumber, taxRate, ...workshop } = data;
     save({
       ...workshop,
       asset,
       taxRate: Number(taxRate),
       paymentMethods: methods,
-      bank: bankName.trim() ? { name: bankName, initialBalance: Number(balance || 0) } : undefined,
+      bank: bankName.trim() ? { bankName, accountNumber } : undefined,
     });
   };
 
@@ -99,7 +103,7 @@ function SetupForm({ orgId, orgName }: { orgId: Id<"organizations">; orgName: st
       </DialogHeader>
 
       <DialogPanel>
-        <div className="space-y-4">
+        <div className="min-h-64 space-y-4">
           {error && (
             <Alert variant="error">
               <AlertDescription>{error}</AlertDescription>
@@ -109,8 +113,10 @@ function SetupForm({ orgId, orgName }: { orgId: Id<"organizations">; orgName: st
           {step === 0 && (
             <>
               <Field id="setup-name" label="Nombre comercial" icon={Store01Icon} {...bind("commercialName")} required />
-              <Field id="setup-ruc" label="RUC" icon={IdentificationIcon} inputMode="numeric" {...bind("ruc")} />
-              <Field id="setup-contact" label="Teléfono" icon={Call02Icon} type="tel" {...bind("contact")} />
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field id="setup-ruc" label="RUC" icon={IdentificationIcon} inputMode="numeric" {...bind("ruc")} />
+                <Field id="setup-contact" label="Teléfono" icon={Call02Icon} type="tel" {...bind("contact")} />
+              </div>
               <Field id="setup-address" label="Dirección" icon={Location01Icon} {...bind("address")} />
             </>
           )}
@@ -128,30 +134,30 @@ function SetupForm({ orgId, orgName }: { orgId: Id<"organizations">; orgName: st
 
           {step === 2 && (
             <>
-              <div className="space-y-2">
-                <Label htmlFor="setup-tax">IVA (%)</Label>
-                <Input id="setup-tax" type="number" min={0} max={100} step="any" {...bind("taxRate")} required />
-              </div>
-              <fieldset className="space-y-2">
+              <fieldset>
                 <legend className="mb-2 text-sm font-medium">Formas de pago</legend>
-                <div className="grid grid-cols-3 gap-2">
-                  {METHODS.map((method) => {
-                    const active = methods.includes(method);
+                <div className="space-y-2">
+                  {METHODS.map(({ id, icon: Icon }) => {
+                    const active = methods.includes(id);
                     return (
-                      <button key={method} type="button" aria-pressed={active} onClick={() => setMethods(active ? methods.filter((m) => m !== method) : [...methods, method])} className={cn(choice(active), "px-2 py-2")}>
-                        {method}
+                      <button key={id} type="button" aria-pressed={active} onClick={() => setMethods(active ? methods.filter((m) => m !== id) : [...methods, id])} className={cn(choice(active), "flex w-full items-center gap-3 px-3 py-2.5 text-left")}>
+                        <Icon className="size-4.5" aria-hidden="true" />
+                        <span className="flex-1">{id}</span>
+                        {active ? <CheckmarkCircle02Icon className="size-4.5" aria-hidden="true" /> : <CircleIcon className="size-4.5" aria-hidden="true" />}
                       </button>
                     );
                   })}
                 </div>
               </fieldset>
-              <div className="grid gap-4 sm:grid-cols-[1fr_8rem]">
-                <Field id="setup-bank" label="Banco (opcional)" icon={BankIcon} {...bind("bankName")} />
-                <div className="space-y-2">
-                  <Label htmlFor="setup-balance">Saldo inicial</Label>
-                  <Input id="setup-balance" type="number" step="0.01" {...bind("balance")} />
-                </div>
-              </div>
+              <Field id="setup-tax" label="IVA (%)" icon={PercentIcon} type="number" min={0} max={100} step="any" {...bind("taxRate")} required />
+            </>
+          )}
+
+          {step === 3 && (
+            <>
+              <Field id="setup-bank" label="Banco" icon={BankIcon} placeholder="Ej: Pichincha" {...bind("bankName")} required={data.accountNumber.trim() !== ""} autoFocus />
+              <Field id="setup-account" label="Número de cuenta" icon={CreditCardIcon} inputMode="numeric" {...bind("accountNumber")} />
+              <p className="text-xs text-muted-foreground">Opcional. Puedes agregar más en Ajustes.</p>
             </>
           )}
         </div>

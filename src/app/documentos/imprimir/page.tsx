@@ -1,0 +1,180 @@
+"use client";
+
+import { Suspense, useEffect, useRef } from "react";
+import { useQuery } from "convex/react";
+import type { Id } from "@convex/_generated/dataModel";
+import { useSearchParams } from "next/navigation";
+import { api } from "@convex/_generated/api";
+import { A4Document, A4_CSS, type A4Data } from "@/components/documentos/a4-document";
+import { LabelDocument } from "@/components/documentos/label-document";
+import type { LineItem, Payment } from "@/components/documentos/types";
+import { TicketDocument } from "@/components/documentos/ticket-document";
+import * as money from "@convex/lib/money";
+
+type Kind = "orden" | "cotizacion" | "venta" | "etiqueta";
+
+function DocumentPrintPage() {
+  const params = useSearchParams();
+  const kind = params.get("kind") as Kind | null;
+  const id = params.get("id");
+  const isTicket = params.get("format") === "ticket";
+  const width = params.get("w") === "58" ? 58 : 80;
+  const isLabel = kind === "etiqueta";
+  const printedRef = useRef(false);
+  const ticketRef = useRef<HTMLDivElement>(null);
+
+  const order = useQuery(api.work_orders.getById, (kind === "orden" || kind === "cotizacion") && id ? { id: id as Id<"work_orders"> } : "skip");
+  const sale = useQuery(api.sales.getById, kind === "venta" && id ? { id: id as Id<"sales"> } : "skip");
+  const product = useQuery(api.inventory.getById, isLabel && id ? { id: id as Id<"inventory"> } : "skip");
+  const source = isLabel ? product : kind === "venta" ? sale : order;
+  const settings = useQuery(api.organizations.settings, source ? { orgId: source.orgId } : "skip");
+
+  const ready = Boolean(kind && source && settings !== undefined);
+
+  useEffect(() => {
+    document.title = "Imprimir documento";
+    const close = () => window.close();
+    window.addEventListener("afterprint", close);
+    return () => window.removeEventListener("afterprint", close);
+  }, []);
+
+  useEffect(() => {
+    if (!ready || printedRef.current) return;
+
+    const timer = window.setTimeout(async () => {
+      // El rollo no tiene alto fijo y CSS no admite "80mm auto": se mide el ticket y se pide una página de ese largo
+      const paper = ticketRef.current;
+      if (paper) {
+        await document.fonts.ready;
+        const height = Math.ceil((paper.offsetHeight * 25.4) / 96) + 1;
+        const page = document.createElement("style");
+        page.textContent = `@page { size: ${width}mm ${height}mm; margin: 0; }
+          @media print { html, body { margin: 0 !important; padding: 0 !important; width: ${width}mm; height: auto !important; min-height: 0 !important; } }`;
+        document.head.appendChild(page);
+      }
+      window.parent?.postMessage({ type: "autobox-print-ready" }, "*");
+      printedRef.current = true;
+      window.setTimeout(() => window.print(), 100);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [ready, width]);
+
+  if (source === null) {
+    return <div className="p-6 text-sm text-destructive-foreground">Documento no encontrado.</div>;
+  }
+  if (!ready || !kind || !source) {
+    return <div className="p-6 text-sm text-muted-foreground">Cargando documento...</div>;
+  }
+
+  const organization = {
+    name: settings?.commercialName ?? "",
+    ruc: settings?.ruc,
+    address: settings?.address,
+    contact: settings?.contact,
+  };
+  let sheet: A4Data | null = null;
+  let ticket = null;
+  let label = null;
+
+  if (kind === "etiqueta" && "salePrice" in source) {
+    label = {
+      workshop: organization.name,
+      name: source.name ?? "",
+      sku: source.sku ?? source.code ?? "",
+      location: source.location,
+      price: money.format(source.salePrice ?? 0),
+    };
+  } else if (kind !== "etiqueta" && "clientData" in source) {
+    const items: LineItem[] = source.items ?? [];
+    const payments: Payment[] = kind === "cotizacion" ? [] : (source.payments ?? []);
+    const taxRate = settings?.taxRate ?? 15;
+    // Mismo cálculo que usa la app al cobrar: el IVA se suma al total de los ítems
+    const { subtotal, tax, total } = money.withTax(money.sum(items.map((item) => item.total)), taxRate);
+    const paid = money.sum(payments.map((payment) => payment.amount));
+    const balance = money.sub(total, paid);
+    const number = String(source.number ?? "");
+    const vehicle = "vehicleData" in source ? source.vehicleData : null;
+    const clientName = source.clientData?.name ?? ("clientName" in source ? source.clientName : "");
+    const asset = settings?.assetConfig;
+    const mileage = "mileage" in source ? source.mileage : undefined;
+    const date = new Date(source._creationTime).toLocaleDateString();
+    const amounts = { items, subtotal, tax, total, paid, balance };
+
+    sheet = {
+      kind,
+      organization,
+      number: kind === "cotizacion" ? `COT-${number.padStart(4, "0")}` : number,
+      date,
+      status: kind === "cotizacion" ? undefined : source.status,
+      client: {
+        name: clientName,
+        documentId: source.clientData?.documentId,
+        phone: source.clientData?.phone,
+        email: source.clientData?.email,
+      },
+      asset: vehicle
+        ? {
+            label: asset?.assetLabel ?? "Vehículo",
+            identifierLabel: asset?.identifierLabel ?? "Placa",
+            description: [vehicle.make, vehicle.model, vehicle.year].filter(Boolean).join(" "),
+            identifier: vehicle.plate,
+            details: [["Color", vehicle.color], ["VIN", vehicle.vin], ["Serie", vehicle.serialNumber], ["Km", mileage]],
+          }
+        : undefined,
+      symptoms: "symptoms" in source ? source.symptoms : undefined,
+      inspection: "inspection" in source ? source.inspection : undefined,
+      payments,
+      taxRate,
+      ...amounts,
+    };
+
+    ticket = {
+      organization,
+      title: kind === "venta" ? "Venta" : "Orden",
+      number,
+      date,
+      client: clientName,
+      vehicle: vehicle ? [vehicle.make, vehicle.model, vehicle.plate].filter(Boolean).join(" ") : undefined,
+      ...amounts,
+    };
+  }
+
+  // La página del ticket se define al imprimir, con el largo medido
+  const pageRule = isTicket ? "" : isLabel ? "@page { size: 62mm 29mm; margin: 1mm; }" : "@page { size: A4; margin: 12mm; }";
+
+  return (
+    <div className={`print-root min-h-screen text-zinc-900 print:!min-h-0 print:!p-0 ${isTicket || isLabel ? "bg-gray-100 flex justify-center p-4" : "bg-[#e9e9e6] p-6"}`}>
+      {/* <style> normal: styled-jsx descarta las reglas completas que se interpolan */}
+      <style>{`
+        ${pageRule}
+        @media print {
+          html, body { background: #ffffff !important; }
+          body * { visibility: hidden; }
+          .print-root, .print-root * { visibility: visible; }
+          .print-root { position: absolute; top: 0; left: 0; right: 0; min-height: 0; padding: 0; background: white; display: block; }
+        }
+        ${isTicket || isLabel ? "" : A4_CSS}
+      `}</style>
+
+      {isTicket && ticket ? (
+        <div className="h-fit shadow-md print:shadow-none">
+          <TicketDocument ref={ticketRef} data={ticket} width={width} />
+        </div>
+      ) : label ? (
+        <div className="h-fit shadow-md print:shadow-none">
+          <LabelDocument {...label} />
+        </div>
+      ) : (
+        sheet && <A4Document data={sheet} />
+      )}
+    </div>
+  );
+}
+
+export default function DocumentPrintPageWrapper() {
+  return (
+    <Suspense>
+      <DocumentPrintPage />
+    </Suspense>
+  );
+}

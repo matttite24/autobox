@@ -89,7 +89,6 @@ const SETTINGS_SECTIONS = [
   { title: "Inventario",  url: "/ajustes?section=inventario" },
   { title: "Finanzas",    url: "/ajustes?section=finanzas" },
   { title: "Activo",      url: "/ajustes?section=activo" },
-  { title: "Plantillas",  url: "/plantillas" },
   { title: "Equipo",      url: "/ajustes?section=equipo" },
   { title: "Perfil",      url: "/ajustes?section=perfil" },
 ];
@@ -142,7 +141,7 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
   const isHistorialActive = HISTORIAL_SUB.some((s) => pathname === s.url);
   const isFinanzasActive = FINANZAS_SUB.some((s) => pathname === s.url);
   const isSettingsActive =
-    pathname === "/ajustes" || pathname.startsWith("/plantillas");
+    pathname === "/ajustes";
 
   const [historialOpen, setHistorialOpen] = useState(isHistorialActive);
   const [finanzasOpen, setFinanzasOpen] = useState(isFinanzasActive);

@@ -715,7 +715,7 @@ export function OrderDetailsDrawer({
             </Menu>
 
             <div className="w-28">
-              <PrintTemplateButton kind="orden" id={String(order._id)} orgId={String(order.orgId)} label="Imprimir" variant={flow.primary || order.status === "Completada" ? "outline" : "default"} />
+              <PrintTemplateButton kind="orden" id={String(order._id)} label="Imprimir" variant={flow.primary || order.status === "Completada" ? "outline" : "default"} />
             </div>
 
             {order.status === "Completada" && (

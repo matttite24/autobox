@@ -4,6 +4,7 @@ import { useQuery, useMutation } from "convex/react";
 import { api } from "@convex/_generated/api";
 import { useOrg } from "@/components/providers/org-provider";
 import { VehiculoForm } from "@/components/vehiculos/vehiculo-form";
+import { ImportVehiclesDialog } from "@/components/vehiculos/import-vehicles-dialog";
 import { VehicleDetailsSheet } from "@/components/vehiculos/vehicle-details-sheet";
 import { VehicleCard, kmToService, type VehicleSummary } from "@/components/vehiculos/vehicle-card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -164,6 +165,7 @@ function VehiculosPageContent() {
           view={
             <>
               <ViewToggle value={view} onChange={setView} />
+              {orgId && <ImportVehiclesDialog orgId={orgId} />}
               <Button size="sm" className="shrink-0" onClick={() => setNewFormOpen(true)} aria-label={`Nuevo ${config.assetLabel}`}>
                 <HoverIcon icon={AnimatedAddIcon} size={16} />
                 <span className="hidden sm:inline">Nuevo {config.assetLabel}</span>

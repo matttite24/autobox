@@ -44,7 +44,7 @@ export const complete = mutation({
     asset: v.optional(assetType),
     taxRate: v.optional(v.number()),
     paymentMethods: v.optional(v.array(paymentMethod)),
-    bank: v.optional(v.object({ name: v.string(), initialBalance: v.number() })),
+    bank: v.optional(v.object({ bankName: v.string(), accountNumber: v.string() })),
   },
   handler: async (ctx, args) => {
     const { membership } = await requireOrgAccess(ctx, args.orgId);
@@ -82,11 +82,10 @@ export const complete = mutation({
       updatedAt: now,
     });
 
-    const bankName = text(args.bank?.name);
+    const bankName = text(args.bank?.bankName);
     if (bankName) {
-      const balance = args.bank!.initialBalance;
-      if (!Number.isFinite(balance)) throw new ConvexError("El saldo inicial no es válido");
-      await ctx.db.insert("banks", { orgId: args.orgId, name: bankName, initialBalance: balance, currentBalance: balance, status: "Activo", createdAt: now, updatedAt: now });
+      const accountNumber = text(args.bank!.accountNumber);
+      await ctx.db.insert("banks", { orgId: args.orgId, name: bankName, bankName, accountNumber, initialBalance: 0, currentBalance: 0, status: "Activo", createdAt: now, updatedAt: now });
     }
   },
 });

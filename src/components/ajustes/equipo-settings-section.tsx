@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
+import { SelectField } from "@/components/ui/select-field";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -13,8 +14,6 @@ import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 import { useOrg } from "@/components/providers/org-provider";
 
 const ROLE_LABEL = { owner: "Propietario", admin: "Administrador", member: "Miembro" } as const;
-const selectClass =
-  "h-9 rounded-lg border border-input bg-background px-2 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/24";
 
 export function EquipoSettingsSection({ visible }: { visible: boolean }) {
   const { orgId, role } = useOrg();
@@ -89,10 +88,13 @@ export function EquipoSettingsSection({ visible }: { visible: boolean }) {
             </div>
             <div className="space-y-2">
               <Label htmlFor="invite-role">Rol</Label>
-              <select id="invite-role" className={selectClass} value={inviteRole} onChange={(e) => setInviteRole(e.target.value as "admin" | "member")}>
-                <option value="member">Miembro</option>
-                {isOwner && <option value="admin">Administrador</option>}
-              </select>
+              <SelectField
+                id="invite-role"
+                className="w-44"
+                value={inviteRole}
+                options={[{ value: "member", label: "Miembro" }, ...(isOwner ? [{ value: "admin", label: "Administrador" }] : [])]}
+                onChange={(next) => setInviteRole(next as "admin" | "member")}
+              />
             </div>
             <Button type="submit" disabled={!email.trim() || sending}>Invitar</Button>
           </div>
@@ -115,16 +117,15 @@ export function EquipoSettingsSection({ visible }: { visible: boolean }) {
                 {m.name && <p className="truncate text-xs text-muted-foreground">{m.email}</p>}
               </div>
               {canChangeRole ? (
-                <select
-                  className={selectClass}
+                <SelectField
+                  label={`Rol de ${m.name ?? m.email}`}
+                  className="w-44"
                   value={m.role}
-                  onChange={(e) =>
-                    updateRole({ membershipId: m.membershipId, role: e.target.value as "admin" | "member" }).catch((err) => fail("No se pudo cambiar el rol", err))
+                  options={[{ value: "member", label: "Miembro" }, { value: "admin", label: "Administrador" }]}
+                  onChange={(next) =>
+                    updateRole({ membershipId: m.membershipId, role: next as "admin" | "member" }).catch((err) => fail("No se pudo cambiar el rol", err))
                   }
-                >
-                  <option value="member">Miembro</option>
-                  <option value="admin">Administrador</option>
-                </select>
+                />
               ) : (
                 <span className="text-sm text-muted-foreground">{ROLE_LABEL[m.role]}</span>
               )}

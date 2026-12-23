@@ -27,7 +27,7 @@ import { HoverIcon } from "@/components/icons/hover-icon";
 import { Add01Icon as AnimatedAddIcon } from "@/components/icons/add-0-1";
 import { Badge } from "@/components/ui/badge";
 import { FilterChips, type ChipOption } from "@/components/list-toolbar";
-import { ImportPersonasCSVDialog } from "@/components/clientes/import-csv-dialog";
+import { ImportPeopleDialog } from "@/components/clientes/import-people-dialog";
 
 type TypeFilter = "Cliente" | "Proveedor" | "Trabajador" | "Todos";
 
@@ -91,7 +91,7 @@ export default function ClientesPage() {
         filters={<FilterChips label="Tipo de persona" caption="Tipo:" value={typeFilter} onChange={(next) => { setTypeFilter(next); setPage(1); }} options={TYPE_OPTIONS} />}
         view={
           <>
-            {orgId && <ImportPersonasCSVDialog orgId={orgId} />}
+            {orgId && <ImportPeopleDialog orgId={orgId} />}
             <Button size="sm" className="shrink-0" onClick={() => setNewFormOpen(true)} aria-label="Nueva persona">
               <HoverIcon icon={AnimatedAddIcon} size={16} />
               <span className="hidden sm:inline">Nueva Persona</span>

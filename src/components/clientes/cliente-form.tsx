@@ -4,6 +4,7 @@ import { useState, useId } from "react";
 import { useMutation } from "convex/react";
 import { api } from "@convex/_generated/api";
 import { Id } from "@convex/_generated/dataModel";
+import { SelectField } from "@/components/ui/select-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -309,15 +310,12 @@ export function ClienteForm({ client, trigger, fixedType, defaults, open: openPr
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor={`${formId}-employmentStatus`}>Estado laboral</Label>
-                    <select
+                    <SelectField
                       id={`${formId}-employmentStatus`}
                       value={formData.employmentStatus}
-                      onChange={(e) => setFormData({ ...formData, employmentStatus: e.target.value as "Activo" | "Inactivo" })}
-                      className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                    >
-                      <option value="Activo">Activo</option>
-                      <option value="Inactivo">Inactivo</option>
-                    </select>
+                      options={[{ value: "Activo", label: "Activo" }, { value: "Inactivo", label: "Inactivo" }]}
+                      onChange={(next) => setFormData({ ...formData, employmentStatus: next as "Activo" | "Inactivo" })}
+                    />
                   </div>
                 </div>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

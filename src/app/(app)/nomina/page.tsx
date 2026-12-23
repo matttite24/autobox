@@ -10,6 +10,7 @@ import { AppHeader } from "@/components/app-header";
 import { PaginationBar } from "@/components/pagination-bar";
 import { SearchFilterBar } from "@/components/search-filter-bar";
 import { cn } from "@/lib/utils";
+import { SelectField } from "@/components/ui/select-field";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -414,18 +415,12 @@ export default function NominaPage() {
           <DrawerPanel className="grid gap-4">
             <div className="space-y-2">
               <Label>Trabajador activo</Label>
-              <select
-                className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+              <SelectField
+                label="Trabajador"
                 value={workerId}
-                onChange={(event) => setWorkerId(event.target.value)}
-              >
-                <option value="">Selecciona trabajador</option>
-                {availableWorkers.map((worker) => (
-                  <option key={worker._id} value={worker._id}>
-                    {worker.name}
-                  </option>
-                ))}
-              </select>
+                options={[{ value: "", label: "Selecciona trabajador" }, ...availableWorkers.map((item) => ({ value: item._id as string, label: item.name }))]}
+                onChange={setWorkerId}
+              />
             </div>
             {!availableWorkers.length ? (
               <p className="text-sm text-muted-foreground">No hay trabajadores activos disponibles para añadir.</p>
@@ -658,19 +653,22 @@ export default function NominaPage() {
               <>
                 <div className="space-y-2">
                   <Label>Método</Label>
-                  <select className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={payMethod} onChange={(e) => setPayMethod(e.target.value as "Efectivo" | "Banco" | "Transferencia")}>
-                    <option value="Efectivo">Efectivo</option>
-                    <option value="Banco">Banco</option>
-                    <option value="Transferencia">Transferencia</option>
-                  </select>
+                  <SelectField
+                    label="Forma de pago"
+                    value={payMethod}
+                    options={[{ value: "Efectivo", label: "Efectivo" }, { value: "Banco", label: "Banco" }, { value: "Transferencia", label: "Transferencia" }]}
+                    onChange={(next) => setPayMethod(next as "Efectivo" | "Banco" | "Transferencia")}
+                  />
                 </div>
                 {payMethod !== "Efectivo" && (
                   <div className="space-y-2">
                     <Label>Banco</Label>
-                    <select className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={payBankId} onChange={(e) => setPayBankId(e.target.value)}>
-                      <option value="">Selecciona banco</option>
-                      {details?.banks?.map((bank) => <option key={bank._id} value={bank._id}>{bank.name}</option>)}
-                    </select>
+                    <SelectField
+                      label="Banco"
+                      value={payBankId}
+                      options={[{ value: "", label: "Selecciona banco" }, ...(details?.banks ?? []).map((item) => ({ value: item._id as string, label: item.name }))]}
+                      onChange={setPayBankId}
+                    />
                   </div>
                 )}
                 <div className="space-y-2">

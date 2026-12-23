@@ -280,8 +280,8 @@ export function SaleDetailsDrawer({ sale, open, onOpenChange }: SaleDetailsDrawe
               </Menu>
 
               <div className="w-28">
-                {/* Un solo botón: el selector ofrece las plantillas de venta y de ticket */}
-                <PrintTemplateButton kind="venta" alsoKinds={["ticket"]} id={String(sale._id)} orgId={String(sale.orgId)} label="Imprimir" variant={editable ? "outline" : "default"} />
+                {/* Un solo botón: el menú ofrece A4 y ticket */}
+                <PrintTemplateButton kind="venta" id={String(sale._id)} label="Imprimir" variant={editable ? "outline" : "default"} />
               </div>
 
               {sale.status === "Completada" && (

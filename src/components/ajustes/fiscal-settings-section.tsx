@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { SelectField } from "@/components/ui/select-field";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -96,18 +97,21 @@ export function FiscalSettingsSection({
           <div className="grid gap-4 md:grid-cols-4">
             <div className="space-y-2">
               <Label htmlFor="currency">Moneda</Label>
-              <select id="currency" className="h-9 w-full rounded-lg border bg-background px-3 text-sm" value={curr} onChange={(e) => setCurr(e.target.value)}>
-                {["USD", "EUR", "MXN", "COP", "ARS", "PEN"].map((value) => <option key={value} value={value}>{value}</option>)}
-              </select>
+              <SelectField
+                id="currency"
+                value={curr}
+                options={["USD", "EUR", "MXN", "COP", "ARS", "PEN"].map((value) => ({ value, label: value }))}
+                onChange={setCurr}
+              />
             </div>
             <div className="space-y-2">
               <Label htmlFor="roundingMode">Redondeo</Label>
-              <select id="roundingMode" className="h-9 w-full rounded-lg border bg-background px-3 text-sm" value={rounding} onChange={(e) => setRounding(e.target.value as typeof rounding)}>
-                <option value="none">Sin redondeo</option>
-                <option value="nearest">Al más cercano</option>
-                <option value="up">Hacia arriba</option>
-                <option value="down">Hacia abajo</option>
-              </select>
+              <SelectField
+                id="roundingMode"
+                value={rounding}
+                options={[{ value: "none", label: "Sin redondeo" }, { value: "nearest", label: "Al más cercano" }, { value: "up", label: "Hacia arriba" }, { value: "down", label: "Hacia abajo" }]}
+                onChange={(next) => setRounding(next as typeof rounding)}
+              />
             </div>
             <div className="space-y-2">
               <Label htmlFor="taxRate">IVA general (%)</Label>
@@ -216,28 +220,22 @@ export function FiscalSettingsSection({
 
             <div className="space-y-2">
               <Label htmlFor="datilAmbiente">Ambiente</Label>
-              <select
+              <SelectField
                 id="datilAmbiente"
-                className="h-9 w-full rounded-lg border bg-background px-3 text-sm"
                 value={ambiente}
-                onChange={(e) => setAmbiente(Number(e.target.value) as 1 | 2)}
-              >
-                <option value={1}>Sandbox (pruebas)</option>
-                <option value={2}>Producción</option>
-              </select>
+                options={[{ value: 1, label: "Sandbox (pruebas)" }, { value: 2, label: "Producción" }]}
+                onChange={(next) => setAmbiente(next as 1 | 2)}
+              />
             </div>
 
             <div className="space-y-2">
               <Label htmlFor="datilObligado">Obligado a llevar contabilidad</Label>
-              <select
+              <SelectField
                 id="datilObligado"
-                className="h-9 w-full rounded-lg border bg-background px-3 text-sm"
                 value={obligado}
-                onChange={(e) => setObligado(e.target.value as "SI" | "NO")}
-              >
-                <option value="NO">NO</option>
-                <option value="SI">SI</option>
-              </select>
+                options={[{ value: "NO", label: "NO" }, { value: "SI", label: "SI" }]}
+                onChange={(next) => setObligado(next as "SI" | "NO")}
+              />
             </div>
 
             <div className="space-y-2">

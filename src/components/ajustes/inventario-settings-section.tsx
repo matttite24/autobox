@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { SelectField } from "@/components/ui/select-field";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { toastManager } from "@/components/ui/toast";
@@ -70,11 +71,13 @@ export function InventarioSettingsSection({ visible, formId, title, description,
           </div>
           <div className="flex items-center justify-between gap-3 rounded-xl border bg-muted/20 p-4">
             <span className="text-sm font-medium">Plan por defecto</span>
-            <select className="h-9 rounded-lg border bg-background px-3 text-sm" value={defaultPlanId} onChange={(e) => setDefaultPlanId(e.target.value)}>
-              {editablePlans.map((plan) => (
-                <option key={plan.id} value={plan.id}>{plan.name} · {plan.percentage}%</option>
-              ))}
-            </select>
+            <SelectField
+              label="Plan predeterminado"
+              className="w-auto min-w-56"
+              value={defaultPlanId}
+              options={editablePlans.map((plan) => ({ value: plan.id as string, label: `${plan.name} · ${plan.percentage}%` }))}
+              onChange={setDefaultPlanId}
+            />
           </div>
           <div className="space-y-3">
             <h3 className="text-sm font-semibold">Planes de rentabilidad</h3>
@@ -111,21 +114,16 @@ export function InventarioSettingsSection({ visible, formId, title, description,
                     </div>
                     <div className="w-36 space-y-2">
                       <Label htmlFor={`profit-plan-rounding-${index}`}>Redondeo</Label>
-                      <select
+                      <SelectField
                         id={`profit-plan-rounding-${index}`}
-                        className="h-9 w-full rounded-lg border bg-background px-3 text-sm"
                         value={plan.rounding}
-                        onChange={(e) => {
+                        options={[{ value: "none", label: "Sin redondeo" }, { value: "nearest", label: "Al más cercano" }, { value: "up", label: "Hacia arriba" }, { value: "down", label: "Hacia abajo" }]}
+                        onChange={(rounding) => {
                           const next = [...plans];
-                          next[index] = { ...plan, id: plan.id, rounding: e.target.value as ProfitPlan["rounding"] };
+                          next[index] = { ...plan, id: plan.id, rounding: rounding as ProfitPlan["rounding"] };
                           setPlans(next);
                         }}
-                      >
-                        <option value="none">Sin redondeo</option>
-                        <option value="nearest">Al más cercano</option>
-                        <option value="up">Hacia arriba</option>
-                        <option value="down">Hacia abajo</option>
-                      </select>
+                      />
                     </div>
                   </div>
                 </div>
