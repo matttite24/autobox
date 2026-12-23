@@ -1,5 +1,7 @@
 "use client";
 
+import { searchMatcher } from "@convex/lib/searchText";
+import { useDebounce } from "@/hooks/use-debounce";
 import { useMemo, useState } from "react";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
@@ -27,11 +29,12 @@ export function PurchaseItemAdder({ purchase }: { purchase: Purchase }) {
   const [unitCost, setUnitCost] = useState<number | string>("");
   const [saving, setSaving] = useState(false);
 
-  const term = search.trim().toLowerCase();
+  const term = useDebounce(search.trim());
   const matches = useMemo(() => {
     if (!term || picked) return [];
+    const matches = searchMatcher(term);
     return (inventory ?? [])
-      .filter((item) => item.status === "Activo" && (item.name.toLowerCase().includes(term) || item.code.toLowerCase().includes(term) || (item.sku ?? "").toLowerCase().includes(term)))
+      .filter((item) => item.status === "Activo" && matches(item.name, item.brand, item.sku, item.code, item.partNumber, item.altPartNumbers))
       .slice(0, 6);
   }, [inventory, term, picked]);
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { searchMatcher } from "@convex/lib/searchText";
 import { useState } from "react";
 import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
@@ -17,17 +18,6 @@ import * as money from "@convex/lib/money";
 
 const EMPTY_DRAFT: ItemDraft = { description: "", quantity: 1, unitPrice: 0 };
 
-function matchesSearch(item: InventoryItem, term: string) {
-  if (!term) return true;
-  const t = term.toLowerCase();
-  return (
-    item.name.toLowerCase().includes(t) ||
-    (item.sku || item.code).toLowerCase().includes(t) ||
-    item.code.toLowerCase().includes(t) ||
-    (item.description || "").toLowerCase().includes(t)
-  );
-}
-
 /** Búsqueda en inventario: clic en una fila añade 1 unidad; el lápiz abre el editor de planes. */
 export function InventoryPicker({ target, onDone }: { target: ItemsTarget; onDone: () => void }) {
   const { items, orgId } = target;
@@ -42,7 +32,8 @@ export function InventoryPicker({ target, onDone }: { target: ItemsTarget; onDon
   const [selectedPlanId, setSelectedPlanId] = useState("");
   const [draft, setDraft] = useState<ItemDraft>(EMPTY_DRAFT);
 
-  const visible = (inventory || []).filter((item) => matchesSearch(item, debouncedSearch));
+  const matches = searchMatcher(debouncedSearch);
+  const visible = (inventory || []).filter((item) => matches(item.name, item.brand, item.sku, item.code, item.partNumber, item.altPartNumbers, item.description));
   const openEditor = (item: InventoryItem) => {
     setSelected(item);
     setSelectedPlanId(pricing.defaultPlanId);

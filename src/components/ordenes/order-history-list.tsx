@@ -36,7 +36,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import * as money from "@convex/lib/money";
-import { normalizeSearch } from "@convex/lib/searchText";
+import { searchMatcher } from "@convex/lib/searchText";
 
 type WorkOrderDoc = Doc<"work_orders">;
 type WorkOrderItem = NonNullable<WorkOrderDoc["items"]>[number];
@@ -82,7 +82,7 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
   const orders = useQuery(api.work_orders.getHistory, orgId ? { orgId } : "skip") as WorkOrderHistoryView[] | undefined;
   const settings = useQuery(api.organizations.settings, orgId ? { orgId } : "skip");
   const taxRate = settings?.taxRate ?? 15;
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(() => searchParams.get("q") ?? "");
   // Un solo drawer para toda la lista: abre la fila elegida
   const [openId, setOpenId] = useState<string | null>(null);
   const [lastOpenedId, setLastOpenedId] = useState<string | null>(null);
@@ -113,16 +113,20 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
       });
     }
 
-    // Sin tildes ni mayúsculas, y también por placa
-    const term = normalizeSearch(debouncedSearch);
-    if (term) {
-      result = result.filter((o) => {
-        const num = `${o.kind === "cotizacion" ? "COT" : "ORD"}-${o.number?.toString().padStart(4, "0")}`;
-        const vehicle = o.vehicleData
-          ? `${o.vehicleData.make ?? ""} ${o.vehicleData.model ?? ""} ${o.vehicleData.plate ?? ""}`
-          : (o.vehicle ?? "");
-        return normalizeSearch(`${num} ${o.clientName ?? ""} ${vehicle}`).includes(term);
-      });
+    if (debouncedSearch.trim()) {
+      const matches = searchMatcher(debouncedSearch);
+      result = result.filter((o) =>
+        matches(
+          `${o.kind === "cotizacion" ? "COT" : "ORD"}-${o.number?.toString().padStart(4, "0")}`,
+          o.clientName,
+          o.vehicleData?.make,
+          o.vehicleData?.model,
+          o.vehicleData?.plate,
+          o.vehicleData ? undefined : o.vehicle,
+          o.symptoms || o.issue,
+          ...(o.items ?? []).map((item) => item.description),
+        ),
+      );
     }
     return result;
   }, [debouncedSearch, dateRange]);

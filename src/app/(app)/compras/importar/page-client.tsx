@@ -1,5 +1,7 @@
 "use client";
 
+import { searchMatcher } from "@convex/lib/searchText";
+import { useDebounce } from "@/hooks/use-debounce";
 import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -318,9 +320,12 @@ function TotalRow({ label, xml, saved, strong }: { label: string; xml?: number; 
 function ProductPicker({ inventory, product, auto, onPick }: { inventory: Doc<"inventory">[]; product?: Doc<"inventory">; auto: boolean; onPick: (id: Id<"inventory"> | null) => void }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
-  const term = search.trim().toLowerCase();
+  const term = useDebounce(search.trim());
   const matches = useMemo(
-    () => inventory.filter((item) => item.status === "Activo" && (!term || item.name.toLowerCase().includes(term) || item.code.toLowerCase().includes(term) || (item.sku ?? "").toLowerCase().includes(term))).slice(0, 8),
+    () => {
+      const matches = searchMatcher(term);
+      return inventory.filter((item) => item.status === "Activo" && matches(item.name, item.brand, item.sku, item.code, item.partNumber, item.altPartNumbers)).slice(0, 8);
+    },
     [inventory, term],
   );
   const choose = (id: Id<"inventory"> | null) => { onPick(id); setOpen(false); setSearch(""); };

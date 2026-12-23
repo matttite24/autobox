@@ -18,6 +18,9 @@ export type InventoryItem = {
   sku: string;
   code: string;
   description?: string;
+  brand?: string;
+  partNumber?: string;
+  altPartNumbers?: string;
   quantity: number;
   costPrice?: number;
   salePrice: number;

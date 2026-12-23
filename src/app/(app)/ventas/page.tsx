@@ -23,7 +23,7 @@ import { Calendar01Icon, Cancel01Icon, PlusSignIcon, ReceiptDollarIcon } from "h
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
-import { normalizeSearch } from "@convex/lib/searchText";
+import { searchMatcher } from "@convex/lib/searchText";
 import * as money from "@convex/lib/money";
 
 type StatusFilter = "Todas" | "Pendiente" | "Completada" | "Cancelada";
@@ -67,10 +67,10 @@ export default function VentasPage() {
     }
 
     // Sin tildes ni mayúsculas; acepta "5" o "VTA-0005"
-    const term = normalizeSearch(debouncedSearch);
-    if (term) {
+    const matches = searchMatcher(debouncedSearch);
+    if (debouncedSearch.trim()) {
       result = result.filter((s) =>
-        normalizeSearch(`VTA-${String(s.number ?? 0).padStart(4, "0")} ${s.number ?? ""} ${s.clientName ?? ""}`).includes(term),
+        matches(`VTA-${String(s.number ?? 0).padStart(4, "0")}`, s.clientName),
       );
     }
 

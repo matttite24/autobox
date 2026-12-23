@@ -1,5 +1,6 @@
 "use client";
 
+import { searchMatcher } from "@convex/lib/searchText";
 import { useState } from "react";
 import Link from "next/link";
 import { useMutation } from "convex/react";
@@ -107,7 +108,7 @@ export function SupplierDebtView({ debt, search }: { debt: Debt | undefined; sea
   const [openId, setOpenId] = useState<string | null>(null);
   const [paying, setPaying] = useState<SupplierDebt | null>(null);
   const term = search.trim().toLowerCase();
-  const suppliers = (debt?.suppliers ?? []).filter((s) => !term || s.supplierName.toLowerCase().includes(term));
+  const suppliers = (debt?.suppliers ?? []).filter((s) => searchMatcher(term)(s.supplierName));
 
   if (debt === undefined) return <p className="py-12 text-center text-sm text-muted-foreground">Cargando deudas...</p>;
   if (suppliers.length === 0) {

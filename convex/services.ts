@@ -3,13 +3,12 @@ import { v, ConvexError } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { requireOrgAccess, requireDocAccess } from "./access";
 import { internal } from "./_generated/api";
-import { buildSearchText, matchesAllWords, normalizeSearch } from "./lib/searchText";
+import { buildSearchText, searchMatcher, normalizeSearch } from "./lib/searchText";
 import * as money from "./lib/money";
 
 const serviceSearchText = (service: { name: string; description?: string; billingType?: string }) =>
   buildSearchText([service.name, service.description, service.billingType === "hour" ? "hora" : "unidad"]);
 
-const SERVICE_SCAN_CAP = 1000;
 
 const MAX_SERVICES = 1000;
 
@@ -34,24 +33,9 @@ export const get = query({
 
     let services: Doc<"services">[];
     if (term) {
-      // Mismo criterio que el buscador de ítems: índice de texto (sin tildes, con descripción) y subcadena si faltan resultados
-      const ranked = await ctx.db
-        .query("services")
-        .withSearchIndex("search_text", (q) => q.search("searchText", term).eq("orgId", args.orgId))
-        .take(MAX_SERVICES);
-      const seen = new Set<string>(ranked.map((service) => service._id));
-      services = [...ranked];
-      if (services.length < 50 && term.length >= 3) {
-        let scanned = 0;
-        for await (const service of ctx.db.query("services").withIndex("by_org", (q) => q.eq("orgId", args.orgId))) {
-          if (++scanned > SERVICE_SCAN_CAP) break;
-          if (seen.has(service._id)) continue;
-          if (matchesAllWords(service.searchText ?? serviceSearchText(service), term)) {
-            seen.add(service._id);
-            services.push(service);
-          }
-        }
-      }
+      const matches = searchMatcher(term);
+      services = (await ctx.db.query("services").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).order("desc").take(MAX_SERVICES))
+        .filter((service) => matches(serviceSearchText(service)));
     } else {
       services = await ctx.db
         .query("services")
@@ -80,34 +64,11 @@ export const searchActive = query({
     const limit = Math.min(Math.max(args.limit ?? 20, 1), 200);
     if (!term) return { items: [], hasMore: false, partial: false };
 
-    const ranked = await ctx.db
-      .query("services")
-      .withSearchIndex("search_text", (q) => q.search("searchText", term).eq("orgId", args.orgId))
-      .take(limit + 1);
+    const matches = searchMatcher(term);
+    const found = (await ctx.db.query("services").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).order("desc").take(MAX_SERVICES))
+      .filter((service) => service.status === "Activo" && matches(serviceSearchText(service)));
 
-    const seen = new Set<string>();
-    const found = [] as typeof ranked;
-    const push = (service: (typeof ranked)[number]) => {
-      if (seen.has(service._id) || service.status !== "Activo") return;
-      seen.add(service._id);
-      found.push(service);
-    };
-    ranked.forEach(push);
-
-    let partial = false;
-    if (found.length <= limit && term.length >= 3) {
-      let scanned = 0;
-      for await (const service of ctx.db.query("services").withIndex("by_org", (q) => q.eq("orgId", args.orgId))) {
-        if (found.length > limit) break;
-        if (++scanned > SERVICE_SCAN_CAP) {
-          partial = true;
-          break;
-        }
-        if (matchesAllWords(service.searchText ?? serviceSearchText(service), term)) push(service);
-      }
-    }
-
-    return { items: found.slice(0, limit), hasMore: found.length > limit, partial };
+    return { items: found.slice(0, limit), hasMore: found.length > limit, partial: false };
   },
 });
 

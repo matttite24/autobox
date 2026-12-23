@@ -4,7 +4,7 @@ import { v, ConvexError } from "convex/values";
 import { Id, type Doc } from "./_generated/dataModel";
 import { requireOrgAccess, requireDocAccess } from "./access";
 import { internal } from "./_generated/api";
-import { buildSearchText, matchesAllWords, normalizeSearch } from "./lib/searchText";
+import { buildSearchText, searchMatcher, normalizeSearch } from "./lib/searchText";
 import * as money from "./lib/money";
 import { BULK_IMPORT_CHUNK } from "./lib/limits";
 import { stockLevel } from "./lib/stockLevel";
@@ -67,30 +67,30 @@ type ProductFilters = {
   filter?: "sin-stock" | "bajo-stock" | "inactivos" | "sin-costo" | "sin-proveedor" | "nuevos";
 };
 
+/** Coincidencias con el término: primero el código exacto, luego el nombre y después el resto de datos. */
+function rankProducts(products: Doc<"inventory">[], term: string): Doc<"inventory">[] {
+  const matches = searchMatcher(term);
+  const exact = (value?: string) => normalizeSearch(value) === term;
+  const rank = (item: Doc<"inventory">) => {
+    if (exact(item.sku) || exact(item.code) || exact(item.partNumber)) return 0;
+    if (normalizeSearch(item.name).startsWith(term)) return 1;
+    return matches(item.name) ? 2 : 3;
+  };
+  return products
+    .filter((item) => matches(inventorySearchText(item), item.sku, item.code, item.partNumber, item.altPartNumbers))
+    .map((item) => ({ item, rank: rank(item) }))
+    .sort((a, b) => a.rank - b.rank)
+    .map(({ item }) => item);
+}
+
 /** Productos que cumplen la búsqueda y los filtros (acotado a MAX_LIST); lo comparten `get` y `list`. */
 async function findProducts(ctx: QueryCtx, args: ProductFilters): Promise<Doc<"inventory">[]> {
     const term = normalizeSearch(args.searchTerm);
 
     let items: Doc<"inventory">[];
     if (term) {
-      // Índice de búsqueda primero (palabras, sin tildes); si faltan resultados, subcadena sobre un tramo acotado
-      const ranked = await ctx.db
-        .query("inventory")
-        .withSearchIndex("search_text", (q) => q.search("searchText", term).eq("orgId", args.orgId))
-        .take(MAX_LIST);
-      const seen = new Set<string>(ranked.map((item) => item._id));
-      items = [...ranked];
-      if (items.length < 50 && term.length >= 3) {
-        let scanned = 0;
-        for await (const item of ctx.db.query("inventory").withIndex("by_org", (q) => q.eq("orgId", args.orgId))) {
-          if (++scanned > SUBSTRING_SCAN_CAP) break;
-          if (seen.has(item._id)) continue;
-          if (matchesAllWords(item.searchText ?? inventorySearchText(item).toLowerCase(), term)) {
-            seen.add(item._id);
-            items.push(item);
-          }
-        }
-      }
+      // Se revisa el catálogo completo: el índice de texto solo completa el inicio de la última palabra y dejaba productos fuera
+      items = rankProducts(await ctx.db.query("inventory").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).order("desc").take(MAX_LIST), term);
     } else if (args.categoryId) {
       const categoryId = args.categoryId;
       items = await ctx.db
@@ -234,7 +234,6 @@ export const committedInPendingOrders = query({
 });
 
 /** Tope de documentos que el respaldo por subcadena revisa dentro de una consulta. */
-const SUBSTRING_SCAN_CAP = 2000;
 
 /**
  * Búsqueda para añadir productos a una orden o venta.
@@ -254,41 +253,10 @@ export const searchForOrder = query({
     const limit = Math.min(Math.max(args.limit ?? 20, 1), 200);
     if (!term) return { items: [], hasMore: false, partial: false };
 
-    // Nivel 1: índice de búsqueda
-    const ranked = await ctx.db
-      .query("inventory")
-      .withSearchIndex("search_text", (q) => q.search("searchText", term).eq("orgId", args.orgId))
-      .take(limit + 1);
+    const products = await ctx.db.query("inventory").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).order("desc").take(MAX_LIST);
+    const ordered = rankProducts(products.filter((item) => item.status === "Activo"), term);
 
-    const seen = new Set<string>();
-    const found = [] as typeof ranked;
-    const push = (item: (typeof ranked)[number]) => {
-      if (seen.has(item._id) || item.status !== "Activo") return;
-      seen.add(item._id);
-      found.push(item);
-    };
-    ranked.forEach(push);
-
-    // Nivel 2: subcadena en medio de palabra (solo con 3+ letras y si faltan resultados)
-    let partial = false;
-    if (found.length <= limit && term.length >= 3) {
-      let scanned = 0;
-      for await (const item of ctx.db.query("inventory").withIndex("by_org", (q) => q.eq("orgId", args.orgId))) {
-        if (found.length > limit) break;
-        if (++scanned > SUBSTRING_SCAN_CAP) {
-          partial = true;
-          break;
-        }
-        if (matchesAllWords(item.searchText ?? inventorySearchText(item).toLowerCase(), term)) push(item);
-      }
-    }
-
-    // Coincidencia exacta de SKU o código primero (lector de código de barras)
-    const exactRank = (item: (typeof found)[number]) =>
-      normalizeSearch(item.sku) === term || normalizeSearch(item.code) === term ? 0 : 1;
-    const ordered = [...found].sort((a, b) => exactRank(a) - exactRank(b));
-
-    return { items: ordered.slice(0, limit).map(toClient), hasMore: ordered.length > limit, partial };
+    return { items: ordered.slice(0, limit).map(toClient), hasMore: ordered.length > limit, partial: false };
   },
 });
 

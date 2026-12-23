@@ -1,5 +1,6 @@
 "use client";
 
+import { searchMatcher } from "@convex/lib/searchText";
 import { useState, useRef, useEffect } from "react";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
@@ -76,7 +77,7 @@ function SupplierMultiSelect({
   const selectedSet = new Set(selected);
   const selectedSuppliers = suppliers.filter((s) => selectedSet.has(s._id));
   const filtered = suppliers.filter(
-    (s) => !selectedSet.has(s._id) && s.name.toLowerCase().includes(search.toLowerCase()),
+    (s) => !selectedSet.has(s._id) && searchMatcher(search)(s.name),
   );
 
   const toggle = (id: Id<"clients">) => {

@@ -1,5 +1,6 @@
 "use client";
 
+import { searchMatcher } from "@convex/lib/searchText";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -134,7 +135,7 @@ export default function ComprasPage() {
     if (!rows) return undefined;
     const term = debouncedSearch.trim().toLowerCase();
     return rows.filter(({ purchase }) => {
-      if (term && !`${purchase.number ?? ""} ${purchase.supplierName ?? ""}`.toLowerCase().includes(term)) return false;
+      if (!searchMatcher(term)(purchase.number, purchase.supplierName, ...(purchase.items ?? []).map((item) => item.description))) return false;
       if (dateRange?.from) {
         const issued = new Date(purchase.issueDate);
         if (issued < dateRange.from) return false;

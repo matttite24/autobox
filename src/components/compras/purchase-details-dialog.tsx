@@ -1,5 +1,6 @@
 "use client";
 
+import { searchMatcher } from "@convex/lib/searchText";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns";
@@ -66,7 +67,7 @@ export function PurchaseDetailsDialog({ open, onOpenChange, purchase }: { open: 
   const issueDateValue = new Date(`${issueDate}T00:00:00`);
   const term = supplierSearch.trim().toLowerCase();
   const matches = (suppliers ?? [])
-    .filter((c) => !term || c.name.toLowerCase().includes(term) || c.documentId?.includes(term))
+    .filter((c) => searchMatcher(term)(c.name, c.documentId, c.company))
     .slice(0, 8);
   const selected = suppliers?.find((c) => c._id === supplierId);
 

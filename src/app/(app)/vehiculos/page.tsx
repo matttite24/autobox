@@ -33,7 +33,7 @@ import { Suspense, useState, useEffect, useMemo } from "react";
 import { useAssetConfig } from "@/hooks/use-asset-config";
 import { useSearchParams, useRouter } from "next/navigation";
 import { Id } from "@convex/_generated/dataModel";
-import { normalizeSearch } from "@convex/lib/searchText";
+import { searchMatcher } from "@convex/lib/searchText";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 import { daysSince } from "@/lib/format-delivery";
 import { ORDER_STATUS_ACCENT, ORDER_STATUS_LABELS } from "@/components/ordenes/order-status-badge";
@@ -97,16 +97,11 @@ function VehiculosPageContent() {
 
   const filteredVehicles = useMemo(() => {
     if (!vehicles) return vehicles;
-    const term = normalizeSearch(debouncedSearchTerm);
+    const matches = searchMatcher(debouncedSearchTerm);
     const active = CHIPS.filter((chip) => chips.includes(chip.value));
     return vehicles.filter((vehicle) => {
       if (!active.every((chip) => chip.match(vehicle))) return false;
-      if (!term) return true;
-      return normalizeSearch(
-        [vehicle.make, vehicle.model, vehicle.version, vehicle.plate, vehicle.clientName, vehicle.pendingOwner, vehicle.color, vehicle.vin, vehicle.year ? String(vehicle.year) : ""]
-          .filter(Boolean)
-          .join(" "),
-      ).includes(term);
+      return matches(vehicle.make, vehicle.model, vehicle.version, vehicle.plate, vehicle.clientName, vehicle.pendingOwner, vehicle.color, vehicle.vin, vehicle.year);
     });
   }, [vehicles, debouncedSearchTerm, chips]);
   const { page, setPage, totalPages, paginatedItems: pagedVehicles, total } = usePagination(filteredVehicles, view === "cards" ? 12 : 20, [debouncedSearchTerm, chips]);

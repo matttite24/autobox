@@ -1,5 +1,6 @@
 "use client";
 
+import { searchMatcher } from "@convex/lib/searchText";
 import { useMemo, useState } from "react";
 import { useDebounce } from "@/hooks/use-debounce";
 import { useMutation } from "convex/react";
@@ -143,18 +144,15 @@ export default function NominaPage() {
   const filteredRuns = useMemo(() => {
     if (!runs) return [];
     if (!debouncedSearchTerm) return runs;
-    const lower = debouncedSearchTerm.toLowerCase();
-    return runs.filter((run) => {
-      const periodName = `${MONTHS[run.periodMonth - 1]} ${run.periodYear}`.toLowerCase();
-      return run.name.toLowerCase().includes(lower) || periodName.includes(lower);
-    });
+    const matches = searchMatcher(debouncedSearchTerm);
+    return runs.filter((run) => matches(run.name, MONTHS[run.periodMonth - 1], run.periodYear));
   }, [runs, debouncedSearchTerm]);
 
   const filteredPayments = useMemo(() => {
     if (!details?.payments) return [];
     if (!debouncedSearchTerm) return details.payments;
-    const lower = debouncedSearchTerm.toLowerCase();
-    return details.payments.filter((payment) => payment.workerName.toLowerCase().includes(lower));
+    const matches = searchMatcher(debouncedSearchTerm);
+    return details.payments.filter((payment) => matches(payment.workerName));
   }, [details?.payments, debouncedSearchTerm]);
 
   const selectedPayment = useMemo(

@@ -1,6 +1,8 @@
 "use client";
 
+import { searchMatcher } from "@convex/lib/searchText";
 import { Suspense, useCallback, useState, useEffect, useMemo } from "react";
+import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 
 import { useQuery } from "convex-helpers/react/cache";
@@ -100,19 +102,23 @@ function OrdenesPage() {
   const taxRate = settings?.taxRate ?? 15;
   const filteredOrders = useMemo(() => {
     if (!orders) return orders;
-    const term = debouncedSearchTerm.trim().toLowerCase();
+    const matches = searchMatcher(debouncedSearchTerm);
     const filtered = orders.filter((order) => {
       if (!ACTIVE_STATUSES.has(order.status)) return false;
       if (order.kind === "cotizacion") return false;
-      if (!term) return true;
-
-      const plate = order.vehicleData?.plate?.toLowerCase() ?? "";
-      const vehicleName = order.vehicleData ? `${order.vehicleData.make} ${order.vehicleData.model}`.toLowerCase() : (order.vehicle ?? "").toLowerCase();
-      const number = String(order.number || "").toLowerCase();
-      const clientName = order.clientName.toLowerCase();
-      const symptoms = (order.symptoms || order.issue || "").toLowerCase();
-
-      return [plate, vehicleName, number, clientName, symptoms].some((field) => field.includes(term));
+      const vehicle = order.vehicleData;
+      return matches(
+        `ORD-${String(order.number ?? 0).padStart(4, "0")}`,
+        order.clientName,
+        order.clientPhone,
+        vehicle?.plate,
+        vehicle?.make,
+        vehicle?.model,
+        vehicle?.version,
+        vehicle ? undefined : order.vehicle,
+        order.symptoms || order.issue,
+        ...(order.items ?? []).map((item: WorkOrderItem) => item.description),
+      );
     });
 
     return filtered.sort((a, b) => {
@@ -183,6 +189,14 @@ function OrdenesPage() {
         <OrdenForm open={isFormOpen} onOpenChange={setIsFormOpen} />
       </AppHeader>
       <main className="flex-1 px-6 pt-4 pb-0 flex flex-col gap-4 overflow-hidden min-w-0">
+        {debouncedSearchTerm.trim() && (
+          <p className="text-sm text-muted-foreground">
+            El tablero solo muestra órdenes activas.{" "}
+            <Link className="font-medium text-foreground underline underline-offset-4" href={`/ordenes/historial?q=${encodeURIComponent(debouncedSearchTerm.trim())}`}>
+              Buscar en el historial
+            </Link>
+          </p>
+        )}
         <div className="flex-1 min-w-0 snap-x snap-mandatory overflow-x-auto md:snap-none">
           <div className="flex gap-4 min-w-max h-full pb-0">
             {columns.map(({ status, orders: columnOrders, total: columnTotal, due: columnDue, capped }) => {

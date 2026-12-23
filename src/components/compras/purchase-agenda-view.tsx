@@ -1,5 +1,6 @@
 "use client";
 
+import { searchMatcher } from "@convex/lib/searchText";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -45,7 +46,7 @@ export function PurchaseAgendaView({ rows, search, now }: { rows: PurchaseRow[];
     for (const row of rows) {
       if (!row.owes) continue;
       const { purchase } = row;
-      if (term && !`${purchase.supplierName} ${purchase.number ?? ""}`.toLowerCase().includes(term)) continue;
+      if (!searchMatcher(term)(purchase.supplierName, purchase.number)) continue;
       if (row.schedule.length) {
         for (const installment of row.schedule) {
           if (money.compare(installment.balance, 0) <= 0) continue;

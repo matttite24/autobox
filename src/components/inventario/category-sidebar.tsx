@@ -1,5 +1,6 @@
 "use client";
 
+import { searchMatcher } from "@convex/lib/searchText";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { CategoryForm, CategoryDoc } from "./category-form";
@@ -47,7 +48,7 @@ export function CategorySidebar({
   const selectedSupplier = suppliers.find((s) => s._id === supplierFilter);
 
   const filteredSuppliers = suppliers.filter((s) =>
-    s.name.toLowerCase().includes(supplierSearchTerm.toLowerCase())
+    searchMatcher(supplierSearchTerm)(s.name)
   );
 
   return (

@@ -1,5 +1,6 @@
 "use client";
 
+import { searchMatcher } from "@convex/lib/searchText";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { format } from "date-fns";
@@ -202,11 +203,7 @@ export default function FinanzasPage() {
       const matchesPaymentNetwork =
         !selectedPaymentNetworkId ||
         (tx.paymentNetworkId ? String(tx.paymentNetworkId) === selectedPaymentNetworkId : false);
-      const matchesText =
-        !query ||
-        [tx.description, tx.source, tx.kind, tx.method, tx.sourceModule ?? ""]
-        .filter(Boolean)
-        .some((value) => value.toLowerCase().includes(query));
+      const matchesText = searchMatcher(query)(tx.description, tx.source, tx.kind, tx.method, tx.sourceModule);
       return matchesSource && matchesBank && matchesPaymentNetwork && matchesText;
     });
   }, [debouncedSearch, selectedBankId, selectedPaymentNetworkId, selectedSource, transactions]);

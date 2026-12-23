@@ -1,5 +1,6 @@
 "use client";
 
+import { searchMatcher } from "@convex/lib/searchText";
 import { useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -51,8 +52,7 @@ export function SearchFilterBar({
     () =>
       options.filter((option) => {
         if (selectedOption && option.value === selectedOption) return false;
-        const term = value.trim().toLowerCase();
-        return !term || option.label.toLowerCase().includes(term);
+        return searchMatcher(value)(option.label);
       }),
     [options, selectedOption, value],
   );

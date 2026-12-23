@@ -4,7 +4,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import { effectiveRoles, hasRole } from "./lib/roles";
 import * as money from "./lib/money";
-import { normalizeSearch } from "./lib/searchText";
+import { searchMatcher, normalizeSearch } from "./lib/searchText";
 import { requireOrgAccess, requireDocAccess } from "./access";
 
 type ClientRole = "Cliente" | "Proveedor" | "Trabajador";
@@ -58,8 +58,8 @@ export const get = query({
       .order("desc")
       .take(MAX_PEOPLE);
 
-    const term = normalizeSearch(args.searchTerm);
-    return clients.filter((c) => (!args.type || hasRole(c, args.type)) && (!term || searchableText(c).includes(term)));
+    const matches = searchMatcher(args.searchTerm);
+    return clients.filter((c) => (!args.type || hasRole(c, args.type)) && matches(searchableText(c)));
   },
 });
 
@@ -117,18 +117,15 @@ export const search = query({
       .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
       .collect();
 
-    const searchTerm = args.query.toLowerCase();
-    return clients.filter((c) => {
-      const matchesType = !args.type || hasRole(c, args.type);
-      const matchesText =
-        c.name.toLowerCase().includes(searchTerm) ||
-        normalizeText(c.documentId).toLowerCase().includes(searchTerm) ||
-        (c.phone && c.phone.toLowerCase().includes(searchTerm)) ||
-        (c.email && c.email.toLowerCase().includes(searchTerm)) ||
-        (c.company && c.company.toLowerCase().includes(searchTerm));
-
-      return matchesType && matchesText;
-    });
+    // La placa también encuentra a su propietario (p. ej. al abrir una orden)
+    const plates = new Map<Id<"clients">, string[]>();
+    for (const vehicle of await ctx.db.query("vehicles").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).collect()) {
+      if (vehicle.clientId) plates.set(vehicle.clientId, [...(plates.get(vehicle.clientId) ?? []), vehicle.plate]);
+    }
+    const matches = searchMatcher(args.query);
+    return clients.filter(
+      (c) => (!args.type || hasRole(c, args.type)) && matches(c.name, c.documentId, c.phone, c.email, c.company, ...(plates.get(c._id) ?? [])),
+    );
   },
 });
 

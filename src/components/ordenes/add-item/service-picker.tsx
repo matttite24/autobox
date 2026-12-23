@@ -1,5 +1,6 @@
 "use client";
 
+import { searchMatcher } from "@convex/lib/searchText";
 import { useState } from "react";
 import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
@@ -16,16 +17,6 @@ import { useAddActions } from "./use-add-actions";
 import type { ItemDraft, ItemsTarget, OrderItem, ServiceItem } from "./types";
 import * as money from "@convex/lib/money";
 
-function matchesSearch(service: ServiceItem, term: string) {
-  if (!term) return true;
-  const t = term.toLowerCase();
-  return (
-    service.name.toLowerCase().includes(t) ||
-    (service.description || "").toLowerCase().includes(t) ||
-    service.billingType.toLowerCase().includes(t)
-  );
-}
-
 /** Catálogo de servicios: clic añade 1 unidad; el lápiz permite ajustar detalle, cantidad y precio. */
 export function ServicePicker({ target, onDone }: { target: ItemsTarget; onDone: () => void }) {
   const { items, orgId } = target;
@@ -39,7 +30,8 @@ export function ServicePicker({ target, onDone }: { target: ItemsTarget; onDone:
   const [selected, setSelected] = useState<ServiceItem | null>(null);
   const [draft, setDraft] = useState<ItemDraft>({ description: "", quantity: 1, unitPrice: 0 });
 
-  const visible = (services || []).filter((service) => matchesSearch(service, debouncedSearch));
+  const matches = searchMatcher(debouncedSearch);
+  const visible = (services || []).filter((service) => matches(service.name, service.description, service.billingType));
 
   const openEditor = (service: ServiceItem) => {
     setSelected(service);

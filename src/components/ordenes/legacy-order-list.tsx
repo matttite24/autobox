@@ -9,7 +9,7 @@ import { Calendar01Icon, Cancel01Icon } from "hugeicons-react";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import * as money from "@convex/lib/money";
-import { normalizeSearch } from "@convex/lib/searchText";
+import { searchMatcher } from "@convex/lib/searchText";
 import { AppHeader } from "@/components/app-header";
 import { ImportLegacyDialog } from "@/components/ordenes/import-legacy-dialog";
 import { LegacyOrderSheet } from "@/components/ordenes/legacy-order-sheet";
@@ -44,23 +44,23 @@ export function LegacyOrderList({ origin }: { origin: ReactNode }) {
   const [dateRange, setDateRange] = useState<DateRange | undefined>(undefined);
   const [month, setMonth] = useState(() => new Date());
   const [openId, setOpenId] = useState<Id<"legacy_orders"> | null>(null);
-  const term = normalizeSearch(useDebounce(search));
+  const term = useDebounce(search).trim();
+  const matches = useMemo(() => searchMatcher(term), [term]);
 
-  const indexed = useMemo(() => orders?.map((o) => ({ ...o, search: normalizeSearch(`${o.search} ${o.plate.replace(/-/g, "")}`) })), [orders]);
   const years = useMemo(() => [...new Set(orders?.map((o) => new Date(o.date).getFullYear()))].sort((a, b) => b - a), [orders]);
   const visible = useMemo(() => {
     const from = dateRange?.from?.getTime();
     // El último día entra completo
     const last = dateRange?.to ?? dateRange?.from;
     const to = last && new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1).getTime();
-    return indexed?.filter(
+    return orders?.filter(
       (o) =>
         (state === "Todas" || o.closed === (state === "cerradas")) &&
         (!year || new Date(o.date).getFullYear() === year) &&
         (!from || (o.date >= from && o.date < to!)) &&
-        (!term || o.search.includes(term)),
+        matches(o.search, o.plate),
     );
-  }, [indexed, state, year, dateRange, term]);
+  }, [orders, state, year, dateRange, term]);
   const { page, setPage, totalPages, paginatedItems, total } = usePagination(visible, 20, [term, state, year, dateRange]);
   const filtering = Boolean(term || state !== "Todas" || year || dateRange?.from);
   const clear = () => { setSearch(""); setState("Todas"); setYear(0); setDateRange(undefined); };
