@@ -1,9 +1,13 @@
 /** Funciones puras: de una venta u orden al JSON que pide COUNTELSEG. */
+import { ecuadorDayStart } from "../lib/dates";
 import * as money from "../lib/money";
 
 /** Tarifa de IVA del taller → `codigo_iva` de la API. */
 const CODIGO_IVA: Record<number, number> = { 0: 0, 5: 5, 15: 4 };
 const FORMA_PAGO: Record<string, string> = { Efectivo: "01", Tarjeta: "19", Transferencia: "20" };
+/** «Otros con utilización del sistema financiero»: lo habitual para lo que queda a crédito. */
+const FORMA_PAGO_CREDITO = "20";
+const diasHasta = (desde: number, hasta: number) => Math.max(1, Math.round((ecuadorDayStart(hasta) - ecuadorDayStart(desde)) / 86400000));
 /** Sobre este monto el SRI exige identificar al comprador. */
 export const LIMITE_CONSUMIDOR_FINAL = 50;
 
@@ -30,6 +34,8 @@ export function armarFactura(datos: {
   cliente?: { name?: string; documentId?: string; email?: string; phone?: string; address?: string } | null;
   lineas: Linea[];
   pagos: { method: string; amount: number }[];
+  /** Orden cerrada a crédito: lo que falta se factura a plazo, hasta esta fecha. */
+  credito?: { dueDate: number };
   referencia: string;
 }) {
   const codigoIva = CODIGO_IVA[datos.tasaIva];
@@ -67,7 +73,9 @@ export function armarFactura(datos: {
   const tipo = consumidorFinal ? "07" : /^\d{13}$/.test(documento) ? "04" : /^\d{10}$/.test(documento) ? "05" : "06";
 
   const pagado = money.sum(datos.pagos.map((pago) => pago.amount));
-  if (money.compare(pagado, total) !== 0) {
+  const saldo = money.sub(total, pagado);
+  const aPlazo = Boolean(datos.credito) && money.compare(saldo, 0) > 0;
+  if (!aPlazo && money.compare(pagado, total) !== 0) {
     throw new Error(`Los pagos ($${pagado.toFixed(2)}) deben sumar el total con IVA ($${total.toFixed(2)}).`);
   }
 
@@ -86,7 +94,11 @@ export function armarFactura(datos: {
         ...(consumidorFinal ? {} : { ...opcional("correo", datos.cliente?.email), ...opcional("direccion", datos.cliente?.address), ...opcional("telefono", datos.cliente?.phone) }),
       },
       items,
-      pagos: datos.pagos.map((pago) => ({ forma_pago: FORMA_PAGO[pago.method] ?? "01", total: money.round(pago.amount), plazo: 0, tiempo: 1 })),
+      pagos: [
+        ...datos.pagos.map((pago) => ({ forma_pago: FORMA_PAGO[pago.method] ?? "01", total: money.round(pago.amount), plazo: 0, tiempo: 1 })),
+        // `plazo` en días. La unidad de `tiempo` no está documentada por COUNTELSEG: se envía 1, como al contado
+        ...(aPlazo ? [{ forma_pago: FORMA_PAGO_CREDITO, total: saldo, plazo: diasHasta(datos.ahora, datos.credito!.dueDate), tiempo: 1 }] : []),
+      ],
       observacion: datos.referencia,
     },
   };

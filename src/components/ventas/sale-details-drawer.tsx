@@ -71,6 +71,7 @@ export function SaleDetailsDrawer({ sale, open, onOpenChange }: SaleDetailsDrawe
 
   const [tab, setTab] = useState("productos");
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [editingClient, setEditingClient] = useState(false);
   const [confirm, setConfirm] = useState<"cancel" | "delete" | "reopen" | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -153,7 +154,7 @@ export function SaleDetailsDrawer({ sale, open, onOpenChange }: SaleDetailsDrawe
 
   return (
     <Drawer position="right" open={open} onOpenChange={handleOpenChange}>
-      <DrawerPopup variant="straight" className="w-full sm:max-w-3xl">
+      <DrawerPopup variant="straight" className={`w-full sm:max-w-3xl ${editingClient ? "pointer-events-none !opacity-0" : ""}`}>
         {/* Franja del color del estado actual */}
         <div className={`absolute inset-x-0 top-0 z-10 h-1 ${SALE_ACCENT[sale?.status ?? "Pendiente"] ?? "bg-muted-foreground"}`} aria-hidden="true" />
 
@@ -292,11 +293,11 @@ export function SaleDetailsDrawer({ sale, open, onOpenChange }: SaleDetailsDrawe
                   sourceId={sale._id}
                   label={`Venta #${sale.number ?? "S/N"}`}
                   summary={[
-                    { label: "Cliente", value: sale.clientName },
                     { label: "Total", value: money.format(total) },
-                    { label: "Pagado", value: money.format(pagado) },
-                    { label: "Saldo", value: money.format(balance) },
                   ]}
+                  payments={payments}
+                  balance={balance}
+                  onEditingClient={setEditingClient}
                 />
 
               {editable && (

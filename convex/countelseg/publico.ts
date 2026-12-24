@@ -94,6 +94,40 @@ export const quitarCuenta = mutation({
   },
 });
 
+/**
+ * Facturas de prueba de los documentos visibles: no marcan el documento, pero la lista las muestra.
+ * Pide solo los de la página, para no leer todas las facturas del taller.
+ */
+export const pruebas = query({
+  args: { orgId: v.id("organizations"), sourceIds: v.array(v.string()) },
+  handler: async (ctx, { orgId, sourceIds }) => {
+    await requireOrgAccess(ctx, orgId);
+    const rows = await Promise.all(
+      sourceIds.slice(0, 100).map(async (sourceId) => {
+        const facturas = await ctx.db.query("countelseg_invoices").withIndex("by_source", (q) => q.eq("sourceId", sourceId).eq("ambiente", "PRUEBAS")).collect();
+        const ultima = facturas.filter((f) => f.orgId === orgId).at(-1);
+        return ultima ? { sourceId, estado: ultima.estado } : null;
+      }),
+    );
+    return rows.filter((row) => row !== null);
+  },
+});
+
+/** A nombre de quién saldrá la factura, para revisarlo antes de emitir. `null`: consumidor final. */
+export const comprador = query({
+  args: { sourceType, sourceId: v.string() },
+  handler: async (ctx, args) => {
+    const venta = args.sourceType === "venta" ? ctx.db.normalizeId("sales", args.sourceId) : null;
+    const orden = args.sourceType === "orden" ? ctx.db.normalizeId("work_orders", args.sourceId) : null;
+    if (!venta && !orden) return null;
+    const doc: Doc<"sales"> | Doc<"work_orders"> = venta
+      ? (await requireDocAccess(ctx, "sales", venta)).doc
+      : (await requireDocAccess(ctx, "work_orders", orden!)).doc;
+    const cliente = doc.clientId ? await ctx.db.get(doc.clientId) : null;
+    return cliente && cliente.orgId === doc.orgId ? cliente : null;
+  },
+});
+
 export const emitir = mutation({
   args: { sourceType, sourceId: v.string(), cuentaId: v.id("billing_config") },
   handler: async (ctx, args): Promise<Id<"countelseg_invoices">> => {
@@ -139,6 +173,7 @@ export const emitir = mutation({
         cliente,
         lineas,
         pagos: doc.payments ?? [],
+        credito: "credit" in doc ? doc.credit : undefined,
         referencia,
       });
     } catch (error) {

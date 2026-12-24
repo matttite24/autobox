@@ -178,6 +178,7 @@ export function OrderDetailsDrawer({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [reopenOpen, setReopenOpen] = useState(false);
   const [creditOpen, setCreditOpen] = useState(false);
+  const [editingClient, setEditingClient] = useState(false);
   const [isEditingInspection, setIsEditingInspection] = useState(false);
   const [inspectionText, setInspectionText] = useState(order.inspection || "");
 
@@ -287,7 +288,7 @@ export function OrderDetailsDrawer({
     <>
       <Drawer position="right" open={mainOpen} onOpenChange={setMainOpen}>
         {trigger && <DrawerTrigger render={trigger} nativeButton={false} />}
-        <DrawerPopup variant="straight" className="w-full sm:max-w-3xl">
+        <DrawerPopup variant="straight" className={`w-full sm:max-w-3xl ${editingClient ? "pointer-events-none !opacity-0" : ""}`}>
         {/* Franja del color del estado actual */}
         <div className={`absolute inset-x-0 top-0 z-10 h-1 ${ORDER_STATUS_ACCENT[order.status] ?? "bg-muted-foreground"}`} aria-hidden="true" />
 
@@ -786,11 +787,13 @@ export function OrderDetailsDrawer({
                   sourceId={String(order._id)}
                   label={`Orden #${order.number || "?"}`}
                   summary={[
-                    { label: "Cliente", value: order.clientName },
                     { label: config.assetLabel, value: order.vehicleData ? `${(order.vehicleData as VehicleSummary).make ?? ""} ${(order.vehicleData as VehicleSummary).model ?? ""}`.trim() : order.vehicle || "N/A" },
                     { label: "Total", value: money.format(total) },
-                    { label: "Saldo", value: money.format(balance) },
                   ]}
+                  payments={payments}
+                  balance={balance}
+                  creditDue={credit?.dueDate}
+                  onEditingClient={setEditingClient}
                 />
 
             {flow.primary && (

@@ -21,6 +21,7 @@ import { FilterChips, type ChipOption } from "@/components/list-toolbar";
 import { ContactActions, MobileCard, MobileList } from "@/components/mobile-list";
 import { ORDER_STATUS_LABELS } from "@/components/ordenes/order-status-badge";
 import { CreditLabel } from "./credit-label";
+import { invoiceLabel, type Invoice } from "@/components/facturacion/invoice-card";
 import { cn } from "@/lib/utils";
 import { OrdenForm } from "@/components/ordenes/orden-form";
 import { useSearchParams, useRouter } from "next/navigation";
@@ -65,11 +66,12 @@ function StatusLabel({ status, label }: { status: string; label?: string }) {
 
 const HISTORY_STATUSES = new Set(["Completada", "Cancelada"]);
 
-type StatusFilter = "Todas" | "Completada" | "Credito" | "Cancelada";
+type StatusFilter = "Todas" | "Completada" | "SinFacturar" | "Credito" | "Cancelada";
 
 const STATUS_OPTIONS: ChipOption<StatusFilter>[] = [
   { value: "Todas", label: "Todas" },
   { value: "Completada", label: "Completadas", dot: "bg-success" },
+  { value: "SinFacturar", label: "Sin facturar", dot: "bg-muted-foreground" },
   { value: "Credito", label: "A crédito", dot: "bg-warning" },
   { value: "Cancelada", label: "Canceladas", dot: "bg-destructive" },
 ];
@@ -80,6 +82,31 @@ const owesOnCredit = (o: WorkOrderDoc, taxRate: number) => {
   const total = money.withTax(money.sum((o.items ?? []).map((item) => item.total)), taxRate).total;
   return money.compare(total, money.sum((o.payments ?? []).map((p) => p.amount))) > 0;
 };
+
+/** Cerrada y sin factura en trámite ni emitida (una rechazada hay que volver a enviarla). */
+const needsInvoice = (o: WorkOrderDoc) => o.status === "Completada" && o.facturacionStatus !== "enviada" && o.facturacionStatus !== "enviando";
+
+/** En qué va la factura de una orden cerrada. Una de prueba se indica como tal: la real sigue pendiente. */
+function InvoiceStatus({ order, test }: { order: WorkOrderDoc; test?: Invoice["estado"] }) {
+  if (order.status !== "Completada") return <span className="text-sm text-muted-foreground">—</span>;
+  const { facturacionStatus: status, facturacionLabel: label } = order;
+  const [dot, text] =
+    status === "error"
+      ? ["bg-destructive", "Rechazada"]
+      : status === "enviando"
+        ? ["bg-warning", label ?? "Factura en proceso"]
+        : status === "enviada"
+          ? [label?.startsWith("Facturado") ? "bg-success" : "bg-warning", label ?? "Facturada"]
+          : test
+            ? [test === "RECHAZADA" ? "bg-destructive" : "bg-info", `Prueba · ${invoiceLabel(test)}`]
+            : ["bg-muted-foreground/50", "Sin facturar"];
+  return (
+    <span className="inline-flex items-center gap-2 text-sm">
+      <span className={cn("size-1.5 shrink-0 rounded-full", dot)} aria-hidden="true" />
+      {text}
+    </span>
+  );
+}
 
 export type HistoryView = "historial" | "cotizaciones";
 
@@ -143,7 +170,7 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
 
   const sortedOrders = useMemo(() => {
     if (!orders) return undefined;
-    const historial = orders.filter((o) => o.kind !== "cotizacion" && HISTORY_STATUSES.has(o.status) && (statusFilter === "Todas" || (statusFilter === "Credito" ? owesOnCredit(o, taxRate) : o.status === statusFilter)));
+    const historial = orders.filter((o) => o.kind !== "cotizacion" && HISTORY_STATUSES.has(o.status) && (statusFilter === "Todas" || (statusFilter === "Credito" ? owesOnCredit(o, taxRate) : statusFilter === "SinFacturar" ? needsInvoice(o) : o.status === statusFilter)));
     return applyFilters(historial);
   }, [orders, applyFilters, statusFilter, taxRate]);
 
@@ -155,11 +182,14 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
 
   const filtering = Boolean(debouncedSearch.trim() || dateRange?.from || statusFilter !== "Todas");
   const clearFilters = () => { setSearch(""); setDateRange(undefined); setStatusFilter("Todas"); };
-  const colCount = activeTab === "historial" ? 7 : 6;
+  const colCount = activeTab === "historial" ? 8 : 6;
   // Se conserva la última fila abierta mientras el panel anima su cierre
   const drawerOrder = orders?.find((o) => o._id === lastOpenedId) ?? null;
   const activeList = activeTab === "historial" ? sortedOrders : sortedCotizaciones;
   const { page, setPage, totalPages, paginatedItems: pagedOrders, total } = usePagination(activeList, 20, [debouncedSearch, statusFilter, dateRange, activeTab]);
+  const sourceIds = view === "historial" ? (pagedOrders ?? []).filter((o) => o.status === "Completada").map((o) => String(o._id)) : [];
+  const testRows = useQuery(api.countelseg.publico.pruebas, orgId && sourceIds.length ? { orgId, sourceIds } : "skip");
+  const tests = new Map(testRows?.map((row) => [row.sourceId, row.estado]));
 
   useEffect(() => {
     const orderParam = searchParams.get("orderId");
@@ -278,6 +308,7 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
                     {isCot ? <StatusLabel status="Pendiente" label="Cotización" /> : <StatusLabel status={order.status} />}
                   </div>
                   {order.credit && owes && <CreditLabel credit={order.credit} />}
+                  {!isCot && order.status === "Completada" && <div className="mt-1"><InvoiceStatus order={order} test={tests.get(order._id)} /></div>}
                   <p className="mt-1">{view.clientName || "Sin cliente"}</p>
                   {vehicle && <p className="text-sm text-muted-foreground">{vehicle}</p>}
                   <div className="mt-2 flex items-end justify-between gap-3 text-sm">
@@ -300,6 +331,7 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
                   <TableHead className="h-9 text-xs font-semibold text-foreground/80">Cliente</TableHead>
                   <TableHead className="hidden md:table-cell h-9 text-xs font-semibold text-foreground/80">{assetConfig.assetLabel}</TableHead>
                   <TableHead className="h-9 text-xs font-semibold text-foreground/80">Estado</TableHead>
+                  {activeTab === "historial" && <TableHead className="h-9 text-xs font-semibold text-foreground/80">Factura</TableHead>}
                   <TableHead className="text-right h-9 text-xs font-semibold text-foreground/80">Total</TableHead>
                   {activeTab === "historial" && <TableHead className="hidden text-right sm:table-cell h-9 text-xs font-semibold text-foreground/80">Saldo</TableHead>}
                 </TableRow>
@@ -372,6 +404,11 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
                           {isCot ? <StatusLabel status="Pendiente" label="Cotización" /> : <StatusLabel status={order.status} />}
                           {order.credit && balance > 0 && order.status === "Completada" && <CreditLabel credit={order.credit} className="block" />}
                         </TableCell>
+                        {activeTab === "historial" && (
+                          <TableCell>
+                            <InvoiceStatus order={order} test={tests.get(order._id)} />
+                          </TableCell>
+                        )}
                         <TableCell className="text-right font-medium tabular-nums">{money.format(total)}</TableCell>
                         {!isCot && (
                           <TableCell className={`hidden text-right tabular-nums sm:table-cell ${balance > 0 && order.status !== "Cancelada" ? "text-warning-foreground" : "text-muted-foreground"}`}>

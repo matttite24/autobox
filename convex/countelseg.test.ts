@@ -218,3 +218,14 @@ test("con dos RUC se envía con el token elegido, la venta lo guarda y no se fac
   expect((await owner.query(api.countelseg.publico.cuentas, { orgId })).cuentas).toHaveLength(1);
   expect(await t.query(internal.countelseg.facturas.credenciales, { cuentaId: segunda })).toMatchObject({ token: "otro-token" });
 });
+
+test("armado: una orden a crédito factura el saldo a plazo, en días", () => {
+  const ahora = Date.UTC(2026, 0, 1, 15);
+  const base = { establecimiento: "001", puntoEmision: "001", ahora, tasaIva: 15, referencia: "OT-0001", cliente: { name: "Ana", documentId: "0102030405" }, lineas: [{ description: "Trabajo", quantity: 1, unitPrice: 100, total: 100 }] };
+  const { payload } = armarFactura({ ...base, pagos: [{ method: "Efectivo", amount: 15 }], credito: { dueDate: ahora + 30 * 86400000 } });
+  expect(payload.pagos).toEqual([
+    { forma_pago: "01", total: 15, plazo: 0, tiempo: 1 },
+    { forma_pago: "20", total: 100, plazo: 30, tiempo: 1 },
+  ]);
+  expect(() => armarFactura({ ...base, pagos: [] })).toThrow("sumar el total");
+});
