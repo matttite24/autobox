@@ -173,6 +173,8 @@ export function InventoryForm({
   onOpenChange,
   mode = "create",
   defaults,
+  stockFromPurchase,
+  onCreated,
 }: {
   item?: InventoryDoc;
   trigger?: React.ReactElement;
@@ -180,7 +182,10 @@ export function InventoryForm({
   onOpenChange?: (open: boolean) => void;
   mode?: InventoryFormMode;
   /** Valores iniciales de un producto nuevo (p. ej. el proveedor de la compra desde la que se crea). */
-  defaults?: Partial<Pick<InventoryDoc, "supplier" | "supplierIds" | "quantity" | "costPrice">>;
+  defaults?: Partial<Pick<InventoryDoc, "name" | "sku" | "supplier" | "supplierIds" | "quantity" | "costPrice">>;
+  /** El stock lo suma la compra: no se pide aquí. */
+  stockFromPurchase?: boolean;
+  onCreated?: (id: Id<"inventory">) => void;
 }) {
   const { orgId } = useOrg();
   const isEditing = mode === "edit";
@@ -206,10 +211,10 @@ export function InventoryForm({
   const open = deferredOpen !== undefined ? deferredOpen : openInternal;
   const setOpen = (v: boolean) => { setOpenInternal(v); onOpenChange?.(v); };
   const buildFormData = (src?: InventoryDoc) => ({
-    name: src?.name || "",
+    name: src?.name || defaults?.name || "",
     brand: src?.brand || "",
     unit: src?.unit || "",
-    sku: src?.sku || "",
+    sku: src?.sku || defaults?.sku || "",
     partNumber: src?.partNumber || "",
     altPartNumbers: src?.altPartNumbers || "",
     code: src?.code || "",
@@ -273,7 +278,8 @@ export function InventoryForm({
         toastManager.add({ type: "success", title: "Actualizado", description: "El producto ha sido modificado." });
       } else {
         if (!orgId) throw new Error("No organization selected");
-        await createItem({ ...dataToSave, orgId });
+        const id = await createItem({ ...dataToSave, orgId });
+        onCreated?.(id);
         toastManager.add({ type: "success", title: "Creado", description: "El producto ha sido registrado." });
       }
       setOpen(false);
@@ -419,7 +425,8 @@ export function InventoryForm({
 
             {/* Stock */}
             <div className="grid grid-cols-2 gap-4">
-              <Field>
+              {!stockFromPurchase && (
+<Field>
                 <FieldLabel>Stock actual</FieldLabel>
                 {isEditing ? (
                   <p className="flex h-9 items-center text-sm tabular-nums">
@@ -429,6 +436,7 @@ export function InventoryForm({
                   <NumberInput min={0} step={1} value={formData.quantity} onValueChange={(next) => set("quantity", next)} />
                 )}
               </Field>
+)}
               <Field>
                 <FieldLabel>Stock mínimo (alerta)</FieldLabel>
                 <NumberInput min={0} step={1} value={formData.minQuantity} onValueChange={(next) => set("minQuantity", next)} />

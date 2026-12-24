@@ -1,0 +1,196 @@
+"use client";
+
+import { useState } from "react";
+import { useQuery } from "convex-helpers/react/cache";
+import { api } from "@convex/_generated/api";
+import type { Doc, Id } from "@convex/_generated/dataModel";
+import { useDebounce } from "@/hooks/use-debounce";
+import { useHeavyQuery, useStableQuery } from "@/hooks/use-stable-query";
+import { Button } from "@/components/ui/button";
+import { ConfirmDeleteButton } from "@/components/ui/confirm-delete-button";
+import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { InventoryForm } from "@/components/inventario/inventory-form";
+import { PlusSignIcon, Search01Icon } from "hugeicons-react";
+import * as money from "@convex/lib/money";
+
+type Purchase = Doc<"purchases">;
+type Line = Purchase["items"][number];
+
+/** Código para un producto que llega sin ninguno. */
+const autoCode = () => `P-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+
+/**
+ * Líneas de la compra con su código. En borrador, cada línea se enlaza a un producto existente
+ * o se crea desde aquí; el costo y la cantidad se editan en la misma tabla.
+ */
+export function PurchaseLinesTable({ purchase, editable, onChange }: { purchase: Purchase; editable: boolean; onChange: (items: Line[]) => Promise<void> }) {
+  const items = purchase.items;
+  const ids = items.flatMap((line) => (line.inventoryId ? [line.inventoryId] : []));
+  const products = useStableQuery(api.inventory.byIds, ids.length ? { orgId: purchase.orgId, ids } : "skip");
+  const byId = new Map((products ?? []).map((p) => [p._id, p]));
+  const [creating, setCreating] = useState<{ line: Line; sku: string; open: boolean } | null>(null);
+
+  const patch = (id: string, changes: Partial<Line>) =>
+    onChange(items.map((line) => {
+      if (line.id !== id) return line;
+      const next = { ...line, ...changes };
+      return { ...next, total: money.mul(next.unitCost, next.quantity) };
+    }));
+
+  return (
+    <>
+      <div className="overflow-x-auto rounded-xl border bg-card">
+        <Table className="min-w-[52rem]">
+          <TableHeader>
+            <TableRow>
+              <TableHead className="w-60">Código</TableHead>
+              <TableHead>Producto</TableHead>
+              <TableHead className="w-20 text-right">Cant.</TableHead>
+              <TableHead className="w-28 text-right">Costo</TableHead>
+              <TableHead className="w-28 text-right">Total</TableHead>
+              {editable && <TableHead className="w-12" />}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {items.map((line) => {
+              const product = line.inventoryId ? byId.get(line.inventoryId) : undefined;
+              const code = product ? product.sku || product.code : line.code;
+              return (
+                <TableRow key={line.id}>
+                  <TableCell className="align-top font-mono text-xs">
+                    {editable && !line.inventoryId ? (
+                      <CellInput key={line.code ?? ""} label={`Código de ${line.description}`} value={line.code ?? ""} placeholder="Automático" onCommit={(value) => patch(line.id, { code: value.trim() || undefined })} />
+                    ) : (
+                      <span className="inline-block py-1.5">{code || "—"}</span>
+                    )}
+                  </TableCell>
+                  <TableCell className="whitespace-normal align-top">
+                    <span className="block font-medium">{product?.name ?? line.description}</span>
+                    {product && product.name !== line.description && <span className="block text-xs text-muted-foreground">En la factura: {line.description}</span>}
+                    {editable && (
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        <ProductPicker orgId={purchase.orgId} linked={Boolean(line.inventoryId)} onPick={(id) => patch(line.id, { inventoryId: id })} />
+                        {!line.inventoryId && (
+                          <Button type="button" size="xs" variant="outline" onClick={() => setCreating({ line, sku: line.code || autoCode(), open: true })}>
+                            <PlusSignIcon className="size-3.5" />
+                            Crear producto
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                    {!editable && !line.inventoryId && <span className="block text-xs text-muted-foreground">No entra al inventario</span>}
+                  </TableCell>
+                  <TableCell className="text-right align-top tabular-nums">
+                    {editable ? (
+                      <CellInput key={line.quantity} type="number" label={`Cantidad de ${line.description}`} value={String(line.quantity)} className="text-right" onCommit={(value) => (Number(value) > 0 ? patch(line.id, { quantity: Number(value) }) : undefined)} />
+                    ) : (
+                      line.quantity
+                    )}
+                  </TableCell>
+                  <TableCell className="text-right align-top tabular-nums">
+                    {editable ? (
+                      <CellInput key={line.unitCost} type="number" label={`Costo de ${line.description}`} value={String(line.unitCost)} className="text-right" onCommit={(value) => (value !== "" && Number(value) >= 0 ? patch(line.id, { unitCost: Number(value) }) : undefined)} />
+                    ) : (
+                      money.format(line.unitCost)
+                    )}
+                  </TableCell>
+                  <TableCell className="text-right align-top font-semibold tabular-nums"><span className="inline-block py-1.5">{money.format(line.total)}</span></TableCell>
+                  {editable && (
+                    <TableCell className="text-right align-top">
+                      <ConfirmDeleteButton label={`Eliminar ${line.description}`} onConfirm={() => onChange(items.filter((other) => other.id !== line.id))} />
+                    </TableCell>
+                  )}
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </div>
+
+      {creating && (
+        <InventoryForm
+          key={creating.line.id}
+          open={creating.open}
+          onOpenChange={(open) => setCreating((current) => current && { ...current, open })}
+          stockFromPurchase
+          defaults={{
+            name: creating.line.description,
+            sku: creating.sku,
+            costPrice: creating.line.unitCost,
+            quantity: 0,
+            supplierIds: [purchase.supplierId],
+            supplier: purchase.supplierName,
+          }}
+          onCreated={(id) => patch(creating.line.id, { inventoryId: id })}
+        />
+      )}
+    </>
+  );
+}
+
+/** Celda editable: guarda al salir o con Enter; Escape la deja como estaba. */
+function CellInput({ label, value, onCommit, type, placeholder, className }: { label: string; value: string; onCommit: (value: string) => unknown; type?: "number"; placeholder?: string; className?: string }) {
+  const [draft, setDraft] = useState(value);
+  return (
+    <Input
+      size="sm"
+      type={type}
+      min={type ? 0 : undefined}
+      step={type ? "any" : undefined}
+      aria-label={label}
+      placeholder={placeholder}
+      className={className}
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur();
+        if (e.key === "Escape") setDraft(value);
+      }}
+      onBlur={() => {
+        if (draft !== value) void onCommit(draft);
+      }}
+    />
+  );
+}
+
+function ProductPicker({ orgId, linked, onPick }: { orgId: Id<"organizations">; linked: boolean; onPick: (id: Id<"inventory"> | undefined) => void }) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const term = useDebounce(search.trim());
+  const recent = useQuery(api.inventory.list, open && !term ? { orgId, limit: 8 } : "skip");
+  const found = useHeavyQuery(api.inventory.searchForOrder, open && term ? { orgId, term, limit: 8 } : "skip");
+  const matches = (term ? found : recent)?.items ?? [];
+  const choose = (id: Id<"inventory"> | undefined) => { onPick(id); setOpen(false); setSearch(""); };
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <Button type="button" size="xs" variant={linked ? "ghost" : "outline"}>
+            <Search01Icon className="size-3.5" />
+            {linked ? "Cambiar" : "Elegir producto"}
+          </Button>
+        }
+      />
+      <PopoverContent className="w-80 p-2" align="start">
+        <Input autoFocus placeholder="Buscar por nombre, SKU o código" aria-label="Buscar producto" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <ul className="mt-2 max-h-64 overflow-y-auto" role="listbox">
+          {matches.map((item) => (
+            <li key={item._id}>
+              <button type="button" role="option" aria-selected={false} onClick={() => choose(item._id)} className="flex w-full items-center justify-between gap-3 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent">
+                <span className="min-w-0 truncate">{item.name}</span>
+                <span className="shrink-0 text-xs text-muted-foreground">{item.sku || item.code}</span>
+              </button>
+            </li>
+          ))}
+          {matches.length === 0 && <li className="px-2 py-3 text-center text-sm text-muted-foreground">Sin resultados</li>}
+        </ul>
+        {linked && (
+          <Button type="button" variant="ghost" size="sm" className="mt-1 w-full" onClick={() => choose(undefined)}>Quitar el producto</Button>
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+}

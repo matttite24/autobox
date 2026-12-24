@@ -8,6 +8,8 @@ import * as money from "./lib/money";
 import { purchaseTotals } from "./lib/purchaseTax";
 import { allocateInstallments, isOverdue, planDueDate, planIssue } from "./lib/installments";
 import { checkStock } from "./lib/stock";
+import { createLineProducts } from "./lib/purchaseProducts";
+import { inventorySearchText } from "./inventory";
 import { moveStock } from "./lib/stockMovement";
 import { openLot, removePurchaseLots, syncPurchaseLots, trimLots } from "./lib/lots";
 import { isLiveTransaction } from "./lib/transactions";
@@ -15,6 +17,7 @@ import { isLiveTransaction } from "./lib/transactions";
 type PurchaseItemInput = {
   id: string;
   inventoryId?: Id<"inventory">;
+  code?: string;
   description: string;
   quantity: number;
   unitCost: number;
@@ -39,8 +42,18 @@ async function normalizeItems(ctx: Pick<QueryCtx, "db">, orgId: Id<"organization
   return items.map((item) => ({
     ...item,
     unitCost: money.round(item.unitCost),
-    total: money.mul(item.unitCost, item.quantity),
+    total: lineTotal(item),
   }));
+}
+
+/**
+ * Total de la línea. En una factura el costo unitario redondeado no siempre reproduce el total
+ * (3 × 3.33 ≠ 10.00): se respeta el recibido si la diferencia cabe en ese redondeo; si no, se recalcula.
+ */
+function lineTotal({ unitCost, quantity, total }: PurchaseItemInput) {
+  const computed = money.mul(unitCost, quantity);
+  const slack = Math.ceil(quantity * 0.5);
+  return Math.abs(money.toCents(total) - money.toCents(computed)) <= slack ? money.round(total) : computed;
 }
 
 /** Subtotal, IVA, total, pagado y saldo de una compra. El IVA sale de la configuración de la organización. */
@@ -74,6 +87,8 @@ export const get = query({
 export const getById = query({
   args: { id: v.id("purchases") },
   handler: async (ctx, args) => {
+    // Recién eliminada o enlace viejo: no es un error, la pantalla dice que no existe
+    if (!(await ctx.db.get(args.id))) return null;
     const { doc: purchase } = await requireDocAccess(ctx, "purchases", args.id);
     if (!purchase) return null;
     const supplier = await ctx.db.get(purchase.supplierId);
@@ -142,6 +157,7 @@ export const create = mutation({
       v.object({
         id: v.string(),
         inventoryId: v.optional(v.id("inventory")),
+        code: v.optional(v.string()),
         description: v.string(),
         quantity: v.number(),
         unitCost: v.number(),
@@ -546,6 +562,9 @@ async function revertReceipt(
 export const closePurchase = mutation({
   args: {
     id: v.id("purchases"),
+    newProducts: v.optional(
+      v.array(v.object({ lineId: v.string(), name: v.string(), salePrice: v.number(), categoryId: v.optional(v.id("categories")) })),
+    ),
   },
   handler: async (ctx, args) => {
     const { doc: purchase } = await requireDocAccess(ctx, "purchases", args.id);
@@ -571,7 +590,10 @@ export const closePurchase = mutation({
 
     const now = Date.now();
 
-    for (const item of purchase.items) {
+    const linked = await createLineProducts(ctx, purchase.orgId, purchase.supplierId, purchase.items, args.newProducts ?? [], inventorySearchText);
+    const items = purchase.items.map((item) => (linked.has(item.id) ? { ...item, inventoryId: linked.get(item.id) } : item));
+
+    for (const item of items) {
       if (!item.inventoryId) continue;
       const inventoryItem = await ctx.db.get(item.inventoryId);
       if (!inventoryItem) continue;
@@ -594,6 +616,7 @@ export const closePurchase = mutation({
 
     return await ctx.db.patch(args.id, {
       status: "Recibida",
+      items,
       receivedAt: now,
       updatedAt: now,
     });
@@ -607,6 +630,7 @@ export const updateItems = mutation({
       v.object({
         id: v.string(),
         inventoryId: v.optional(v.id("inventory")),
+        code: v.optional(v.string()),
         description: v.string(),
         quantity: v.number(),
         unitCost: v.number(),

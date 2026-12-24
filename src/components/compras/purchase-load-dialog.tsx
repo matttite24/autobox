@@ -9,8 +9,17 @@ import { Dialog, DialogClose, DialogDescription, DialogFooter, DialogHeader, Dia
 import { Alert01Icon, CheckmarkCircle01Icon, PackageReceiveIcon } from "hugeicons-react";
 import { cn } from "@/lib/utils";
 import * as money from "@convex/lib/money";
+import type { Id } from "@convex/_generated/dataModel";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { SearchSelect } from "@/components/ui/search-select";
 
 type Purchase = Doc<"purchases">;
+export type NewProduct = { lineId: string; name: string; salePrice: number; categoryId?: Id<"categories"> };
+
+/** Valor del desplegable para la categoría que el servidor crea si hace falta. */
+const DEFAULT_CATEGORY = "importados";
 
 /** Variación de costo respecto al último que tenía el producto a partir de la cual se avisa. */
 const COST_JUMP = 0.25;
@@ -31,13 +40,29 @@ export function PurchaseLoadDialog({
   purchase: Purchase;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onConfirm: () => Promise<void>;
+  onConfirm: (newProducts: NewProduct[], thenPay: boolean) => Promise<void>;
   /** Motivo por el que no se puede cargar todavía (p. ej. plan de crédito incompleto). */
   blocker?: string;
 }) {
   const ids = (purchase.items ?? []).flatMap((line) => (line.inventoryId ? [line.inventoryId] : []));
   const inventory = useQuery(api.inventory.byIds, open ? { orgId: purchase.orgId, ids } : "skip");
   const [loading, setLoading] = useState(false);
+  // Líneas sin producto: se crean salvo que se desmarquen. Nombre y precio solo se guardan si se cambian.
+  const [skipped, setSkipped] = useState<Record<string, boolean>>({});
+  const [names, setNames] = useState<Record<string, string>>({});
+  const [prices, setPrices] = useState<Record<string, string>>({});
+  const [margin, setMargin] = useState("30");
+  const [category, setCategory] = useState(DEFAULT_CATEGORY);
+  const pending = (purchase.items ?? []).filter((line) => !line.inventoryId);
+  const categories = useQuery(api.categories.list, open && pending.length ? { orgId: purchase.orgId } : "skip");
+  const categoryOptions = [
+    { value: DEFAULT_CATEGORY, label: "Importados" },
+    ...(categories ?? []).filter((c) => c.name !== "Importados").map((c) => ({ value: c._id as string, label: c.name })).sort((a, b) => a.label.localeCompare(b.label, "es")),
+  ];
+  const nameOf = (line: Purchase["items"][number]) => names[line.id] ?? line.description;
+  const priceOf = (line: Purchase["items"][number]) => prices[line.id] ?? String(money.round(line.unitCost * (1 + (Number(margin) || 0) / 100)));
+  const creating = pending.filter((line) => !skipped[line.id]);
+  const incomplete = creating.some((line) => !nameOf(line).trim() || priceOf(line).trim() === "" || !(Number(priceOf(line)) >= 0));
 
   const checks = useMemo<Check[] | undefined>(() => {
     if (!inventory) return undefined;
@@ -50,7 +75,7 @@ export function PurchaseLoadDialog({
           id: line.id,
           label: line.description,
           kind: "manual" as const,
-          warnings: [line.inventoryId ? "El producto ya no existe: la línea no se carga." : "Línea manual: no entra al inventario."],
+          warnings: line.inventoryId ? ["El producto ya no existe: la línea no se carga."] : [],
         };
       }
       // Dos líneas del mismo producto se suman: el stock "antes" de la segunda ya incluye la primera
@@ -74,14 +99,24 @@ export function PurchaseLoadDialog({
   }, [inventory, purchase.items]);
 
   const lines = purchase.items ?? [];
-  const loadable = checks?.filter((c) => c.kind === "load").length ?? 0;
-  const units = lines.reduce((sum, line, i) => (checks?.[i]?.kind === "load" ? sum + line.quantity : sum), 0);
+  const loadable = (checks?.filter((c) => c.kind === "load").length ?? 0) + creating.length;
+  const units = lines.reduce((sum, line, i) => (checks?.[i]?.kind === "load" || (!line.inventoryId && !skipped[line.id]) ? sum + line.quantity : sum), 0);
   const warned = checks?.filter((c) => c.warnings.length > 0).length ?? 0;
 
-  const confirm = async () => {
+  const cannotLoad = loading || checks === undefined || (purchase.items ?? []).length === 0 || Boolean(blocker) || incomplete;
+
+  const confirm = async (thenPay: boolean) => {
     setLoading(true);
     try {
-      await onConfirm();
+      await onConfirm(
+        creating.map((line) => ({
+          lineId: line.id,
+          name: nameOf(line).trim(),
+          salePrice: Number(priceOf(line)),
+          categoryId: category === DEFAULT_CATEGORY ? undefined : (category as Id<"categories">),
+        })),
+        thenPay,
+      );
     } finally {
       setLoading(false);
     }
@@ -115,6 +150,24 @@ export function PurchaseLoadDialog({
                 ))}
               </div>
 
+              {pending.length > 0 && (
+                <div className="space-y-3 rounded-lg border bg-muted/30 p-3">
+                  <p className="text-sm font-medium">
+                    {pending.length === 1 ? "1 línea sin producto" : `${pending.length} líneas sin producto`}: las marcadas se crean al confirmar.
+                  </p>
+                  <div className="grid gap-3 sm:grid-cols-[1fr_9rem]">
+                    <div className="space-y-1">
+                      <Label>Categoría de los nuevos</Label>
+                      <SearchSelect label="Categoría de los nuevos" value={category} options={categoryOptions} onChange={setCategory} />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="new-margin">Ganancia %</Label>
+                      <Input id="new-margin" type="number" min="0" step="any" value={margin} onChange={(e) => { setMargin(e.target.value); setPrices({}); }} />
+                    </div>
+                  </div>
+                </div>
+              )}
+
               <ul className="divide-y rounded-lg border">
                 {checks.map((check, i) => (
                   <li key={check.id} className="space-y-1 px-3 py-2.5 text-sm">
@@ -126,6 +179,7 @@ export function PurchaseLoadDialog({
                           <CheckmarkCircle01Icon className="size-4 shrink-0 text-success-foreground" aria-label="Correcto" />
                         )}
                         <span className="truncate font-medium">{check.label}</span>
+                        {!lines[i].inventoryId && !skipped[check.id] && <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-xs">Nuevo</span>}
                       </span>
                       <span className="shrink-0 tabular-nums text-muted-foreground">
                         {lines[i].quantity} × {money.format(lines[i].unitCost)}
@@ -138,6 +192,27 @@ export function PurchaseLoadDialog({
                         Costo {money.format(check.cost.from)} → <span className="font-medium text-foreground">{money.format(check.cost.to)}</span>
                         {check.cost.pct !== null && check.cost.pct !== 0 && ` (${check.cost.pct > 0 ? "+" : ""}${Math.round(check.cost.pct * 100)}%)`}
                       </p>
+                    )}
+                    {!lines[i].inventoryId && (
+                      <div className="space-y-2 pl-6">
+                        <label className="flex w-fit items-center gap-2 text-xs">
+                          <Checkbox checked={!skipped[check.id]} onCheckedChange={(checked) => setSkipped((prev) => ({ ...prev, [check.id]: checked !== true }))} />
+                          Crear en el inventario
+                        </label>
+                        {skipped[check.id] ? (
+                          <p className="text-xs text-muted-foreground">Línea manual: no entra al inventario.</p>
+                        ) : (
+                          <div className="grid gap-2 sm:grid-cols-[1fr_9rem]">
+                            <Input aria-label="Nombre del producto nuevo" value={nameOf(lines[i])} onChange={(e) => setNames((prev) => ({ ...prev, [check.id]: e.target.value }))} />
+                            <Input aria-label="Precio de venta sin IVA" title="Precio de venta sin IVA" type="number" min="0" step="0.01" value={priceOf(lines[i])} onChange={(e) => setPrices((prev) => ({ ...prev, [check.id]: e.target.value }))} />
+                          </div>
+                        )}
+                        {!skipped[check.id] && (
+                          <p className="text-xs text-muted-foreground">
+                            Nombre y precio de venta sin IVA{lines[i].code ? ` · SKU ${lines[i].code}` : ""}
+                          </p>
+                        )}
+                      </div>
                     )}
                     {check.warnings.map((warning) => (
                       <p key={warning} className="pl-6 text-xs font-medium text-warning-foreground">{warning}</p>
@@ -156,9 +231,12 @@ export function PurchaseLoadDialog({
         </DialogPanel>
         <DialogFooter>
           <DialogClose render={<Button type="button" variant="ghost" disabled={loading} />}>Cancelar</DialogClose>
-          <Button variant="success" disabled={loading || checks === undefined || lines.length === 0 || Boolean(blocker)} onClick={confirm}>
-            {!loading && <PackageReceiveIcon className="size-4" />}
-            {loading ? "Cargando..." : "Confirmar carga al inventario"}
+          <Button variant="outline" disabled={cannotLoad} onClick={() => confirm(false)}>
+            {loading ? "Cargando..." : "Solo cargar"}
+          </Button>
+          <Button variant="success" disabled={cannotLoad} onClick={() => confirm(true)}>
+            <PackageReceiveIcon className="size-4" />
+            Cargar y pagar
           </Button>
         </DialogFooter>
       </DialogPopup>

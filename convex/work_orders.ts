@@ -285,6 +285,8 @@ export const requestMissingParts = mutation({
 export const getById = query({
   args: { id: v.id("work_orders") },
   handler: async (ctx, args) => {
+    // Recién eliminada o enlace viejo: no es un error, la pantalla dice que no existe
+    if (!(await ctx.db.get(args.id))) return null;
     const { doc: order } = await requireDocAccess(ctx, "work_orders", args.id);
     if (!order) return null;
 

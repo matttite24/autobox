@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AlertDialog, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogPopup, AlertDialogTitle } from "@/components/ui/alert-dialog";
-import { LineItemsTable } from "@/components/ui/line-items-table";
+import { PurchaseLinesTable } from "@/components/compras/purchase-lines-table";
 import { toastManager } from "@/components/ui/toast";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 import { PurchaseCreditDialog } from "@/components/compras/purchase-credit-dialog";
@@ -21,12 +21,11 @@ import { emptyPaymentDraft, type PaymentDraft } from "@/components/compras/payme
 import { allocateInstallments, nextInstallment, planIssue, type InstallmentState } from "@convex/lib/installments";
 import { PurchaseDetailsDialog } from "@/components/compras/purchase-details-dialog";
 import { documentLabel } from "@/lib/purchase-document";
-import { PurchaseLoadDialog } from "@/components/compras/purchase-load-dialog";
-import { InventoryForm } from "@/components/inventario/inventory-form";
+import { PurchaseLoadDialog, type NewProduct } from "@/components/compras/purchase-load-dialog";
 import { PurchaseItemAdder } from "@/components/compras/purchase-item-adder";
 import { PurchasePaymentsPanel } from "@/components/compras/purchase-payments-panel";
 import { useOrg } from "@/components/providers/org-provider";
-import { ArrowLeft01Icon, Delete01Icon, PackageAddIcon, PackageReceiveIcon, CreditCardIcon, PencilEdit01Icon } from "hugeicons-react";
+import { ArrowLeft01Icon, Delete01Icon, PackageReceiveIcon, CreditCardIcon, PencilEdit01Icon } from "hugeicons-react";
 import { cn } from "@/lib/utils";
 import * as money from "@convex/lib/money";
 import { purchaseTotals } from "@convex/lib/purchaseTax";
@@ -150,11 +149,13 @@ export default function PurchaseClientPage() {
     }
   };
 
-  const receive = async () => {
+  const receive = async (newProducts: NewProduct[], thenPay: boolean) => {
     try {
-      await closePurchase({ id: purchase._id });
+      await closePurchase({ id: purchase._id, newProducts });
       toastManager.add({ type: "success", title: "Compra cargada", description: "El inventario se actualizó con los ítems." });
       setReceiveOpen(false);
+      // El saldo llega con la compra ya cargada: el diálogo de pago lo propone
+      if (thenPay) openPayment();
     } catch (error) {
       fail("No se pudo cargar la compra", error);
     }
@@ -225,19 +226,6 @@ export default function PurchaseClientPage() {
             {!supplier && <span className="text-muted-foreground">Proveedor sin ficha</span>}
           </div>
         }
-        view={
-          isDraft ? (
-            <InventoryForm
-              defaults={{ supplierIds: [purchase.supplierId], supplier: purchase.supplierName, quantity: 0 }}
-              trigger={
-                <Button variant="outline" size="sm" className="shrink-0">
-                  <PackageAddIcon className="size-4" />
-                  <span className="hidden sm:inline">Nuevo producto</span>
-                </Button>
-              }
-            />
-          ) : undefined
-        }
       />
 
       {/* Resumen de la compra (sin importes): franja de ancho completo bajo el header, como la del proveedor */}
@@ -254,27 +242,23 @@ export default function PurchaseClientPage() {
       </section>
 
       <main className="flex-1 overflow-y-auto bg-muted/10 p-4 sm:p-6">
-        <div className="mx-auto w-full max-w-[96rem]">
-          <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_21rem]">
+        <div className="w-full">
+          <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_19rem]">
           {/* 2 · Ítems y buscador */}
           <section className="min-w-0">
             <h2 className="mb-4 text-base font-semibold">Ítems de la compra</h2>
+            {isDraft && purchase.xmlInfo && !money.eq(total, purchase.xmlInfo.total) && (
+              <p role="alert" className="mb-4 rounded-lg border border-warning/40 bg-warning/8 px-3 py-2 text-sm text-warning-foreground">
+                El total no coincide con la factura: {money.format(total)} aquí, {money.format(purchase.xmlInfo.total)} en el XML.
+              </p>
+            )}
             {isDraft && <div className="mb-4"><PurchaseItemAdder purchase={purchase} /></div>}
             {items.length === 0 ? (
               <p className="rounded-lg border border-dashed py-10 text-center text-sm text-muted-foreground">
                 {isDraft ? "Agrega los productos con el buscador de arriba." : "Esta compra no tiene ítems."}
               </p>
             ) : (
-              <LineItemsTable
-                items={items}
-                editable={isDraft}
-                onRemoveItem={isDraft ? (itemId) => saveItems(items.filter((item) => item.id !== itemId), "No se pudo quitar el ítem") : undefined}
-                onQuantitySubmit={isDraft ? (itemId, quantity) => saveItems(items.map((item) => (item.id === itemId ? { ...item, quantity, total: money.mul(item.unitCost, quantity) } : item)), "No se pudo cambiar la cantidad") : undefined}
-                onUnitPriceSubmit={isDraft ? (itemId, unitCost) => saveItems(items.map((item) => (item.id === itemId ? { ...item, unitCost, total: money.mul(unitCost, item.quantity) } : item)), "No se pudo cambiar el costo") : undefined}
-                priceLabel="Costo"
-                getUnitPrice={(item) => item.unitCost}
-                getTotal={(item) => item.total}
-              />
+              <PurchaseLinesTable purchase={purchase} editable={isDraft} onChange={(next) => saveItems(next, "No se pudo cambiar la línea")} />
             )}
             {isDraft && <p className="mt-4 text-xs text-muted-foreground">Borrador: el inventario no cambia hasta que cargues la compra.</p>}
           </section>

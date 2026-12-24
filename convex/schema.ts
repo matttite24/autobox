@@ -848,6 +848,7 @@ export default defineSchema({
       v.object({
         id: v.string(),
         inventoryId: v.optional(v.id("inventory")),
+        code: v.optional(v.string()), // Código del proveedor (XML): pasa a ser el SKU si se crea el producto
         description: v.string(),
         quantity: v.number(),
         unitCost: v.number(),

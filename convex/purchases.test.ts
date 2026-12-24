@@ -34,6 +34,44 @@ async function setup() {
 }
 
 describe("compras", () => {
+  test("respeta el total de línea de la factura si la diferencia es solo de redondeo", async () => {
+    const s = await setup();
+    const line = (id: string, total: number) => ({ id, description: id, quantity: 3, unitCost: 3.33, total });
+    const id = await s.as.mutation(api.purchases.create, {
+      orgId: s.orgId, supplierId: s.supplierId, supplierName: "Prov", issueDate: 1, items: [line("factura", 10), line("inventado", 50)],
+    });
+    expect((await s.read(id)).items.map((item) => item.total)).toEqual([10, 9.99]);
+  });
+
+  test("consultar una compra eliminada responde vacío, no un error", async () => {
+    const s = await setup();
+    const id = await s.purchase();
+    await s.as.mutation(api.purchases.remove, { id });
+    expect(await s.as.query(api.purchases.getById, { id })).toBeNull();
+  });
+
+  test("al cargar crea los productos de las líneas sin producto, con su stock, sin duplicar", async () => {
+    const s = await setup();
+    const line = (id: string, description: string, code?: string) => ({ id, description, code, quantity: 3, unitCost: 10, total: 30 });
+    const create = (items: ReturnType<typeof line>[]) =>
+      s.as.mutation(api.purchases.create, { orgId: s.orgId, supplierId: s.supplierId, supplierName: "Prov", issueDate: 1, items });
+    const id = await create([line("a", "Filtro de aceite", "FA-1"), line("b", "Filtro repetido", "fa-1"), line("c", "Flete")]);
+    const newProducts = [
+      { lineId: "a", name: "Filtro de aceite", salePrice: 13 },
+      { lineId: "b", name: "Filtro repetido", salePrice: 13 },
+    ];
+    await s.as.mutation(api.purchases.closePurchase, { id, newProducts });
+    const products = await s.t.run((ctx) => ctx.db.query("inventory").collect());
+    expect(products).toMatchObject([{ name: "Filtro de aceite", sku: "FA-1", quantity: 6, costPrice: 10, salePrice: 13, supplierIds: [s.supplierId] }]);
+    const items = (await s.read(id)).items;
+    expect(items.map((item) => item.inventoryId)).toEqual([products[0]._id, products[0]._id, undefined]);
+
+    // La siguiente compra con el mismo código enlaza el producto existente
+    const again = await create([line("a", "Otro nombre", "FA-1")]);
+    await s.as.mutation(api.purchases.closePurchase, { id: again, newProducts: [{ lineId: "a", name: "Otro nombre", salePrice: 20 }] });
+    expect(await s.t.run((ctx) => ctx.db.query("inventory").collect())).toMatchObject([{ quantity: 9, salePrice: 13 }]);
+  });
+
   test("pagar con tarjeta a un proveedor no toca la red de cobro ni descuenta comisión", async () => {
     const s = await setup();
     const id = await s.purchase();
