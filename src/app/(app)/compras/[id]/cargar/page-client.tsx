@@ -1,0 +1,296 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import { useMutation } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache";
+import { api } from "@convex/_generated/api";
+import type { Doc, Id } from "@convex/_generated/dataModel";
+import { useStableQuery } from "@/hooks/use-stable-query";
+import { AppHeader } from "@/components/app-header";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { SearchSelect } from "@/components/ui/search-select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { toastManager } from "@/components/ui/toast";
+import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
+import { PurchasePaymentDialog } from "@/components/compras/purchase-payment-dialog";
+import { emptyPaymentDraft, type PaymentDraft } from "@/components/compras/payment-method-fields";
+import { PurchaseHeader } from "@/components/compras/purchase-header";
+import { ArrowLeft01Icon, PackageReceiveIcon } from "hugeicons-react";
+import { allocateInstallments, nextInstallment, planIssue } from "@convex/lib/installments";
+import { isExpenseLine, purchaseTotals } from "@convex/lib/purchaseTax";
+import * as money from "@convex/lib/money";
+
+type Purchase = Doc<"purchases">;
+type Line = Purchase["items"][number];
+type Plan = Record<string, NonNullable<Line["load"]>>;
+
+/** Variación de costo a partir de la cual se avisa. */
+const COST_JUMP = 0.25;
+/** Valor del desplegable para la categoría que el servidor crea si hace falta. */
+const DEFAULT_CATEGORY = "importados";
+
+const back = (id: string) => (
+  <Button variant="ghost" size="sm" render={<Link href={`/compras/${id}`} />}>
+    <ArrowLeft01Icon className="size-4" />
+    Compra
+  </Button>
+);
+
+export default function PurchaseLoadClientPage() {
+  const { id } = useParams<{ id: string }>();
+  const purchase = useQuery(api.purchases.getById, { id: id as Id<"purchases"> });
+
+  if (!purchase) {
+    return (
+      <div className="flex h-full flex-col">
+        <AppHeader title="Cargar al inventario" actions={back(id)} />
+        <main className="p-6">
+          {purchase === null ? <p className="text-sm text-muted-foreground">Esta compra no existe o fue eliminada.</p> : <Skeleton className="h-64 w-full" />}
+        </main>
+      </div>
+    );
+  }
+  return <LoadForm key={purchase._id} purchase={purchase} />;
+}
+
+/** Revisión previa a la carga. Lo que se completa aquí queda guardado en la compra para seguir después. */
+function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"clients"> | null } }) {
+  const router = useRouter();
+  const closePurchase = useMutation(api.purchases.closePurchase);
+  const saveLoadPlan = useMutation(api.purchases.saveLoadPlan);
+  const items = purchase.items;
+  const ids = items.flatMap((line) => (line.inventoryId ? [line.inventoryId] : []));
+  const products = useStableQuery(api.inventory.byIds, ids.length ? { orgId: purchase.orgId, ids } : "skip");
+  const categories = useQuery(api.categories.list, { orgId: purchase.orgId });
+  const settings = useQuery(api.organizations.settings, { orgId: purchase.orgId });
+
+  const [plan, setPlan] = useState<Plan>(() => Object.fromEntries(items.map((line) => [line.id, line.load ?? {}])));
+  const [margin, setMargin] = useState(() => String(purchase.loadPlan?.margin ?? 30));
+  const [loading, setLoading] = useState(false);
+  const [now] = useState(() => Date.now());
+  const [pay, setPay] = useState<{ draft: PaymentDraft; title: string; open: boolean } | null>(null);
+
+  const isDraft = purchase.status === "Borrador";
+  const { total } = purchaseTotals(items, settings?.taxRate ?? 15, settings?.zeroTaxRate ?? 0);
+  const paid = money.sum((purchase.payments ?? []).map((payment) => payment.amount));
+  const balance = money.sub(total, paid);
+  const problem = purchase.paymentTerms === "Credito" ? planIssue(purchase.installments, total) : undefined;
+
+  const skippedOf = (line: Line) => !line.inventoryId && (plan[line.id]?.skip ?? isExpenseLine(line.description));
+  const nameOf = (line: Line) => plan[line.id]?.name ?? line.description;
+  const priceOf = (line: Line) => plan[line.id]?.salePrice ?? money.round(line.unitCost * (1 + (Number(margin) || 0) / 100));
+  const creating = items.filter((line) => !line.inventoryId && !skippedOf(line));
+  const incomplete = creating.some((line) => !nameOf(line).trim() || !(priceOf(line) >= 0));
+  const loadable = items.filter((line) => line.inventoryId || !skippedOf(line));
+
+  const categoryOptions = [
+    { value: DEFAULT_CATEGORY, label: "Importados" },
+    ...(categories ?? []).filter((c) => c.name !== "Importados").map((c) => ({ value: c._id as string, label: c.name })).sort((a, b) => a.label.localeCompare(b.label, "es")),
+  ];
+
+  const fail = (title: string, error: unknown) => toastManager.add({ type: "error", title, description: errorMessage(error, "Inténtalo de nuevo.") });
+
+  const save = (next: { plan?: Plan; margin?: string }) => {
+    if (!isDraft) return;
+    const current = next.plan ?? plan;
+    saveLoadPlan({
+      id: purchase._id,
+      lines: items.map((line) => ({ lineId: line.id, ...current[line.id] })),
+      margin: Number(next.margin ?? margin) || 0,
+    }).catch((error) => fail("No se pudo guardar el avance", error));
+  };
+
+  const change = (lineId: string, changes: Plan[string]) => {
+    const next = { ...plan, [lineId]: { ...plan[lineId], ...changes } };
+    setPlan(next);
+    return next;
+  };
+
+  const load = async (thenPay: boolean) => {
+    setLoading(true);
+    try {
+      await closePurchase({
+        id: purchase._id,
+        newProducts: creating.map((line) => ({
+          lineId: line.id,
+          name: nameOf(line).trim(),
+          salePrice: priceOf(line),
+          categoryId: plan[line.id]?.categoryId,
+        })),
+      });
+      toastManager.add({ type: "success", title: "Compra cargada", description: "El inventario se actualizó con los ítems." });
+      if (!thenPay || balance <= 0) return router.replace(`/compras/${purchase._id}`);
+      const next = purchase.paymentTerms === "Credito" && purchase.installments ? nextInstallment(allocateInstallments(purchase.installments, paid, now)) : undefined;
+      setPay({
+        draft: { ...emptyPaymentDraft(next ? next.balance : balance), method: next?.method ?? "Efectivo" },
+        title: next ? `Pagar cuota ${next.index}` : "Registrar pago",
+        open: true,
+      });
+    } catch (error) {
+      fail("No se pudo cargar la compra", error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const added = new Map<string, number>();
+  const byId = new Map((products ?? []).map((p) => [p._id, p]));
+  const cannotLoad = loading || !isDraft || items.length === 0 || Boolean(problem) || incomplete;
+
+  return (
+    <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
+      <PurchaseHeader
+        purchase={purchase}
+        taxRate={settings?.taxRate ?? 15}
+        zeroTaxRate={settings?.zeroTaxRate ?? 0}
+        actions={
+          <div className="flex items-center gap-2">
+            {back(purchase._id)}
+            <Button size="sm" variant="outline" disabled={cannotLoad} onClick={() => load(false)}>Solo cargar</Button>
+            <Button size="sm" variant="success" disabled={cannotLoad} onClick={() => load(true)}>
+              <PackageReceiveIcon className="size-4" />
+              {loading ? "Cargando..." : "Cargar y pagar"}
+            </Button>
+          </div>
+        }
+      />
+
+      <main className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
+        {problem && <p className="rounded-lg border border-destructive/30 bg-destructive/8 px-3 py-2 text-sm font-medium text-destructive-foreground">Plan de crédito incompleto: {problem}</p>}
+        {!isDraft && !pay && <p className="text-sm text-muted-foreground">Esta compra ya no está en borrador.</p>}
+
+        {isDraft && (
+          <>
+            <div className="flex flex-wrap items-end gap-4">
+              {items.some((line) => !line.inventoryId) && (
+                <>
+                  <div className="w-28 space-y-1">
+                    <Label htmlFor="margin">Ganancia %</Label>
+                    <Input
+                      id="margin"
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={margin}
+                      onChange={(e) => {
+                        setMargin(e.target.value);
+                        // Cambiar el margen recalcula los precios propuestos
+                        setPlan((current) => Object.fromEntries(Object.entries(current).map(([key, value]) => [key, { ...value, salePrice: undefined }])));
+                      }}
+                      onBlur={() => save({})}
+                    />
+                  </div>
+                </>
+              )}
+              <p className="ml-auto text-sm text-muted-foreground">
+                {loadable.length} de {items.length} {items.length === 1 ? "línea entra" : "líneas entran"} al inventario · Total <span className="font-semibold text-foreground tabular-nums">{money.format(total)}</span>
+              </p>
+            </div>
+
+            <div className="overflow-x-auto rounded-xl border bg-card">
+              <Table className="min-w-[72rem]">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-16">Entra</TableHead>
+                    <TableHead className="w-48">Código</TableHead>
+                    <TableHead>Producto</TableHead>
+                    <TableHead className="w-56">Categoría</TableHead>
+                    <TableHead className="w-16 text-right">Cant.</TableHead>
+                    <TableHead className="w-32 text-right">Costo</TableHead>
+                    <TableHead className="w-28 text-right">Stock</TableHead>
+                    <TableHead className="w-32 text-right">Venta sin IVA</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {items.map((line) => {
+                    const product = line.inventoryId ? byId.get(line.inventoryId) : undefined;
+                    const skipped = skippedOf(line);
+                    // Dos líneas del mismo producto se suman: el stock "antes" de la segunda ya incluye la primera
+                    const before = product ? product.quantity + (added.get(product._id) ?? 0) : 0;
+                    if (product) added.set(product._id, (added.get(product._id) ?? 0) + line.quantity);
+                    const previous = product?.costPrice ?? 0;
+                    const pct = previous > 0 ? (line.unitCost - previous) / previous : 0;
+                    return (
+                      <TableRow key={line.id}>
+                        <TableCell className="align-top">
+                          <Checkbox
+                            className="mt-1.5"
+                            aria-label={`${line.description} entra al inventario`}
+                            disabled={Boolean(line.inventoryId)}
+                            checked={!skipped}
+                            onCheckedChange={(checked) => save({ plan: change(line.id, { skip: checked !== true }) })}
+                          />
+                        </TableCell>
+                        <TableCell className="align-top font-mono text-xs"><span className="inline-block py-1.5">{(product ? product.sku || product.code : line.code) || (skipped ? "—" : "Automático")}</span></TableCell>
+                        <TableCell className="whitespace-normal align-top">
+                          {!line.inventoryId && !skipped ? (
+                            <Input size="sm" aria-label="Nombre del producto nuevo" value={nameOf(line)} onChange={(e) => change(line.id, { name: e.target.value })} onBlur={() => save({})} />
+                          ) : (
+                            <span className="inline-block py-1.5 font-medium">{product?.name ?? line.description}</span>
+                          )}
+                          {!line.inventoryId && <span className="mt-1 block text-xs text-muted-foreground">{skipped ? "Gasto: no entra al inventario" : "Producto nuevo"}</span>}
+                          {line.unitCost === 0 && <span className="mt-1 block text-xs font-medium text-warning-foreground">El costo es $0.</span>}
+                          {Math.abs(pct) >= COST_JUMP && <span className="mt-1 block text-xs font-medium text-warning-foreground">El costo {pct > 0 ? "subió" : "bajó"} {Math.round(Math.abs(pct) * 100)}% frente al último.</span>}
+                          {product?.status === "Inactivo" && <span className="mt-1 block text-xs font-medium text-warning-foreground">El producto está inactivo.</span>}
+                        </TableCell>
+                        <TableCell className="align-top">
+                          {!line.inventoryId && !skipped ? (
+                            <SearchSelect
+                              label={`Categoría de ${nameOf(line)}`}
+                              value={plan[line.id]?.categoryId ?? DEFAULT_CATEGORY}
+                              options={categoryOptions}
+                              onChange={(value) => save({ plan: change(line.id, { categoryId: value === DEFAULT_CATEGORY ? undefined : (value as Id<"categories">) }) })}
+                            />
+                          ) : (
+                            // Un producto que ya existe conserva su categoría
+                            <span className="inline-block py-1.5 text-muted-foreground">{categories?.find((c) => c._id === product?.categoryId)?.name ?? "—"}</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-right align-top tabular-nums"><span className="inline-block py-1.5">{line.quantity}</span></TableCell>
+                        <TableCell className="text-right align-top tabular-nums">
+                          <span className="inline-block py-1.5">{money.format(line.unitCost)}</span>
+                          {product && previous > 0 && !money.eq(previous, line.unitCost) && <span className="block text-xs text-muted-foreground">antes {money.format(previous)}</span>}
+                        </TableCell>
+                        <TableCell className="text-right align-top tabular-nums">
+                          <span className="inline-block py-1.5">{skipped ? "—" : `${before} → ${before + line.quantity}`}</span>
+                        </TableCell>
+                        <TableCell className="text-right align-top tabular-nums">
+                          {!line.inventoryId && !skipped ? (
+                            <Input size="sm" type="number" min="0" step="0.01" aria-label="Precio de venta sin IVA" className="text-right" value={priceOf(line)} onChange={(e) => change(line.id, { salePrice: e.target.value === "" ? undefined : Number(e.target.value) })} onBlur={() => save({})} />
+                          ) : (
+                            <span className="inline-block py-1.5 text-muted-foreground">{product ? money.format(product.salePrice) : "—"}</span>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+            <p className="text-xs text-muted-foreground">Lo que completas aquí se guarda. El inventario cambia recién al cargar.</p>
+          </>
+        )}
+      </main>
+
+      {pay && (
+        <PurchasePaymentDialog
+          purchase={purchase}
+          balance={balance}
+          open={pay.open}
+          onOpenChange={(open) => {
+            setPay({ ...pay, open });
+            if (!open) router.replace(`/compras/${purchase._id}`);
+          }}
+          initial={pay.draft}
+          title={pay.title}
+        />
+      )}
+    </div>
+  );
+}

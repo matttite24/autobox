@@ -854,8 +854,11 @@ export default defineSchema({
         unitCost: v.number(),
         total: v.number(),
         vat: v.optional(v.union(v.literal("iva"), v.literal("cero"))), // Sin valor = IVA general
+        // Avance de la pantalla de carga para una línea sin producto
+        load: v.optional(v.object({ skip: v.optional(v.boolean()), name: v.optional(v.string()), salePrice: v.optional(v.number()), categoryId: v.optional(v.id("categories")) })),
       })
     ),
+    loadPlan: v.optional(v.object({ margin: v.number() })),
     payments: v.optional(
       v.array(
         v.object({

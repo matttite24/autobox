@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AlertDialog, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogPopup, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { PurchaseHeader } from "@/components/compras/purchase-header";
 import { PurchaseLinesTable } from "@/components/compras/purchase-lines-table";
 import { toastManager } from "@/components/ui/toast";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
@@ -20,8 +21,6 @@ import { PurchasePaymentDialog } from "@/components/compras/purchase-payment-dia
 import { emptyPaymentDraft, type PaymentDraft } from "@/components/compras/payment-method-fields";
 import { allocateInstallments, nextInstallment, planIssue, type InstallmentState } from "@convex/lib/installments";
 import { PurchaseDetailsDialog } from "@/components/compras/purchase-details-dialog";
-import { documentLabel } from "@/lib/purchase-document";
-import { PurchaseLoadDialog, type NewProduct } from "@/components/compras/purchase-load-dialog";
 import { PurchaseItemAdder } from "@/components/compras/purchase-item-adder";
 import { PurchasePaymentsPanel } from "@/components/compras/purchase-payments-panel";
 import { useOrg } from "@/components/providers/org-provider";
@@ -42,28 +41,17 @@ function Row({ label, value, strong }: { label: string; value: React.ReactNode; 
   );
 }
 
-function Inline({ label, value }: { label: string; value: React.ReactNode }) {
-  return (
-    <div className="flex min-w-0 items-center gap-2">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="font-medium">{value}</dd>
-    </div>
-  );
-}
-
 export default function PurchaseClientPage() {
   const router = useRouter();
   const { id } = useParams<{ id: string }>();
   const { orgId } = useOrg();
   const purchase = useQuery(api.purchases.getById, { id: id as Id<"purchases"> });
   const settings = useQuery(api.organizations.settings, orgId ? { orgId } : "skip");
-  const closePurchase = useMutation(api.purchases.closePurchase);
   const cancelPurchase = useMutation(api.purchases.cancel);
   const removePurchase = useMutation(api.purchases.remove);
   const updateItems = useMutation(api.purchases.updateItems);
   const setCreditPlan = useMutation(api.purchases.setCreditPlan);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [receiveOpen, setReceiveOpen] = useState(false);
   const [creditOpen, setCreditOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [payOpen, setPayOpen] = useState(false);
@@ -96,7 +84,6 @@ export default function PurchaseClientPage() {
     );
   }
 
-  const supplier = purchase.supplierData;
   const items = purchase.items ?? [];
   const payments = purchase.payments ?? [];
   const taxRate = settings?.taxRate ?? 15;
@@ -149,18 +136,6 @@ export default function PurchaseClientPage() {
     }
   };
 
-  const receive = async (newProducts: NewProduct[], thenPay: boolean) => {
-    try {
-      await closePurchase({ id: purchase._id, newProducts });
-      toastManager.add({ type: "success", title: "Compra cargada", description: "El inventario se actualizó con los ítems." });
-      setReceiveOpen(false);
-      // El saldo llega con la compra ya cargada: el diálogo de pago lo propone
-      if (thenPay) openPayment();
-    } catch (error) {
-      fail("No se pudo cargar la compra", error);
-    }
-  };
-
   const cancel = async () => {
     try {
       await cancelPurchase({ id: purchase._id });
@@ -182,21 +157,12 @@ export default function PurchaseClientPage() {
     }
   };
 
-  const statusBadge = (
-    <Badge variant={isCanceled ? "error" : isDraft ? "warning" : "success"}>{isReceived ? "Cargada" : purchase.status}</Badge>
-  );
-  const payBadge = isReceived && (
-    <Badge variant={purchase.paymentStatus === "Pagado" ? "success" : purchase.paymentStatus === "Parcial" ? "warning" : overdue ? "error" : "secondary"}>
-      {purchase.paymentStatus}
-    </Badge>
-  );
-
   return (
     <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
-      <AppHeader
-        title={`Compra · ${documentLabel(purchase.documentType, purchase.number)}`}
-        mobileTitle="Compra"
-        stacked
+      <PurchaseHeader
+        purchase={purchase}
+        taxRate={taxRate}
+        zeroTaxRate={zeroTaxRate}
         actions={
           <div className="flex items-center gap-2">
             {back}
@@ -206,40 +172,14 @@ export default function PurchaseClientPage() {
               </Button>
             )}
             {isDraft && (
-              <Button size="sm" variant="success" disabled={items.length === 0} onClick={() => setReceiveOpen(true)}>
+              <Button size="sm" variant="success" disabled={items.length === 0} render={<Link href={`/compras/${purchase._id}/cargar`} />}>
                 <PackageReceiveIcon className="size-4" />
                 Cargar compra
               </Button>
             )}
           </div>
         }
-        filters={
-          <div className="flex min-w-0 items-center gap-4 text-sm">
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold text-muted-foreground">
-              {purchase.supplierName[0]?.toUpperCase()}
-            </span>
-            <span className="shrink-0 font-semibold">{purchase.supplierName}</span>
-            {supplier?.documentId && <span className="shrink-0 text-muted-foreground">RUC/CI {supplier.documentId}</span>}
-            {supplier?.phone && <a href={`tel:${supplier.phone}`} className="shrink-0 text-muted-foreground hover:text-foreground">{supplier.phone}</a>}
-            {supplier?.email && <a href={`mailto:${supplier.email}`} className="shrink-0 text-muted-foreground hover:text-foreground">{supplier.email}</a>}
-            {supplier?.address && <span className="max-w-64 truncate text-muted-foreground" title={supplier.address}>{supplier.address}</span>}
-            {!supplier && <span className="text-muted-foreground">Proveedor sin ficha</span>}
-          </div>
-        }
       />
-
-      {/* Resumen de la compra (sin importes): franja de ancho completo bajo el header, como la del proveedor */}
-      <section aria-label="Resumen de la compra" className="shrink-0 space-y-3 border-b bg-background px-4 py-3 sm:px-6">
-        <dl className="flex flex-wrap items-center gap-x-8 gap-y-2 text-sm">
-          <Inline label="Tipo de compra" value={termsLabel} />
-          <Inline label="Estado" value={<span className="flex gap-1.5">{statusBadge}{payBadge}</span>} />
-          <Inline label="Documento" value={documentLabel(purchase.documentType, purchase.number)} />
-          <Inline label="Fecha de compra" value={date(purchase.issueDate)} />
-          {purchase.receivedAt && <Inline label="Cargada" value={date(purchase.receivedAt)} />}
-          <Inline label="Ítems" value={items.length} />
-        </dl>
-
-      </section>
 
       <main className="flex-1 overflow-y-auto bg-muted/10 p-4 sm:p-6">
         <div className="w-full">
@@ -367,7 +307,6 @@ export default function PurchaseClientPage() {
         </div>
       </main>
 
-      <PurchaseLoadDialog purchase={purchase} open={receiveOpen} onOpenChange={setReceiveOpen} onConfirm={receive} blocker={planProblem ? `Plan de crédito incompleto: ${planProblem}` : undefined} />
       <PurchaseDetailsDialog open={editOpen} onOpenChange={setEditOpen} purchase={purchase} />
       <PurchaseCreditDialog purchase={purchase} total={total} open={creditOpen} onOpenChange={setCreditOpen} />
       <PurchasePaymentDialog purchase={purchase} balance={balance} open={payOpen} onOpenChange={setPayOpen} initial={payInitial} title={next ? `Pagar cuota ${next.index}` : "Registrar pago"} />

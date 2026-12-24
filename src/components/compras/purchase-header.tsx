@@ -1,0 +1,86 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+import type { Doc } from "@convex/_generated/dataModel";
+import { AppHeader } from "@/components/app-header";
+import { Badge } from "@/components/ui/badge";
+import { documentLabel } from "@/lib/purchase-document";
+import { allocateInstallments } from "@convex/lib/installments";
+import { purchaseTotals } from "@convex/lib/purchaseTax";
+import * as money from "@convex/lib/money";
+
+type Purchase = Doc<"purchases"> & { supplierData?: Doc<"clients"> | null };
+
+const date = (timestamp: number) => new Date(timestamp).toLocaleDateString("es-EC", { day: "2-digit", month: "short", year: "numeric" });
+
+function Inline({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="font-medium">{value}</dd>
+    </div>
+  );
+}
+
+/** Encabezado de una compra (título, proveedor y resumen): el mismo en todas sus pantallas; solo cambian las acciones. */
+export function PurchaseHeader({ purchase, actions, taxRate, zeroTaxRate }: { purchase: Purchase; actions: ReactNode; taxRate: number; zeroTaxRate: number }) {
+  const [now] = useState(() => Date.now());
+  const supplier = purchase.supplierData;
+  const { total } = purchaseTotals(purchase.items, taxRate, zeroTaxRate);
+  const paid = money.sum((purchase.payments ?? []).map((payment) => payment.amount));
+  const balance = money.sub(total, paid);
+  const isDraft = purchase.status === "Borrador";
+  const isCanceled = purchase.status === "Cancelada";
+  const isReceived = purchase.status === "Recibida";
+  const isCredit = purchase.paymentTerms === "Credito";
+  const overdue =
+    isReceived && isCredit && Boolean(purchase.installments) && allocateInstallments(purchase.installments!, paid, now).some((i) => i.status === "Vencida");
+
+  return (
+    <>
+      <AppHeader
+        title={`Compra · ${documentLabel(purchase.documentType, purchase.number)}`}
+        mobileTitle="Compra"
+        stacked
+        actions={actions}
+        filters={
+          <div className="flex min-w-0 items-center gap-4 text-sm">
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold text-muted-foreground">
+              {purchase.supplierName[0]?.toUpperCase()}
+            </span>
+            <span className="shrink-0 font-semibold">{purchase.supplierName}</span>
+            {supplier?.documentId && <span className="shrink-0 text-muted-foreground">RUC/CI {supplier.documentId}</span>}
+            {supplier?.phone && <a href={`tel:${supplier.phone}`} className="shrink-0 text-muted-foreground hover:text-foreground">{supplier.phone}</a>}
+            {supplier?.email && <a href={`mailto:${supplier.email}`} className="shrink-0 text-muted-foreground hover:text-foreground">{supplier.email}</a>}
+            {supplier?.address && <span className="max-w-64 truncate text-muted-foreground" title={supplier.address}>{supplier.address}</span>}
+            {!supplier && <span className="text-muted-foreground">Proveedor sin ficha</span>}
+          </div>
+        }
+      />
+
+      {/* Resumen de la compra (sin importes): franja de ancho completo bajo el header, como la del proveedor */}
+      <section aria-label="Resumen de la compra" className="shrink-0 space-y-3 border-b bg-background px-4 py-3 sm:px-6">
+        <dl className="flex flex-wrap items-center gap-x-8 gap-y-2 text-sm">
+          <Inline label="Tipo de compra" value={isCredit ? "Crédito" : paid > 0 && balance > 0 ? "Pago parcial" : "Contado"} />
+          <Inline
+            label="Estado"
+            value={
+              <span className="flex gap-1.5">
+                <Badge variant={isCanceled ? "error" : isDraft ? "warning" : "success"}>{isReceived ? "Cargada" : purchase.status}</Badge>
+                {isReceived && (
+                  <Badge variant={purchase.paymentStatus === "Pagado" ? "success" : purchase.paymentStatus === "Parcial" ? "warning" : overdue ? "error" : "secondary"}>
+                    {purchase.paymentStatus}
+                  </Badge>
+                )}
+              </span>
+            }
+          />
+          <Inline label="Documento" value={documentLabel(purchase.documentType, purchase.number)} />
+          <Inline label="Fecha de compra" value={date(purchase.issueDate)} />
+          {purchase.receivedAt && <Inline label="Cargada" value={date(purchase.receivedAt)} />}
+          <Inline label="Ítems" value={purchase.items.length} />
+        </dl>
+      </section>
+    </>
+  );
+}

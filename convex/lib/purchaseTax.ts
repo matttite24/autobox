@@ -5,6 +5,7 @@
  * El IVA se calcula una vez por tasa sobre la base del documento, como en la factura del SRI.
  */
 import * as money from "./money";
+import { normalizeSearch } from "./searchText";
 
 export type PurchaseVat = "iva" | "cero";
 
@@ -25,3 +26,6 @@ export function vatFromRate(rate: number, taxRate: number, zeroTaxRate = 0): { v
   if (money.eq(rate, zeroTaxRate)) return { vat: "cero", known: true };
   return { vat: Math.abs(rate - taxRate) <= Math.abs(rate - zeroTaxRate) ? "iva" : "cero", known: false };
 }
+
+/** Fletes y servicios: por defecto no entran al inventario. Solo si la descripción empieza así. */
+export const isExpenseLine = (description: string) => /^(flete|fletes|transporte|envio|encomienda|servicio|mano de obra)\b/.test(normalizeSearch(description));

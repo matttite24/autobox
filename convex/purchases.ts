@@ -623,6 +623,26 @@ export const closePurchase = mutation({
   },
 });
 
+/** Guarda lo completado en la pantalla de carga, para seguir después. No toca cantidades, costos ni stock. */
+export const saveLoadPlan = mutation({
+  args: {
+    id: v.id("purchases"),
+    lines: v.array(
+      v.object({ lineId: v.string(), skip: v.optional(v.boolean()), name: v.optional(v.string()), salePrice: v.optional(v.number()), categoryId: v.optional(v.id("categories")) }),
+    ),
+    margin: v.number(),
+  },
+  handler: async (ctx, args) => {
+    const { doc: purchase } = await requireDocAccess(ctx, "purchases", args.id);
+    if (purchase.status !== "Borrador") return;
+    const byLine = new Map(args.lines.map(({ lineId, ...load }) => [lineId, load]));
+    await ctx.db.patch(args.id, {
+      items: purchase.items.map((item) => (byLine.has(item.id) ? { ...item, load: byLine.get(item.id) } : item)),
+      loadPlan: { margin: args.margin },
+    });
+  },
+});
+
 export const updateItems = mutation({
   args: {
     id: v.id("purchases"),
@@ -636,6 +656,7 @@ export const updateItems = mutation({
         unitCost: v.number(),
         total: v.number(),
         vat: v.optional(v.union(v.literal("iva"), v.literal("cero"))),
+        load: v.optional(v.object({ skip: v.optional(v.boolean()), name: v.optional(v.string()), salePrice: v.optional(v.number()), categoryId: v.optional(v.id("categories")) })),
       })
     ),
   },

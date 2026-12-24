@@ -34,6 +34,16 @@ async function setup() {
 }
 
 describe("compras", () => {
+  test("el avance de la carga se guarda sin tocar la línea y se conserva al editarla", async () => {
+    const s = await setup();
+    const id = await s.purchase(2);
+    await s.as.mutation(api.purchases.saveLoadPlan, { id, lines: [{ lineId: "l1", name: "Filtro nuevo", salePrice: 150 }], margin: 40 });
+    const saved = await s.read(id);
+    expect(saved).toMatchObject({ loadPlan: { margin: 40 }, items: [{ quantity: 2, total: 200, load: { name: "Filtro nuevo", salePrice: 150 } }] });
+    await s.as.mutation(api.purchases.updateItems, { id, items: saved.items });
+    expect((await s.read(id)).items[0].load).toEqual({ name: "Filtro nuevo", salePrice: 150 });
+  });
+
   test("respeta el total de línea de la factura si la diferencia es solo de redondeo", async () => {
     const s = await setup();
     const line = (id: string, total: number) => ({ id, description: id, quantity: 3, unitCost: 3.33, total });
