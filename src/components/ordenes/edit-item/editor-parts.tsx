@@ -1,6 +1,9 @@
 "use client";
 
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { NumberInput } from "@/components/ordenes/number-input";
 import { lineTotal } from "@/components/ordenes/add-item/pricing";
 import type { OrderItem } from "@/components/ordenes/add-item/types";
 import { Delete02Icon } from "hugeicons-react";
@@ -18,6 +21,35 @@ export function ItemSummaryRow({ item, info }: { item: OrderItem; info?: string 
       </div>
       {info && <p className="px-1 text-xs text-muted-foreground">{info}</p>}
     </div>
+  );
+}
+
+/** Precio sin IVA. Si se escribe el precio final, un toque le quita el IVA; la orden lo vuelve a sumar. */
+export function NetPriceField({ value, onChange, taxRate }: { value: number | string; onChange: (value: number | string) => void; taxRate: number }) {
+  const [applied, setApplied] = useState<{ gross: number; net: number } | null>(null);
+  // Recién desglosado: se ofrece deshacer en lugar de quitar el IVA otra vez
+  const done = applied !== null && Number(value) === applied.net;
+
+  const toggle = () => {
+    if (done) {
+      onChange(applied.gross);
+      setApplied(null);
+      return;
+    }
+    const gross = Number(value);
+    const net = money.withoutTax(gross, taxRate);
+    setApplied({ gross, net });
+    onChange(net);
+  };
+
+  return (
+    <Field>
+      <FieldLabel>Precio (sin IVA)</FieldLabel>
+      <NumberInput controls={false} min={0} step={0.01} value={value} onValueChange={onChange} />
+      <Button type="button" variant="outline" size="xs" className="self-stretch" disabled={!(Number(value) > 0)} onClick={toggle}>
+        {done ? `Deshacer (${money.format(applied.gross)})` : `Quitar IVA ${taxRate}%`}
+      </Button>
+    </Field>
   );
 }
 

@@ -12,7 +12,7 @@ import { NumberInput } from "@/components/ordenes/number-input";
 import { calculatePriceFromPlan } from "@/components/ordenes/add-item/pricing";
 import { errorMessage, notifyError, notifySuccess, useCommittedStock, useItemPricing, useSaveItems } from "@/components/ordenes/add-item/use-items-target";
 import type { ItemsTarget, OrderItem } from "@/components/ordenes/add-item/types";
-import { EditorFooter, ItemSummaryRow } from "./editor-parts";
+import { EditorFooter, ItemSummaryRow, NetPriceField } from "./editor-parts";
 import * as money from "@convex/lib/money";
 
 interface InventoryItemEditorProps {
@@ -136,10 +136,7 @@ export function InventoryItemEditor({ target, item, onClose, onRemove }: Invento
           </Select>
         </Field>
 
-        <Field>
-          <FieldLabel>Precio (sin IVA)</FieldLabel>
-          <NumberInput controls={false} min={0} step={0.01} value={unitPrice} onValueChange={setUnitPrice} />
-        </Field>
+        <NetPriceField value={unitPrice} onChange={setUnitPrice} taxRate={pricing.taxRate} />
       </div>
 
       {lots.length > 0 && (

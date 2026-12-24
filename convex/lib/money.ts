@@ -80,6 +80,11 @@ export function withTax(subtotal: number, taxRate: number) {
   return { subtotal: base, tax, total: add(base, tax) };
 }
 
+/** Base sin impuesto de un importe que ya lo incluye (p. ej. 100 con IVA 15 = 86.96). */
+export function withoutTax(total: number, taxRate: number): number {
+  return fromCents(roundHalfAway((toCents(total) * 100) / (100 + taxRate)));
+}
+
 /** Precio de lista con un margen sobre el costo (p. ej. costo 30 + 20% = 36). */
 export function markup(cost: number, marginRate: number): number {
   return add(cost, percent(cost, marginRate));

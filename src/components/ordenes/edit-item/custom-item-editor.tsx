@@ -4,9 +4,9 @@ import { useState } from "react";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NumberInput } from "@/components/ordenes/number-input";
-import { errorMessage, notifyError, notifySuccess, useSaveItems } from "@/components/ordenes/add-item/use-items-target";
+import { errorMessage, notifyError, notifySuccess, useItemPricing, useSaveItems } from "@/components/ordenes/add-item/use-items-target";
 import type { ItemsTarget, OrderItem } from "@/components/ordenes/add-item/types";
-import { EditorFooter, ItemSummaryRow } from "./editor-parts";
+import { EditorFooter, ItemSummaryRow, NetPriceField } from "./editor-parts";
 
 interface CustomItemEditorProps {
   target: ItemsTarget;
@@ -20,6 +20,7 @@ export function CustomItemEditor({ target, item, onClose, onRemove }: CustomItem
   const isService = item.type === "service" || item.type === "labor";
   const noun = isService ? "Servicio" : "Ítem";
   const saveItems = useSaveItems(target);
+  const { taxRate } = useItemPricing(target);
 
   const [description, setDescription] = useState(item.description);
   const [quantity, setQuantity] = useState<number | string>(item.quantity);
@@ -64,10 +65,7 @@ export function CustomItemEditor({ target, item, onClose, onRemove }: CustomItem
           <FieldLabel>{isService ? "Descripción / Detalle" : "Descripción"}</FieldLabel>
           <Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder={isService ? "Nombre o detalle del trabajo" : "Descripción del ítem"} />
         </Field>
-        <Field>
-          <FieldLabel>Precio (sin IVA)</FieldLabel>
-          <NumberInput controls={false} min={0} step={0.01} value={unitPrice} onValueChange={setUnitPrice} />
-        </Field>
+        <NetPriceField value={unitPrice} onChange={setUnitPrice} taxRate={taxRate} />
       </div>
 
       <EditorFooter
