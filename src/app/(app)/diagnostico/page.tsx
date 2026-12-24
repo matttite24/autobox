@@ -1,5 +1,6 @@
 "use client";
 
+import { docLabel } from "@convex/lib/stockMovement";
 import { useMemo, useState } from "react";
 import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
@@ -135,7 +136,7 @@ export default function DiagnosticoPage() {
                     {result?.relatedSales.map((sale) => (
                       <div key={sale._id} className="flex items-center justify-between rounded-lg border px-3 py-2">
                         <div>
-                          <p className="font-medium">Venta #{sale.number ?? "S/N"}</p>
+                          <p className="font-medium">{docLabel("VTA", sale.number)}</p>
                           <p className="text-xs text-muted-foreground">{sale.clientName} · {sale.status}</p>
                         </div>
                         <Badge variant="secondary">Venta</Badge>

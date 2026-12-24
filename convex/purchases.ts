@@ -72,6 +72,32 @@ async function getPurchaseTotals(
   return { subtotal, tax, total, paid, balance: money.sub(total, paid) };
 }
 
+/** Compras de un proveedor para su perfil: cuánto se le compró y cuánto se le debe. */
+export const bySupplier = query({
+  args: { supplierId: v.id("clients") },
+  handler: async (ctx, { supplierId }) => {
+    if (!(await ctx.db.get(supplierId))) return null;
+    const { doc: supplier } = await requireDocAccess(ctx, "clients", supplierId);
+    const purchases = (await ctx.db.query("purchases").withIndex("by_supplier", (q) => q.eq("supplierId", supplierId)).collect())
+      .filter((p) => p.orgId === supplier.orgId)
+      .sort((a, b) => b.issueDate - a.issueDate);
+    const rows = await Promise.all(
+      purchases.map(async (p) => {
+        const { total, balance } = await getPurchaseTotals(ctx, p, p.items, p.payments ?? []);
+        return { _id: p._id, number: p.number, issueDate: p.issueDate, status: p.status, total, balance };
+      }),
+    );
+    // Solo lo recibido es una compra hecha y una deuda real
+    const received = rows.filter((row) => row.status === "Recibida");
+    return {
+      total: money.sum(received.map((row) => row.total)),
+      balance: money.sum(received.map((row) => (money.compare(row.balance, 0) > 0 ? row.balance : 0))),
+      count: received.length,
+      recent: rows.slice(0, 30),
+    };
+  },
+});
+
 export const get = query({
   args: { orgId: v.id("organizations") },
   handler: async (ctx, args) => {

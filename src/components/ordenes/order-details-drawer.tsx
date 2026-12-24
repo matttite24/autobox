@@ -197,7 +197,7 @@ export function OrderDetailsDrawer({
         return;
       }
       
-      if (mainOpen && tab === "trabajos" && (e.key === 'a' || e.key === 'A')) {
+      if (mainOpen && tab === "trabajos" && (e.key === 'a' || e.key === 'A') && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
         searchInputRef.current?.focus();
       }
@@ -222,8 +222,8 @@ export function OrderDetailsDrawer({
       setNewSymptomText("");
       setIsAddingSymptom(false);
       toastManager.add({ type: "success", title: "Motivo añadido", description: "Se ha registrado el nuevo motivo de ingreso." });
-    } catch {
-      toastManager.add({ type: "error", title: "Error", description: "No se pudo añadir el motivo." });
+    } catch (error) {
+      toastManager.add({ type: "error", title: "No se pudo añadir el motivo", description: errorMessage(error, "Inténtalo de nuevo.") });
     }
   };
 
@@ -234,8 +234,8 @@ export function OrderDetailsDrawer({
         id: order._id,
         items: updatedItems,
       });
-    } catch {
-      toastManager.add({ type: "error", title: "Error", description: "No se pudo eliminar el item." });
+    } catch (error) {
+      toastManager.add({ type: "error", title: "No se pudo eliminar el ítem", description: errorMessage(error, "Inténtalo de nuevo.") });
     }
   };
 
@@ -248,8 +248,8 @@ export function OrderDetailsDrawer({
         id: order._id,
         items: updatedItems,
       });
-    } catch {
-      toastManager.add({ type: "error", title: "Error", description: "No se pudo actualizar la cantidad." });
+    } catch (error) {
+      toastManager.add({ type: "error", title: "No se pudo actualizar la cantidad", description: errorMessage(error, "Inténtalo de nuevo.") });
     }
   };
 
@@ -262,8 +262,8 @@ export function OrderDetailsDrawer({
         id: order._id,
         items: updatedItems,
       });
-    } catch {
-      toastManager.add({ type: "error", title: "Error", description: "No se pudo actualizar el precio." });
+    } catch (error) {
+      toastManager.add({ type: "error", title: "No se pudo actualizar el precio", description: errorMessage(error, "Inténtalo de nuevo.") });
     }
   };
 
@@ -276,6 +276,8 @@ export function OrderDetailsDrawer({
   const { subtotal, tax: iva, total } = money.withTax(money.sum(items.map((item) => item.total)), taxRate);
   const balance = money.sub(total, money.sum(payments.map((payment) => payment.amount)));
   const isFacturada = order.facturacionStatus === "enviada";
+  const hasInvoice = isFacturada || order.facturacionStatus === "enviando";
+  const paid = money.sum(payments.map((payment) => payment.amount));
   const flow = useOrderStatusFlow({ orderId: order._id, status: order.status, assetLabel: config.assetLabel, balance });
   const credit = order.status === "Completada" && balance > 0 ? order.credit : undefined;
   const symptoms = listSymptoms(order);
@@ -369,6 +371,18 @@ export function OrderDetailsDrawer({
             </div>
           </div>
         </DrawerHeader>
+
+        {order.status === "Cancelada" && (paid > 0 || hasInvoice) && (
+          <div className="shrink-0 px-6 pb-3">
+            <Alert variant="warning">
+              <AlertTitle>Pendiente por la anulación</AlertTitle>
+              <AlertDescription>
+                {paid > 0 && <span>Devolver {money.format(paid)} a mano y registrarlo en Finanzas como egreso.</span>}
+                {hasInvoice && <span>Anular la factura en el SRI o emitir una nota de crédito.</span>}
+              </AlertDescription>
+            </Alert>
+          </div>
+        )}
 
         {/* Main Drawer Content */}
         <Tabs value={tab} onValueChange={(value) => setTab(value as string)} className="flex min-h-0 flex-1 flex-col gap-0">
@@ -552,7 +566,11 @@ export function OrderDetailsDrawer({
                           onCheckedChange={async () => {
                             const current = order.symptomsChecked ?? [];
                             const next = checked ? current.filter((n) => n !== index) : [...current, index];
-                            await updateSymptomsChecked({ id: order._id, symptomsChecked: next });
+                            try {
+                              await updateSymptomsChecked({ id: order._id, symptomsChecked: next });
+                            } catch (error) {
+                              toastManager.add({ type: "error", title: "No se pudo marcar el motivo", description: errorMessage(error, "Inténtalo de nuevo.") });
+                            }
                           }}
                         />
                         <span className={`min-w-0 flex-1 break-words leading-snug ${checked || voided ? "line-through text-muted-foreground" : ""}`}>
@@ -569,8 +587,8 @@ export function OrderDetailsDrawer({
                             onClick={async () => {
                               try {
                                 await setSymptomVoided({ id: order._id, index, voided: !voided });
-                              } catch {
-                                toastManager.add({ type: "error", title: "Error", description: "No se pudo cambiar el motivo." });
+                              } catch (error) {
+                                toastManager.add({ type: "error", title: "No se pudo cambiar el motivo", description: errorMessage(error, "Inténtalo de nuevo.") });
                               }
                             }}
                           >
@@ -641,8 +659,8 @@ export function OrderDetailsDrawer({
                           await updateInspection({ id: order._id, inspection: inspectionText.trim() });
                           toastManager.add({ type: "success", title: "Inspección guardada" });
                           setIsEditingInspection(false);
-                        } catch {
-                          toastManager.add({ type: "error", title: "Error", description: "No se pudo guardar la inspección." });
+                        } catch (error) {
+                          toastManager.add({ type: "error", title: "No se pudo guardar la inspección", description: errorMessage(error, "Inténtalo de nuevo.") });
                         }
                       }}>
                         <FloppyDiskIcon className="h-3.5 w-3.5" /> Guardar
@@ -679,19 +697,13 @@ export function OrderDetailsDrawer({
 
           <TabsPanel value="pagos" className="flex min-h-0 flex-col">
             <DrawerPanel className="overflow-y-auto !pt-4">
-              {order.status === "Cancelada" ? (
-                <p className="rounded-lg border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
-                  Orden anulada: no se pueden registrar pagos.
-                </p>
-              ) : (
-                <OrderPaymentsPanel
-                  entityId={order._id}
-                  entityType="order"
-                  payments={payments}
-                  saldo={balance}
-                  layout="inline"
-                />
-              )}
+              <OrderPaymentsPanel
+                entityId={order._id}
+                entityType="order"
+                payments={payments}
+                saldo={balance}
+                readOnly={order.status === "Cancelada"}
+              />
             </DrawerPanel>
           </TabsPanel>
         </Tabs>
@@ -813,6 +825,13 @@ export function OrderDetailsDrawer({
                         ? "Esta acción es irreversible. Se eliminará el registro, junto con todos sus repuestos y servicios cotizados." 
                         : "Esta acción marcará la orden de trabajo como anulada. Ya no se podrán hacer modificaciones. ¿Estás seguro de continuar?"}
                     </AlertDialogDescription>
+                    {order.status !== "Cancelada" && (
+                      <ul className="list-disc space-y-1 pl-4 text-sm text-warning-foreground">
+                        {order.status !== "Pendiente" && <li>Los repuestos vuelven al inventario.</li>}
+                        {paid > 0 && <li>Los {money.format(paid)} cobrados no se devuelven solos: entrégalos a mano y regístralo en Finanzas como egreso.</li>}
+                        {hasInvoice && <li>La factura sigue vigente: anúlala en el SRI o emite una nota de crédito.</li>}
+                      </ul>
+                    )}
                   </AlertDialogHeader>
                   <AlertDialogFooter>
                     <AlertDialogClose render={<Button variant="ghost" type="button">Regresar</Button>} />
@@ -828,8 +847,8 @@ export function OrderDetailsDrawer({
                             await updateStatus({ id: order._id, status: "Cancelada" });
                             toastManager.add({ type: "success", title: "Orden anulada" });
                           }
-                        } catch {
-                          toastManager.add({ type: "error", title: "Error", description: order.status === "Cancelada" ? "No se pudo eliminar la orden" : "No se pudo anular la orden" });
+                        } catch (error) {
+                          toastManager.add({ type: "error", title: order.status === "Cancelada" ? "No se pudo eliminar la orden" : "No se pudo anular la orden", description: errorMessage(error, "Inténtalo de nuevo.") });
                         }
                         setConfirmOpen(false);
                       }}

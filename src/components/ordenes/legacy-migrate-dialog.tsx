@@ -184,7 +184,7 @@ function Wizard({ order, onDone }: { order: Doc<"legacy_orders">; onDone: () => 
                 <div className="min-w-0 flex-1">
                   <SearchSelect id="migrar-cliente" value={clientId} onChange={setClientId} options={clients.map((c) => ({ value: c._id, label: [c.name, c.documentId].filter(Boolean).join(" · ") }))} placeholder="Buscar cliente..." />
                 </div>
-                <ClienteForm fixedType="Cliente" defaults={{ name: order.customerName }} trigger={<Button type="button" variant="outline">Crear</Button>} />
+                <ClienteForm fixedType="Cliente" onCreated={setClientId} defaults={{ name: order.customerName }} trigger={<Button type="button" variant="outline">Crear</Button>} />
               </div>
             </div>
             <div className="space-y-1.5">
@@ -193,7 +193,7 @@ function Wizard({ order, onDone }: { order: Doc<"legacy_orders">; onDone: () => 
                 <div className="min-w-0 flex-1">
                   <SearchSelect id="migrar-vehiculo" value={vehicleId} onChange={setVehicleId} options={vehicles.map((v) => ({ value: v._id, label: [v.plate || "Sin placa", v.make, v.model].filter(Boolean).join(" · ") }))} placeholder="Buscar por placa o modelo..." />
                 </div>
-                <VehiculoForm trigger={<Button type="button" variant="outline">Crear</Button>} />
+                <VehiculoForm onCreated={setVehicleId} trigger={<Button type="button" variant="outline">Crear</Button>} />
               </div>
             </div>
           </div>

@@ -217,7 +217,7 @@ export default defineSchema({
     .index("by_vehicle", ["vehicleId", "date"]),
 
   // Conteo por día del historial anterior (ver lib/legacySummary.ts)
-  legacy_summaries: defineTable({ orgId: v.id("organizations"), days: v.array(v.array(v.number())) }).index("by_org", ["orgId"]),
+  legacy_summaries: defineTable({ orgId: v.id("organizations"), days: v.array(v.array(v.number())), vehiclesDated: v.optional(v.boolean()) }).index("by_org", ["orgId"]),
 
   cash_sessions: defineTable({
     orgId: v.id("organizations"),
@@ -464,6 +464,7 @@ export default defineSchema({
     .index("by_org_and_status", ["orgId", "status"])
     .index("by_financeTransactionId", ["financeTransactionId"]),
   vehicles: defineTable({
+    legacyVisit: v.optional(v.number()), // Última visita en el sistema anterior
     orgId: v.id("organizations"),
     // Sin valor = propietario pendiente de asignar (llega así desde una importación)
     clientId: v.optional(v.id("clients")),

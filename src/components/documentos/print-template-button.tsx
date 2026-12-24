@@ -5,30 +5,6 @@ import { Button } from "@/components/ui/button";
 import { PrinterIcon } from "hugeicons-react";
 import { DropdownMenu, DropdownMenuItem, DropdownMenuPopup, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
-function PrintingOverlay({ onDismiss }: { onDismiss: () => void }) {
-  useEffect(() => {
-    const handleMessage = (e: MessageEvent) => {
-      if (e.data?.type === "autobox-print-ready") onDismiss();
-    };
-    window.addEventListener("message", handleMessage);
-    // Fallback: dismiss after 8s in case postMessage doesn't fire
-    const fallback = window.setTimeout(onDismiss, 8000);
-    return () => {
-      window.removeEventListener("message", handleMessage);
-      window.clearTimeout(fallback);
-    };
-  }, [onDismiss]);
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
-      <div className="flex flex-col items-center gap-3 rounded-xl bg-popover px-8 py-6 shadow-2xl">
-        <div className="size-8 animate-spin rounded-full border-2 border-border border-t-foreground" />
-        <p className="text-sm font-medium text-foreground">Preparando documento...</p>
-      </div>
-    </div>
-  );
-}
-
 const FORMATS = [
   { label: "Hoja A4", query: "" },
   { label: "Ticket 80 mm", query: "&format=ticket" },
@@ -53,6 +29,22 @@ export function PrintTemplateButton({
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   // Ventas y órdenes se imprimen en hoja o en ticket; el resto tiene un solo formato
   const formats = kind === "venta" || kind === "orden" ? FORMATS : null;
+
+  // La interfaz sigue usable mientras se prepara: solo el botón muestra la carga, hasta que el documento avisa
+  useEffect(() => {
+    if (!printing) return;
+    const done = () => setPrinting(false);
+    const handleMessage = (e: MessageEvent) => {
+      if (e.data?.type === "autobox-print-ready") done();
+    };
+    window.addEventListener("message", handleMessage);
+    // Por si el aviso nunca llega
+    const fallback = window.setTimeout(done, 8000);
+    return () => {
+      window.removeEventListener("message", handleMessage);
+      window.clearTimeout(fallback);
+    };
+  }, [printing]);
 
   useEffect(() => {
     return () => {
@@ -107,14 +99,13 @@ export function PrintTemplateButton({
     </>
   );
   const trigger = iconOnly ? (
-    <Button variant={variant} size="icon" aria-label={label} title={label} className="text-muted-foreground" />
+    <Button variant={variant} size="icon" loading={printing} aria-label={label} title={label} className="text-muted-foreground" />
   ) : (
-    <Button variant={variant} className="w-full" />
+    <Button variant={variant} loading={printing} className="w-full" />
   );
 
   return (
     <>
-      {printing && <PrintingOverlay onDismiss={() => setPrinting(false)} />}
       {formats ? (
         <DropdownMenu>
           <DropdownMenuTrigger render={trigger}>{content}</DropdownMenuTrigger>
@@ -129,6 +120,7 @@ export function PrintTemplateButton({
       ) : (
         <Button
           variant={variant}
+          loading={printing}
           size={iconOnly ? "icon" : "default"}
           aria-label={iconOnly ? label : undefined}
           title={iconOnly ? label : undefined}

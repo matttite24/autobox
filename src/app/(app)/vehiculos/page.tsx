@@ -2,12 +2,14 @@
 
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
+import type { OrderPrefill } from "@/components/ordenes/orden-form";
 import { api } from "@convex/_generated/api";
 import { useOrg } from "@/components/providers/org-provider";
 import { VehiculoForm } from "@/components/vehiculos/vehiculo-form";
 import { ImportVehiclesDialog } from "@/components/vehiculos/import-vehicles-dialog";
 import { VehicleDetailsSheet } from "@/components/vehiculos/vehicle-details-sheet";
-import { VehicleCard, kmToService, type VehicleSummary } from "@/components/vehiculos/vehicle-card";
+import { VehicleCard, type VehicleSummary } from "@/components/vehiculos/vehicle-card";
+import { OrdenForm } from "@/components/ordenes/orden-form";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
@@ -23,34 +25,30 @@ import {
 } from "@/components/ui/alert-dialog";
 import { AppHeader } from "@/components/app-header";
 import { useNewShortcut } from "@/hooks/use-new-shortcut";
-import { usePagination } from "@/hooks/use-pagination";
+import { usePageSize } from "@/hooks/use-page-size";
+import { useStableQuery } from "@/hooks/use-stable-query";
 import { useDebounce } from "@/hooks/use-debounce";
 import { PaginationBar } from "@/components/pagination-bar";
 import { HoverIcon } from "@/components/icons/hover-icon";
 import { Add01Icon as AnimatedAddIcon } from "@/components/icons/add-0-1";
 import { toastManager } from "@/components/ui/toast";
-import { Suspense, useState, useEffect, useMemo } from "react";
+import { Suspense, useState, useEffect } from "react";
 import { useAssetConfig } from "@/hooks/use-asset-config";
 import { useSearchParams, useRouter } from "next/navigation";
 import { Id } from "@convex/_generated/dataModel";
-import { searchMatcher } from "@convex/lib/searchText";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
-import { daysSince } from "@/lib/format-delivery";
 import { ORDER_STATUS_ACCENT, ORDER_STATUS_LABELS } from "@/components/ordenes/order-status-badge";
 import { cn } from "@/lib/utils";
 import * as money from "@convex/lib/money";
 
 type Chip = "taller" | "servicio" | "saldo" | "inactivo" | "incompleto";
 
-const CHIPS: { value: Chip; label: string; dot: string; match: (v: VehicleSummary) => boolean }[] = [
-  { value: "incompleto", label: "Por completar", dot: "bg-warning", match: (v) => !v.clientId || !v.plate },
-  { value: "taller", label: "En taller ahora", dot: "bg-info", match: (v) => v.active !== null },
-  { value: "servicio", label: "Servicio próximo", dot: "bg-warning", match: (v) => {
-      const km = kmToService(v);
-      return km !== null && km <= 1000;
-    } },
-  { value: "saldo", label: "Con saldo", dot: "bg-warning", match: (v) => v.balance > 0 },
-  { value: "inactivo", label: "Sin visita en 6 meses", dot: "bg-muted-foreground", match: (v) => v.lastVisit !== null && daysSince(v.lastVisit) > 180 },
+const CHIPS: { value: Chip; label: string; dot: string }[] = [
+  { value: "incompleto", label: "Por completar", dot: "bg-warning" },
+  { value: "taller", label: "En taller ahora", dot: "bg-info" },
+  { value: "servicio", label: "Servicio próximo", dot: "bg-warning" },
+  { value: "saldo", label: "Con saldo", dot: "bg-warning" },
+  { value: "inactivo", label: "Sin visita en 6 meses", dot: "bg-muted-foreground" },
 ];
 
 export default function VehiculosPage() {
@@ -63,48 +61,63 @@ export default function VehiculosPage() {
 
 function VehiculosPageContent() {
   const { orgId } = useOrg();
-  const vehicles = useQuery(api.vehicles.listSummary, orgId ? { orgId } : "skip");
   const removeVehicle = useMutation(api.vehicles.remove);
+  const dateVehicles = useMutation(api.legacyOrders.dateVehicles);
   const [searchTerm, setSearchTerm] = useState("");
   const debouncedSearchTerm = useDebounce(searchTerm);
   const [chips, setChips] = useState<Chip[]>([]);
   const [view, setView] = useStoredView("autobox:vehiculos-view");
   const searchParams = useSearchParams();
   const router = useRouter();
-  const vehicleId = searchParams.get("vehicleId");
+  const vehicleId = searchParams.get("vehicleId") as Id<"vehicles"> | null;
   const isNew = searchParams.get("new") === "1";
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<Id<"vehicles"> | null>(() => vehicleId);
+  const [detailsOpen, setDetailsOpen] = useState(() => Boolean(vehicleId));
   const [vehicleToDelete, setVehicleToDelete] = useState<VehicleSummary | null>(null);
   const [vehicleToEdit, setVehicleToEdit] = useState<VehicleSummary | null>(null);
+  const [newOrder, setNewOrder] = useState<{ open: boolean; prefill?: OrderPrefill }>({ open: false });
   const [newFormOpen, setNewFormOpen] = useState(() => isNew);
   const config = useAssetConfig();
 
-  const selectedVehicle = vehicles?.find((v) => v._id === (selectedId ?? vehicleId)) ?? null;
+  const basePageSize = view === "cards" ? 12 : 20;
+  const [pageSize] = usePageSize(basePageSize);
+  const [pageState, setPageState] = useState({ key: "", page: 1 });
+  // Cambiar la búsqueda o un filtro vuelve a la primera página
+  const key = JSON.stringify([debouncedSearchTerm, chips, pageSize]);
+  if (pageState.key !== key) setPageState({ key, page: 1 });
+  // «Seis meses» se cuenta desde el inicio de hoy, para no cambiar la consulta a cada momento
+  const [inactiveBefore] = useState(() => new Date().setHours(0, 0, 0, 0) - 180 * 24 * 60 * 60 * 1000);
+  const result = useStableQuery(
+    api.vehicles.page,
+    orgId ? { orgId, search: debouncedSearchTerm, chips, inactiveBefore, page: pageState.key === key ? pageState.page : 1, size: pageSize } : "skip",
+  );
+  const rows = result?.rows;
+  const total = result?.total ?? 0;
+  const page = result?.page ?? 1;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const setPage = (next: number) => setPageState({ key, page: next });
+
+  const selectedVehicle = useQuery(api.vehicles.getById, selectedId ? { id: selectedId } : "skip");
+  const openDetails = (id: Id<"vehicles">) => { setSelectedId(id); setDetailsOpen(true); };
+
+  // Lo importado antes de este cambio se anota una sola vez
+  const needsLegacy = result?.needsLegacy;
+  useEffect(() => {
+    if (needsLegacy && orgId) void dateVehicles({ orgId });
+  }, [needsLegacy, orgId, dateVehicles]);
 
   useEffect(() => {
     if (isNew) {
       queueMicrotask(() => setNewFormOpen(true));
       router.replace("/vehiculos", { scroll: false });
-      return;
-    }
-    if (vehicleId) {
-      if (!vehicles) return; // esperar a que carguen los vehículos antes de limpiar la URL
+    } else if (vehicleId) {
+      // El enlace puede llegar con la lista ya abierta
+      queueMicrotask(() => { setSelectedId(vehicleId); setDetailsOpen(true); });
       router.replace("/vehiculos", { scroll: false });
     }
-  }, [vehicleId, isNew, vehicles, router]);
+  }, [vehicleId, isNew, router]);
 
   useNewShortcut(() => setNewFormOpen(true));
-
-  const filteredVehicles = useMemo(() => {
-    if (!vehicles) return vehicles;
-    const matches = searchMatcher(debouncedSearchTerm);
-    const active = CHIPS.filter((chip) => chips.includes(chip.value));
-    return vehicles.filter((vehicle) => {
-      if (!active.every((chip) => chip.match(vehicle))) return false;
-      return matches(vehicle.make, vehicle.model, vehicle.version, vehicle.plate, vehicle.clientName, vehicle.pendingOwner, vehicle.color, vehicle.vin, vehicle.year);
-    });
-  }, [vehicles, debouncedSearchTerm, chips]);
-  const { page, setPage, totalPages, paginatedItems: pagedVehicles, total } = usePagination(filteredVehicles, view === "cards" ? 12 : 20, [debouncedSearchTerm, chips]);
 
   const handleDelete = async (id: Id<"vehicles">) => {
     try {
@@ -120,8 +133,10 @@ function VehiculosPageContent() {
     setSearchTerm("");
     setChips([]);
   };
-  const chipCount = (chip: (typeof CHIPS)[number]) => (vehicles ?? []).filter(chip.match).length;
   const openOrder = (orderId: string) => router.push(`/ordenes?orderId=${orderId}`);
+  const startOrder = (v: VehicleSummary) => {
+    if (v.clientId) setNewOrder({ open: true, prefill: { clientId: v.clientId, clientName: v.clientName, vehicleId: v._id, mileage: v.mileage } });
+  };
 
   const emptyState = (
     <div className="col-span-full flex flex-col items-center justify-center gap-2 py-16 text-center text-muted-foreground">
@@ -155,8 +170,8 @@ function VehiculosPageContent() {
               mode="multi"
               label="Filtros de vehículos"
               value={chips}
-              onChange={(next) => { setChips(next); setPage(1); }}
-              options={CHIPS.map((chip) => ({ value: chip.value, label: chip.label, dot: chip.dot, count: vehicles === undefined ? undefined : chipCount(chip) }))}
+              onChange={setChips}
+              options={CHIPS.map((chip) => ({ ...chip, count: result?.counts[chip.value] }))}
             />
           }
           view={
@@ -177,16 +192,17 @@ function VehiculosPageContent() {
           <div className={cn("flex-1 overflow-y-auto pb-6", view === "cards" && "pt-4")}>
             {view === "cards" ? (
               <div className="grid grid-cols-1 gap-4 px-6 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-                {filteredVehicles === undefined ? (
+                {rows === undefined ? (
                   Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-56 rounded-xl" />)
-                ) : (pagedVehicles ?? []).length === 0 ? (
+                ) : (rows ?? []).length === 0 ? (
                   emptyState
                 ) : (
-                  (pagedVehicles ?? []).map((v) => (
+                  (rows ?? []).map((v) => (
                     <VehicleCard
                       key={v._id}
                       vehicle={v}
-                      onOpen={(vehicle) => setSelectedId(vehicle._id)}
+                      onOpen={(vehicle) => openDetails(vehicle._id)}
+                      onNewOrder={startOrder}
                       onOpenOrder={openOrder}
                       onEdit={setVehicleToEdit}
                       onDelete={setVehicleToDelete}
@@ -207,19 +223,19 @@ function VehiculosPageContent() {
                   </TableRow>
                 </TableHeader>
                 <TableBody className="[&_td]:py-3.5 [&_td:first-child]:pl-6 [&_td:last-child]:pr-6">
-                  {filteredVehicles === undefined ? (
+                  {rows === undefined ? (
                     Array.from({ length: 8 }, (_, i) => (
                       <TableRow key={i}><TableCell colSpan={6}><Skeleton className="h-4 w-full max-w-md" /></TableCell></TableRow>
                     ))
-                  ) : (pagedVehicles ?? []).length === 0 ? (
+                  ) : (rows ?? []).length === 0 ? (
                     <TableRow><TableCell colSpan={6}>{emptyState}</TableCell></TableRow>
                   ) : (
-                    (pagedVehicles ?? []).map((v) => (
+                    (rows ?? []).map((v) => (
                       <TableRow key={v._id} className="cursor-pointer hover:bg-muted/50">
                         <TableCell className="font-medium">
                           <button
                             type="button"
-                            onClick={() => setSelectedId(v._id)}
+                            onClick={() => openDetails(v._id)}
                             aria-haspopup="dialog"
                             className="rounded-sm text-left outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/50"
                           >
@@ -235,7 +251,7 @@ function VehiculosPageContent() {
                             <span className="inline-flex items-center gap-2 text-sm">
                               <span className={cn("size-1.5 shrink-0 rounded-full", ORDER_STATUS_ACCENT[v.active.status] ?? "bg-muted-foreground")} aria-hidden="true" />
                               {ORDER_STATUS_LABELS[v.active.status] ?? v.active.status}
-                              <span className="text-muted-foreground">ORD-{String(v.active.number ?? 0).padStart(4, "0")}</span>
+                              <span className="text-muted-foreground">#{v.active.number ?? "?"}</span>
                             </span>
                           ) : (
                             <span className="text-muted-foreground">—</span>
@@ -255,7 +271,8 @@ function VehiculosPageContent() {
             )}
           </div>
           <div className="border-t bg-background px-6 py-4 shrink-0">
-            <PaginationBar page={page} totalPages={totalPages} onPageChange={setPage} total={total} pageSize={view === "cards" ? 12 : 20} />
+            {result?.capped && <p className="pb-2 text-xs text-muted-foreground">Hay más registros de los que se pueden revisar a la vez.</p>}
+            <PaginationBar page={page} totalPages={totalPages} onPageChange={setPage} total={total} pageSize={basePageSize} />
           </div>
         </main>
       </div>
@@ -284,13 +301,14 @@ function VehiculosPageContent() {
       )}
 
       <VehicleDetailsSheet
-        vehicle={selectedVehicle}
+        vehicle={selectedVehicle ?? null}
         client={selectedVehicle?.clientId ? { _id: selectedVehicle.clientId, name: selectedVehicle.clientName, phone: selectedVehicle.clientPhone } : null}
-        open={!!selectedVehicle}
-        onOpenChange={(val) => {
-          if (!val) setSelectedId(null);
-        }}
+        open={detailsOpen && selectedVehicle !== null}
+        onOpenChange={setDetailsOpen}
+        actions
       />
+
+      <OrdenForm trigger={null} open={newOrder.open} prefill={newOrder.prefill} onOpenChange={(open) => setNewOrder((current) => ({ ...current, open }))} />
     </>
   );
 }

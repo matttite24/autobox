@@ -15,6 +15,7 @@ import { IntakeTicket, type IntakeData } from "@/components/documentos/intake-ti
 import { listSymptoms } from "@convex/lib/symptoms";
 import { creditDay } from "@convex/lib/credit";
 import * as money from "@convex/lib/money";
+import { docLabel } from "@convex/lib/stockMovement";
 
 type Kind = "orden" | "ingreso" | "cotizacion" | "venta" | "etiqueta" | "caja";
 
@@ -134,7 +135,7 @@ function DocumentPrintPage() {
     const { subtotal, tax, total } = money.withTax(money.sum(items.map((item) => item.total)), taxRate);
     const paid = money.sum(payments.map((payment) => payment.amount));
     const balance = money.sub(total, paid);
-    const number = String(source.number ?? "");
+    const number = kind === "venta" ? docLabel("VTA", source.number) : String(source.number ?? "");
     const vehicle = "vehicleData" in source ? source.vehicleData : null;
     const clientName = source.clientData?.name ?? ("clientName" in source ? source.clientName : "");
     const asset = settings?.assetConfig;

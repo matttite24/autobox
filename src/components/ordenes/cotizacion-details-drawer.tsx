@@ -37,7 +37,8 @@ import { errorMessage } from "./add-item/use-items-target";
 import type { OrderItem } from "./add-item/types";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@/components/ui/menu";
 import { toastManager } from "@/components/ui/toast";
-import { Alert01Icon, ArrowRight01Icon, Cancel01Icon, Delete02Icon, MoreHorizontalIcon, UserIcon } from "hugeicons-react";
+import { Alert01Icon, ArrowRight01Icon, Cancel01Icon, Delete02Icon, MoreHorizontalIcon, PencilEdit01Icon, UserIcon } from "hugeicons-react";
+import { OrdenForm } from "@/components/ordenes/orden-form";
 import { PrintTemplateButton } from "@/components/documentos/print-template-button";
 import { useAssetConfig } from "@/hooks/use-asset-config";
 import * as money from "@convex/lib/money";
@@ -69,6 +70,9 @@ export function CotizacionDetailsDrawer({ order, trigger, onConverted, open: con
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [convertDialogOpen, setConvertDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
+  // El panel se cierra mientras se edita y vuelve al terminar
+  const edit = () => { setMainOpen(false); setIsEditing(true); };
 
   const updateItems = useMutation(api.work_orders.updateItems);
   const convertToOrden = useMutation(api.work_orders.convertToOrden);
@@ -84,7 +88,7 @@ export function CotizacionDetailsDrawer({ order, trigger, onConverted, open: con
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
-      if (mainOpen && (e.key === "a" || e.key === "A")) {
+      if (mainOpen && (e.key === "a" || e.key === "A") && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
         searchInputRef.current?.focus();
       }
@@ -104,8 +108,8 @@ export function CotizacionDetailsDrawer({ order, trigger, onConverted, open: con
     const updatedItems = items.filter((i) => i.id !== itemId);
     try {
       await updateItems({ id: order._id, items: updatedItems });
-    } catch {
-      toastManager.add({ type: "error", title: "Error", description: "No se pudo eliminar el ítem." });
+    } catch (error) {
+      toastManager.add({ type: "error", title: "No se pudo eliminar el ítem", description: errorMessage(error, "Inténtalo de nuevo.") });
     }
   };
 
@@ -115,8 +119,8 @@ export function CotizacionDetailsDrawer({ order, trigger, onConverted, open: con
     );
     try {
       await updateItems({ id: order._id, items: updatedItems });
-    } catch {
-      toastManager.add({ type: "error", title: "Error", description: "No se pudo actualizar la cantidad." });
+    } catch (error) {
+      toastManager.add({ type: "error", title: "No se pudo actualizar la cantidad", description: errorMessage(error, "Inténtalo de nuevo.") });
     }
   };
 
@@ -126,8 +130,8 @@ export function CotizacionDetailsDrawer({ order, trigger, onConverted, open: con
     );
     try {
       await updateItems({ id: order._id, items: updatedItems });
-    } catch {
-      toastManager.add({ type: "error", title: "Error", description: "No se pudo actualizar el precio." });
+    } catch (error) {
+      toastManager.add({ type: "error", title: "No se pudo actualizar el precio", description: errorMessage(error, "Inténtalo de nuevo.") });
     }
   };
 
@@ -149,8 +153,8 @@ export function CotizacionDetailsDrawer({ order, trigger, onConverted, open: con
       toastManager.add({ type: "success", title: "Cotización eliminada", description: "" });
       setDeleteDialogOpen(false);
       setMainOpen(false);
-    } catch {
-      toastManager.add({ type: "error", title: "Error", description: "No se pudo eliminar la cotización." });
+    } catch (error) {
+      toastManager.add({ type: "error", title: "No se pudo eliminar la cotización", description: errorMessage(error, "Inténtalo de nuevo.") });
     }
   };
 
@@ -193,11 +197,16 @@ export function CotizacionDetailsDrawer({ order, trigger, onConverted, open: con
                 </div>
               </div>
 
-              <DrawerClose
-                render={<Button type="button" variant="ghost" size="icon" aria-label="Cerrar panel" className="text-muted-foreground" />}
-              >
-                <Cancel01Icon className="size-5" />
-              </DrawerClose>
+              <div className="flex items-center gap-1">
+                <Button type="button" variant="ghost" size="icon" aria-label="Editar cotización" title="Editar cotización" className="text-muted-foreground" onClick={edit}>
+                  <PencilEdit01Icon className="size-5" />
+                </Button>
+                <DrawerClose
+                  render={<Button type="button" variant="ghost" size="icon" aria-label="Cerrar panel" className="text-muted-foreground" />}
+                >
+                  <Cancel01Icon className="size-5" />
+                </DrawerClose>
+              </div>
             </div>
           </DrawerHeader>
 
@@ -263,7 +272,7 @@ export function CotizacionDetailsDrawer({ order, trigger, onConverted, open: con
 
           {/* Footer */}
           <DrawerFooter className="border-t py-3">
-            <FinancialSummaryFooter layout="inline" totalOnly subtotal={subtotal} iva={iva} balance={total} taxRate={taxRate}>
+            <FinancialSummaryFooter layout="inline" totalOnly showTax subtotal={subtotal} iva={iva} balance={total} taxRate={taxRate}>
               <Menu>
                 <MenuTrigger render={<Button type="button" variant="ghost" size="icon" aria-label="Más acciones" className="text-muted-foreground" />}>
                   <MoreHorizontalIcon className="size-5" />
@@ -288,7 +297,7 @@ export function CotizacionDetailsDrawer({ order, trigger, onConverted, open: con
               <AlertDialogHeader>
                 <AlertDialogTitle>¿Eliminar cotización?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  Se eliminará COT-{String(cotNum).padStart(4, "0")} permanentemente. Esta acción no se puede deshacer.
+                  Se eliminará #{cotNum} permanentemente. Esta acción no se puede deshacer.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
@@ -301,18 +310,33 @@ export function CotizacionDetailsDrawer({ order, trigger, onConverted, open: con
 
       </Drawer>
 
+      <OrdenForm
+        trigger={null}
+        kind="cotizacion"
+        open={isEditing}
+        onOpenChange={(next) => {
+          setIsEditing(next);
+          if (!next) setMainOpen(true);
+        }}
+        orderToEdit={{ ...order, clientName: order.clientName ?? order.clientData?.name }}
+      />
+
       {/* Convert confirmation — outside Drawer so it doesn't get zoomed */}
       <AlertDialog open={convertDialogOpen} onOpenChange={setConvertDialogOpen}>
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>¿Convertir a Orden de Trabajo?</AlertDialogTitle>
+            <AlertDialogTitle>{order.vehicleId ? "¿Convertir a Orden de Trabajo?" : `Falta el ${config.assetLabel.toLowerCase()}`}</AlertDialogTitle>
             <AlertDialogDescription>
-              La cotización <strong>COT-{String(cotNum).padStart(4, "0")}</strong> se convertirá en una ODT activa. Esta acción no se puede deshacer.
+              {order.vehicleId
+                ? <>La cotización <strong>#{cotNum}</strong> se convertirá en una ODT activa. Esta acción no se puede deshacer.</>
+                : `Añade el ${config.assetLabel.toLowerCase()} a la cotización para convertirla en orden de trabajo.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogClose render={<Button variant="ghost">Cancelar</Button>} />
-            <Button onClick={handleConvert}>Convertir a ODT</Button>
+            {order.vehicleId
+              ? <Button onClick={handleConvert}>Convertir a ODT</Button>
+              : <Button onClick={() => { setConvertDialogOpen(false); edit(); }}>Añadir {config.assetLabel.toLowerCase()}</Button>}
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>

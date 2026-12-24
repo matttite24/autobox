@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useCallback, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import { useOrg } from "@/components/providers/org-provider";
@@ -8,7 +8,7 @@ import { AppHeader } from "@/components/app-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import { OrderDetailsDrawer } from "@/components/ordenes/order-details-drawer";
 import { CotizacionDetailsDrawer } from "@/components/ordenes/cotizacion-details-drawer";
-import { type Doc } from "@convex/_generated/dataModel";
+import { type Doc, type Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Calendar01Icon, Cancel01Icon, FileEditIcon, PlusSignIcon, Task01Icon } from "hugeicons-react";
 import { useAssetConfig } from "@/hooks/use-asset-config";
@@ -21,12 +21,13 @@ import { FilterChips, type ChipOption } from "@/components/list-toolbar";
 import { ContactActions, MobileCard, MobileList } from "@/components/mobile-list";
 import { ORDER_STATUS_LABELS } from "@/components/ordenes/order-status-badge";
 import { CreditLabel } from "./credit-label";
-import { invoiceLabel, type Invoice } from "@/components/facturacion/invoice-card";
+import { InvoiceStatus } from "@/components/facturacion/invoice-status";
 import { cn } from "@/lib/utils";
 import { OrdenForm } from "@/components/ordenes/orden-form";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useNewShortcut } from "@/hooks/use-new-shortcut";
-import { usePagination } from "@/hooks/use-pagination";
+import { usePageSize } from "@/hooks/use-page-size";
+import { useStableQuery } from "@/hooks/use-stable-query";
 import { PaginationBar } from "@/components/pagination-bar";
 import { useDebounce } from "@/hooks/use-debounce";
 
@@ -39,7 +40,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import * as money from "@convex/lib/money";
-import { searchMatcher } from "@convex/lib/searchText";
 
 type WorkOrderDoc = Doc<"work_orders">;
 type WorkOrderItem = NonNullable<WorkOrderDoc["items"]>[number];
@@ -49,7 +49,7 @@ type WorkOrderHistoryView = WorkOrderDoc & {
   vehicleData?: Doc<"vehicles"> | null;
 };
 
-/** Fecha que ordena el historial: cuándo se cerró la orden (las cotizaciones, cuándo se crearon). */
+/** Fecha que muestra el historial: cuándo se cerró la orden (las cotizaciones, cuándo se crearon). */
 const docDate = (o: WorkOrderDoc) =>
   o.kind === "cotizacion" ? o._creationTime : (o.statusChangedAt ?? o.updatedAt ?? o._creationTime);
 
@@ -64,8 +64,6 @@ function StatusLabel({ status, label }: { status: string; label?: string }) {
   );
 }
 
-const HISTORY_STATUSES = new Set(["Completada", "Cancelada"]);
-
 type StatusFilter = "Todas" | "Completada" | "SinFacturar" | "Credito" | "Cancelada";
 
 const STATUS_OPTIONS: ChipOption<StatusFilter>[] = [
@@ -76,38 +74,6 @@ const STATUS_OPTIONS: ChipOption<StatusFilter>[] = [
   { value: "Cancelada", label: "Canceladas", dot: "bg-destructive" },
 ];
 
-/** Cerrada a crédito y todavía con saldo. */
-const owesOnCredit = (o: WorkOrderDoc, taxRate: number) => {
-  if (o.status !== "Completada" || !o.credit) return false;
-  const total = money.withTax(money.sum((o.items ?? []).map((item) => item.total)), taxRate).total;
-  return money.compare(total, money.sum((o.payments ?? []).map((p) => p.amount))) > 0;
-};
-
-/** Cerrada y sin factura en trámite ni emitida (una rechazada hay que volver a enviarla). */
-const needsInvoice = (o: WorkOrderDoc) => o.status === "Completada" && o.facturacionStatus !== "enviada" && o.facturacionStatus !== "enviando";
-
-/** En qué va la factura de una orden cerrada. Una de prueba se indica como tal: la real sigue pendiente. */
-function InvoiceStatus({ order, test }: { order: WorkOrderDoc; test?: Invoice["estado"] }) {
-  if (order.status !== "Completada") return <span className="text-sm text-muted-foreground">—</span>;
-  const { facturacionStatus: status, facturacionLabel: label } = order;
-  const [dot, text] =
-    status === "error"
-      ? ["bg-destructive", "Rechazada"]
-      : status === "enviando"
-        ? ["bg-warning", label ?? "Factura en proceso"]
-        : status === "enviada"
-          ? [label?.startsWith("Facturado") ? "bg-success" : "bg-warning", label ?? "Facturada"]
-          : test
-            ? [test === "RECHAZADA" ? "bg-destructive" : "bg-info", `Prueba · ${invoiceLabel(test)}`]
-            : ["bg-muted-foreground/50", "Sin facturar"];
-  return (
-    <span className="inline-flex items-center gap-2 text-sm">
-      <span className={cn("size-1.5 shrink-0 rounded-full", dot)} aria-hidden="true" />
-      {text}
-    </span>
-  );
-}
-
 export type HistoryView = "historial" | "cotizaciones";
 
 /** Lista del historial: órdenes cerradas o anuladas, o cotizaciones, según la vista. */
@@ -116,13 +82,12 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
   const assetConfig = useAssetConfig();
   const searchParams = useSearchParams();
   const router = useRouter();
-  const orders = useQuery(api.work_orders.getHistory, orgId ? { orgId } : "skip") as WorkOrderHistoryView[] | undefined;
   const settings = useQuery(api.organizations.settings, orgId ? { orgId } : "skip");
   const taxRate = settings?.taxRate ?? 15;
   const [search, setSearch] = useState(() => searchParams.get("q") ?? "");
-  // Un solo drawer para toda la lista: abre la fila elegida
-  const [openId, setOpenId] = useState<string | null>(null);
-  const [lastOpenedId, setLastOpenedId] = useState<string | null>(null);
+  // Un solo drawer para toda la lista: abre la fila elegida (o la que trae el enlace)
+  const [openId, setOpenId] = useState<string | null>(() => searchParams.get("orderId"));
+  const [lastOpenedId, setLastOpenedId] = useState<string | null>(openId);
   const openRow = (id: string) => { setLastOpenedId(id); setOpenId(id); };
   const debouncedSearch = useDebounce(search);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("Todas");
@@ -134,67 +99,40 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
 
   const today = useMemo(() => new Date(), []);
 
-  const applyFilters = useCallback((list: WorkOrderHistoryView[]) => {
-    let result = list.toSorted((a, b) => docDate(b) - docDate(a));
-
-    if (dateRange?.from) {
-      result = result.filter((o) => {
-        const orderDate = new Date(docDate(o));
-        if (dateRange.from && orderDate < dateRange.from) return false;
-        if (dateRange.to) {
-          const toDate = new Date(dateRange.to);
-          toDate.setDate(toDate.getDate() + 1);
-          if (orderDate >= toDate) return false;
-        }
-        return true;
-      });
-    }
-
-    if (debouncedSearch.trim()) {
-      const matches = searchMatcher(debouncedSearch);
-      result = result.filter((o) =>
-        matches(
-          `${o.kind === "cotizacion" ? "COT" : "ORD"}-${o.number?.toString().padStart(4, "0")}`,
-          o.clientName,
-          o.vehicleData?.make,
-          o.vehicleData?.model,
-          o.vehicleData?.plate,
-          o.vehicleData ? undefined : o.vehicle,
-          o.symptoms || o.issue,
-          ...(o.items ?? []).map((item) => item.description),
-        ),
-      );
-    }
-    return result;
-  }, [debouncedSearch, dateRange]);
-
-  const sortedOrders = useMemo(() => {
-    if (!orders) return undefined;
-    const historial = orders.filter((o) => o.kind !== "cotizacion" && HISTORY_STATUSES.has(o.status) && (statusFilter === "Todas" || (statusFilter === "Credito" ? owesOnCredit(o, taxRate) : statusFilter === "SinFacturar" ? needsInvoice(o) : o.status === statusFilter)));
-    return applyFilters(historial);
-  }, [orders, applyFilters, statusFilter, taxRate]);
-
-  const sortedCotizaciones = useMemo(() => {
-    if (!orders) return undefined;
-    const cots = orders.filter((o) => o.kind === "cotizacion");
-    return applyFilters(cots);
-  }, [orders, applyFilters]);
+  // El día final entra completo
+  const from = dateRange?.from?.getTime();
+  const to = dateRange?.to ? new Date(dateRange.to.getFullYear(), dateRange.to.getMonth(), dateRange.to.getDate() + 1).getTime() : undefined;
+  const [pageSize] = usePageSize(20);
+  const [pageState, setPageState] = useState({ key: "", page: 1 });
+  // Cambiar la búsqueda o un filtro vuelve a la primera página
+  const key = JSON.stringify([debouncedSearch, statusFilter, from, to, view, pageSize]);
+  if (pageState.key !== key) setPageState({ key, page: 1 });
+  const result = useStableQuery(
+    api.work_orders.history,
+    orgId ? { orgId, view, status: statusFilter, search: debouncedSearch, from, to, page: pageState.key === key ? pageState.page : 1, size: pageSize } : "skip",
+  );
+  const rows = result?.rows as WorkOrderHistoryView[] | undefined;
+  const total = result?.total ?? 0;
+  const page = result?.page ?? 1;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const setPage = (next: number) => setPageState({ key, page: next });
 
   const filtering = Boolean(debouncedSearch.trim() || dateRange?.from || statusFilter !== "Todas");
   const clearFilters = () => { setSearch(""); setDateRange(undefined); setStatusFilter("Todas"); };
   const colCount = activeTab === "historial" ? 8 : 6;
-  // Se conserva la última fila abierta mientras el panel anima su cierre
-  const drawerOrder = orders?.find((o) => o._id === lastOpenedId) ?? null;
-  const activeList = activeTab === "historial" ? sortedOrders : sortedCotizaciones;
-  const { page, setPage, totalPages, paginatedItems: pagedOrders, total } = usePagination(activeList, 20, [debouncedSearch, statusFilter, dateRange, activeTab]);
-  const sourceIds = view === "historial" ? (pagedOrders ?? []).filter((o) => o.status === "Completada").map((o) => String(o._id)) : [];
+  // Se conserva la última abierta mientras el panel anima su cierre; si no está en la página, se pide aparte
+  const rowOrder = rows?.find((o) => o._id === lastOpenedId);
+  const fetched = useQuery(
+    api.work_orders.getById,
+    lastOpenedId && rows && !rowOrder ? { id: lastOpenedId as Id<"work_orders"> } : "skip",
+  ) as WorkOrderHistoryView | null | undefined;
+  const drawerOrder = rowOrder ?? fetched ?? null;
+  const sourceIds = view === "historial" ? (rows ?? []).filter((o) => o.status === "Completada").map((o) => String(o._id)) : [];
   const testRows = useQuery(api.countelseg.publico.pruebas, orgId && sourceIds.length ? { orgId, sourceIds } : "skip");
   const tests = new Map(testRows?.map((row) => [row.sourceId, row.estado]));
 
   useEffect(() => {
-    const orderParam = searchParams.get("orderId");
-    if (orderParam && orders?.some((o) => o._id === orderParam)) {
-      queueMicrotask(() => openRow(orderParam));
+    if (searchParams.get("orderId")) {
       router.replace(basePath, { scroll: false });
       return;
     }
@@ -206,7 +144,7 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
       queueMicrotask(() => setNewCotizacionOpen(true));
       router.replace(basePath, { scroll: false });
     }
-  }, [searchParams, router, orders, basePath]);
+  }, [searchParams, router, basePath]);
 
   useNewShortcut(() => {
     if (activeTab === "cotizaciones") setNewCotizacionOpen(true);
@@ -277,20 +215,20 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
 
         <div className="flex-1 overflow-y-auto">
           <MobileList
-            loading={activeList === undefined}
-            empty={activeList?.length === 0 ? (
+            loading={rows === undefined}
+            empty={rows?.length === 0 ? (
               <>
                 <p>{filtering ? "Sin coincidencias con los filtros actuales." : activeTab === "cotizaciones" ? "No hay cotizaciones." : "No hay órdenes en el historial."}</p>
                 {filtering && <Button variant="outline" size="sm" onClick={clearFilters}>Limpiar filtros</Button>}
               </>
             ) : undefined}
           >
-            {(pagedOrders ?? []).map((order) => {
+            {(rows ?? []).map((order) => {
               const isCot = order.kind === "cotizacion";
               const view = order as WorkOrderHistoryView;
               const total = money.withTax(money.sum((order.items ?? []).map((item: WorkOrderItem) => item.total)), taxRate).total;
               const balance = money.sub(total, money.sum((order.payments ?? []).map((p) => p.amount)));
-              const docNum = `${isCot ? "COT" : "ORD"}-${order.number?.toString().padStart(4, "0")}`;
+              const docNum = `#${order.number ?? "?"}`;
               const vehicle = view.vehicleData
                 ? [view.vehicleData.make, view.vehicleData.model, view.vehicleData.plate].filter(Boolean).join(" ")
                 : order.vehicle;
@@ -308,7 +246,7 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
                     {isCot ? <StatusLabel status="Pendiente" label="Cotización" /> : <StatusLabel status={order.status} />}
                   </div>
                   {order.credit && owes && <CreditLabel credit={order.credit} />}
-                  {!isCot && order.status === "Completada" && <div className="mt-1"><InvoiceStatus order={order} test={tests.get(order._id)} /></div>}
+                  {!isCot && order.status === "Completada" && <div className="mt-1"><InvoiceStatus doc={order} test={tests.get(order._id)} /></div>}
                   <p className="mt-1">{view.clientName || "Sin cliente"}</p>
                   {vehicle && <p className="text-sm text-muted-foreground">{vehicle}</p>}
                   <div className="mt-2 flex items-end justify-between gap-3 text-sm">
@@ -337,13 +275,13 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
                 </TableRow>
               </TableHeader>
               <TableBody className="[&_td]:py-3.5 [&_td:first-child]:pl-6 [&_td:last-child]:pr-6">
-                {activeList === undefined ? (
+                {rows === undefined ? (
                   Array.from({ length: 6 }, (_, i) => (
                     <TableRow key={i}>
                       <TableCell colSpan={colCount}><Skeleton className="h-4 w-full max-w-md" /></TableCell>
                     </TableRow>
                   ))
-                ) : activeList.length === 0 ? (
+                ) : rows.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={colCount} className="h-24 text-center text-muted-foreground">
                       <div className="flex flex-col items-center justify-center gap-2 py-4">
@@ -372,12 +310,12 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
                     </TableCell>
                   </TableRow>
                 ) : (
-                  (pagedOrders ?? []).map((order) => {
+                  (rows ?? []).map((order) => {
                     const isCot = order.kind === "cotizacion";
                     const view = order as WorkOrderHistoryView;
                     const total = money.withTax(money.sum((order.items ?? []).map((item: WorkOrderItem) => item.total)), taxRate).total;
                     const balance = money.sub(total, money.sum((order.payments ?? []).map((p) => p.amount)));
-                    const docNum = `${isCot ? "COT" : "ORD"}-${order.number?.toString().padStart(4, "0")}`;
+                    const docNum = `#${order.number ?? "?"}`;
                     const vehicleLabel = view.vehicleData
                       ? `${view.vehicleData.make ?? ""} ${view.vehicleData.model ?? ""}`.trim()
                       : order.vehicle || `Sin ${assetConfig.assetLabel.toLowerCase()}`;
@@ -406,7 +344,7 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
                         </TableCell>
                         {activeTab === "historial" && (
                           <TableCell>
-                            <InvoiceStatus order={order} test={tests.get(order._id)} />
+                            <InvoiceStatus doc={order} test={tests.get(order._id)} />
                           </TableCell>
                         )}
                         <TableCell className="text-right font-medium tabular-nums">{money.format(total)}</TableCell>
@@ -425,6 +363,7 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
         </div>
 
         <div className="border-t bg-background px-6 py-4 shrink-0">
+          {result?.capped && <p className="pb-2 text-xs text-muted-foreground">Hay más registros de los que se pueden revisar a la vez. Filtra por fecha o busca.</p>}
           <PaginationBar page={page} totalPages={totalPages} onPageChange={setPage} total={total} pageSize={20} />
         </div>
       </main>
@@ -435,14 +374,14 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
             key={drawerOrder._id}
             order={drawerOrder as WorkOrderHistoryView}
             open={openId !== null}
-            onOpenChange={(next) => !next && setOpenId(null)}
+            onOpenChange={(next) => setOpenId(next ? drawerOrder._id : null)}
           />
         ) : (
           <OrderDetailsDrawer
             key={drawerOrder._id}
             order={drawerOrder}
             open={openId !== null}
-            onOpenChange={(next) => !next && setOpenId(null)}
+            onOpenChange={(next) => setOpenId(next ? drawerOrder._id : null)}
           />
         ))}
     </div>

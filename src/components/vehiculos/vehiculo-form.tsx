@@ -57,9 +57,12 @@ interface VehiculoFormProps {
   trigger?: React.ReactElement;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  onCreated?: (id: string) => void;
+  /** Propietario ya elegido para un vehículo nuevo (p. ej. desde el perfil del cliente). */
+  defaultClient?: { _id: Id<"clients">; name: string };
 }
 
-export function VehiculoForm({ vehicle, trigger, open: openProp, onOpenChange }: VehiculoFormProps) {
+export function VehiculoForm({ vehicle, trigger, open: openProp, onOpenChange, onCreated, defaultClient }: VehiculoFormProps) {
   const { orgId } = useOrg();
   const config = useAssetConfig();
   const createVehicle = useMutation(api.vehicles.create);
@@ -75,8 +78,8 @@ export function VehiculoForm({ vehicle, trigger, open: openProp, onOpenChange }:
 
   // Los valores parten del vehículo desde el primer render (sin parpadeo de un formulario vacío al abrir)
   const initial = {
-    clientId: (vehicle?.clientId ?? "") as Id<"clients"> | "",
-    clientName: vehicle?.clientName ?? "",
+    clientId: (vehicle?.clientId ?? defaultClient?._id ?? "") as Id<"clients"> | "",
+    clientName: vehicle?.clientName ?? defaultClient?.name ?? "",
     plate: vehicle?.plate ?? "",
     make: vehicle?.make ?? "",
     model: vehicle?.model ?? "",
@@ -106,9 +109,9 @@ export function VehiculoForm({ vehicle, trigger, open: openProp, onOpenChange }:
   const [newClient, setNewClient] = useState<{ name: string; phone: string; email: string } | null>(null);
   const [creatingClient, setCreatingClient] = useState(false);
 
-  // Una instancia de "nuevo" se reutiliza: al abrir se limpia
+  // Cada apertura parte de lo guardado: ni datos viejos ni lo que se escribió y se canceló
   useEffect(() => {
-    if (open && !vehicle) queueMicrotask(() => { setForm(initial); setClientSearch(""); setNewClient(null); });
+    if (open) queueMicrotask(() => { setForm(initial); setClientSearch(vehicle?.clientId ? "" : (vehicle?.pendingOwner ?? "")); setNewClient(null); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
@@ -166,12 +169,26 @@ export function VehiculoForm({ vehicle, trigger, open: openProp, onOpenChange }:
     };
     try {
       if (vehicle) {
-        await updateVehicle({ id: vehicle._id, ...payload });
+        // Un campo que el taller usa y quedó vacío se manda como «borrar»; uno que no usa no se toca
+        const erase = <T,>(used: boolean, value: T | undefined) => (used ? (value ?? null) : undefined);
+        await updateVehicle({
+          id: vehicle._id,
+          ...payload,
+          year: erase(config.useYear, payload.year),
+          color: erase(config.useColor, payload.color),
+          vin: erase(config.useVIN, payload.vin),
+          serialNumber: erase(config.useSerial, payload.serialNumber),
+          engineSize: erase(config.useEngineSize, payload.engineSize),
+          tireSize: erase(config.useTireSize, payload.tireSize),
+          mileage: erase(config.useMileage, payload.mileage),
+          nextMileage: erase(config.useMileage, payload.nextMileage),
+        });
         toastManager.add({ type: "success", title: `${config.assetLabel} actualizado`, description: "Los cambios han sido guardados." });
       } else {
         if (!orgId) throw new Error("Org ID required");
         if (!form.clientId) return;
-        await createVehicle({ ...payload, clientId: form.clientId, orgId });
+        const id = await createVehicle({ ...payload, clientId: form.clientId, orgId });
+        onCreated?.(id);
         toastManager.add({ type: "success", title: `${config.assetLabel} creado`, description: `El ${config.assetLabel.toLowerCase()} ha sido registrado exitosamente.` });
       }
       setOpen(false);

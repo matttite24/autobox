@@ -74,7 +74,14 @@ function OrdenesPage() {
     setLastOpenedId(id);
     setOpenOrderId(id);
   }, []);
-  const drawerOrder = orders?.find((order) => order._id === (openOrderId ?? lastOpenedId));
+  const [linkedId] = useState(openOrderId);
+  const targetId = openOrderId ?? lastOpenedId;
+  const boardOrder = orders?.find((order) => order._id === targetId);
+  const linkedOrder = useQuery(
+    api.work_orders.getById,
+    linkedId && targetId === linkedId && orders && !boardOrder ? { id: linkedId as Id<"work_orders"> } : "skip",
+  ) as WorkOrderView | null | undefined;
+  const drawerOrder = boardOrder ?? linkedOrder;
 
   useEffect(() => {
     const isNew = searchParams.get("new") === "1";
@@ -109,6 +116,7 @@ function OrdenesPage() {
       const vehicle = order.vehicleData;
       return matches(
         `ORD-${String(order.number ?? 0).padStart(4, "0")}`,
+        `#${order.number ?? ""}`,
         order.clientName,
         order.clientPhone,
         vehicle?.plate,
@@ -272,7 +280,7 @@ function OrdenesPage() {
           order={drawerOrder}
           open={openOrderId !== null}
           onOpenChange={(next) => {
-            if (!next) setOpenOrderId(null);
+            setOpenOrderId(next ? drawerOrder._id : null);
           }}
         />
       )}

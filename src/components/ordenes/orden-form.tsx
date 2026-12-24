@@ -83,13 +83,15 @@ const parseReasons = (text?: string) =>
     .filter(Boolean);
 const joinReasons = (reasons: string[]) => reasons.map((reason) => `- ${reason}`).join("\n");
 
+export type OrderPrefill = { clientId: Id<"clients">; clientName: string; vehicleId: Id<"vehicles">; mileage?: number };
+
 interface OrdenFormProps {
   trigger?: React.ReactElement | null;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   kind?: "orden" | "cotizacion";
   /** Parte de un cliente y un vehículo ya elegidos (p. ej. "Nueva orden" desde la tarjeta de un vehículo). */
-  prefill?: { clientId: Id<"clients">; clientName: string; vehicleId: Id<"vehicles">; mileage?: number };
+  prefill?: OrderPrefill;
   orderToEdit?: {
     _id: Id<"work_orders">;
     clientId: Id<"clients">;
@@ -345,17 +347,17 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
       const symptoms = joinReasons(reasons);
 
       if (orderToEdit) {
-        if (!vehicleId) throw new Error("Selecciona un vehículo.");
+        if (!vehicleId && !isCotizacion) throw new Error("Selecciona un vehículo.");
         await updateOrderDetails({
           id: orderToEdit._id,
           clientId: form.clientId,
           vehicleId,
-          // Los motivos se gestionan desde la pestaña Ingreso: aquí se conservan tal cual
-          symptoms: orderToEdit.symptoms ?? orderToEdit.issue ?? "",
+          // Los de una orden se gestionan en la pestaña Ingreso y aquí se conservan; la cotización los edita aquí
+          symptoms: isCotizacion ? symptoms : (orderToEdit.symptoms ?? orderToEdit.issue ?? ""),
           inspection: form.inspection,
           mileage,
         });
-        toastManager.add({ type: "success", title: "Orden actualizada", description: "Los detalles han sido guardados." });
+        toastManager.add({ type: "success", title: isCotizacion ? "Cotización actualizada" : "Orden actualizada", description: "Los detalles han sido guardados." });
       } else if (isCotizacion) {
         await createCotizacion({ orgId, clientId: form.clientId, vehicleId, symptoms, inspection: form.inspection, mileage });
         toastManager.add({ type: "success", title: "Cotización creada", description: "Puedes agregar ítems y luego imprimir o convertir a ODT." });
@@ -384,7 +386,7 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
     }
   };
 
-  const title = isEdit ? "Editar orden" : isCotizacion ? "Nueva cotización" : "Nueva orden de trabajo";
+  const title = isEdit ? (isCotizacion ? "Editar cotización" : "Editar orden") : isCotizacion ? "Nueva cotización" : "Nueva orden de trabajo";
   const submitLabel = submitting ? "Guardando..." : isEdit ? "Guardar cambios" : isCotizacion ? "Crear cotización" : "Crear orden →";
 
   const onSearchKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -783,7 +785,7 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
               </Field>
             </div>
 
-            {!isEdit && (
+            {(!isEdit || isCotizacion) && (
               <div className="space-y-2">
                 <p className="text-sm font-medium">
                   Motivos de ingreso {!isCotizacion && <span className="font-normal text-muted-foreground">(al menos uno)</span>}
@@ -862,7 +864,7 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
               <SummaryRow label="Cliente" value={form.clientName || undefined} missing />
               <SummaryRow label={config.assetLabel} value={vehicleDone ? vehicleSummary : vehicleOptional ? vehicleSummary : undefined} missing={!vehicleOptional} />
               <SummaryRow label="Kilometraje" value={form.mileage ? `${Number(form.mileage).toLocaleString()} km` : undefined} />
-              {!isEdit && (
+              {(!isEdit || isCotizacion) && (
                 <SummaryRow
                   label="Motivos"
                   value={

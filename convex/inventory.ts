@@ -1,3 +1,4 @@
+import { docLabel } from "./lib/stockMovement";
 import { normalizeUnit } from "./lib/units";
 import { query, mutation, internalMutation, type QueryCtx } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
@@ -504,7 +505,7 @@ export const remove = mutation({
     const sales = await ctx.db.query("sales").withIndex("by_org", (q) => q.eq("orgId", doc.orgId)).order("desc").take(2000);
     const inSale = sales.find((sale) => sale.status === "Pendiente" && (sale.items ?? []).some((item) => item.inventoryId === args.id));
     if (inSale) {
-      throw new ConvexError(`No se puede eliminar: está en la venta #${inSale.number ?? "?"} que sigue pendiente. Márcalo como inactivo si solo quieres dejar de usarlo.`);
+      throw new ConvexError(`No se puede eliminar: está en la venta ${docLabel("VTA", inSale.number)} que sigue pendiente. Márcalo como inactivo si solo quieres dejar de usarlo.`);
     }
     if (inOrder) {
       throw new ConvexError(`No se puede eliminar: está en la orden ORD-${String(inOrder.number ?? 0).padStart(4, "0")} que sigue abierta. Márcalo como inactivo si solo quieres dejar de usarlo.`);

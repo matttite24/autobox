@@ -18,11 +18,17 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { CallIcon, Cancel01Icon, Mail01Icon, PencilEdit01Icon, WhatsappIcon } from "hugeicons-react";
+import { CallIcon, Cancel01Icon, Mail01Icon, PencilEdit01Icon, PlusSignIcon, WhatsappIcon } from "hugeicons-react";
 import * as money from "@convex/lib/money";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { useRouter } from "next/navigation";
+import { useState } from "react";
+import type { Id } from "@convex/_generated/dataModel";
+import { docLabel } from "@convex/lib/stockMovement";
+import { OrdenForm } from "@/components/ordenes/orden-form";
+import { VehiculoForm } from "@/components/vehiculos/vehiculo-form";
+import { ORDER_STATUS_ACCENT, ORDER_STATUS_LABELS } from "@/components/ordenes/order-status-badge";
 import { useAssetConfig } from "@/hooks/use-asset-config";
 import { cn } from "@/lib/utils";
 
@@ -32,14 +38,14 @@ interface ClientDetailsSheetProps {
   onOpenChange: (open: boolean) => void;
 }
 
-/** Estado de una orden o venta como punto de color y texto (el mismo criterio que las listas). */
-function StatusDot({ status }: { status: string }) {
+/** Estado de una orden o venta como punto de color y texto (los mismos nombres que en el Tablero). */
+function StatusDot({ status, order }: { status: string; order: boolean }) {
   const dot =
-    status === "Completada" ? "bg-success" : status === "Cancelada" ? "bg-destructive" : status === "En Progreso" ? "bg-info" : status === "Listo" ? "bg-success" : "bg-muted-foreground";
+    status === "Completada" ? "bg-success" : status === "Cancelada" ? "bg-destructive" : order ? (ORDER_STATUS_ACCENT[status] ?? "bg-muted-foreground") : "bg-muted-foreground";
   return (
     <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
       <span className={cn("size-1.5 shrink-0 rounded-full", dot)} aria-hidden="true" />
-      {status === "Cancelada" ? "Anulada" : status}
+      {status === "Cancelada" ? "Anulada" : order ? (ORDER_STATUS_LABELS[status] ?? status) : status}
     </span>
   );
 }
@@ -49,17 +55,28 @@ export function ClientDetailsSheet({ client, open, onOpenChange }: ClientDetails
   const config = useAssetConfig();
   const router = useRouter();
 
+  // Panel hijo abierto (editar, vehículo u orden): este se oculta para que no se encimen
+  const [childOpen, setChildOpen] = useState(false);
+  const [newOrder, setNewOrder] = useState<{ open: boolean; prefill?: { clientId: Id<"clients">; clientName: string; vehicleId: Id<"vehicles">; mileage?: number } }>({ open: false });
+
+  // Si la persona se eliminó desde su formulario, este ya no existe para avisar que se cerró
+  if (!client && childOpen) setChildOpen(false);
+
   const roles = client ? (client.roles?.length ? client.roles : [client.type ?? "Cliente"]) : [];
   const isCliente = roles.includes("Cliente");
   const isTrabajador = roles.includes("Trabajador");
+  const isProveedor = roles.includes("Proveedor");
 
   // Solo se consulta lo del cliente con el panel abierto
   const vehicles = useQuery(api.vehicles.getByClient, open && client && orgId && isCliente ? { orgId, clientId: client._id } : "skip");
-  const stats = useQuery(api.clients.getProfileStats, open && client && isCliente ? { id: client._id } : "skip");
+  const stats = useQuery(api.clients.getProfileStats, open && client && isCliente ? { id: client._id } : "skip") ?? undefined;
+  const purchases = useQuery(api.purchases.bySupplier, open && client && isProveedor ? { supplierId: client._id } : "skip") ?? undefined;
+  const legacy = useQuery(api.legacyOrders.byClient, open && client && isCliente ? { clientId: client._id } : "skip");
 
   const phoneDigits = client?.phone?.replace(/\D/g, "");
   const whatsapp = phoneDigits ? `https://wa.me/${phoneDigits.replace(/^0/, "593")}` : null;
-  const lastVisit = stats?.recent[0]?.at;
+  // La última visita puede estar en el historial del sistema anterior
+  const lastVisit = Math.max(stats?.recent[0]?.at ?? 0, ...(legacy ?? []).map((o) => o.date)) || undefined;
 
   // Datos del registro: solo lo que tiene valor; lo que falta se resume en un aviso con acción
   const details = client
@@ -71,7 +88,8 @@ export function ClientDetailsSheet({ client, open, onOpenChange }: ClientDetails
           ? [
               { label: "Cargo", value: client.jobTitle },
               { label: "Sueldo base", value: client.baseSalary ? money.format(client.baseSalary) : undefined },
-              { label: "Ingreso", value: client.hireDate ? format(client.hireDate, "d MMM yyyy", { locale: es }) : undefined },
+              // Se guarda como día en UTC: mostrarlo en hora local restaba un día
+              { label: "Ingreso", value: client.hireDate ? new Date(client.hireDate).toLocaleDateString("es-EC", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" }) : undefined },
               { label: "Estado laboral", value: client.employmentStatus },
             ]
           : []),
@@ -81,7 +99,7 @@ export function ClientDetailsSheet({ client, open, onOpenChange }: ClientDetails
 
   return (
     <Drawer position="right" open={open} onOpenChange={onOpenChange}>
-      <DrawerPopup variant="straight" className="w-full sm:max-w-xl">
+      <DrawerPopup variant="straight" className={cn("w-full sm:max-w-xl", (childOpen || newOrder.open) && "pointer-events-none !opacity-0")}>
         {client && (
           <>
             <DrawerHeader className="shrink-0 gap-3 px-6 pb-3 pt-4 text-left">
@@ -132,7 +150,7 @@ export function ClientDetailsSheet({ client, open, onOpenChange }: ClientDetails
                 {[
                   { label: "Órdenes", value: stats?.orders },
                   { label: "Ventas", value: stats?.sales },
-                  { label: "Facturado", value: stats ? money.format(stats.billed) : undefined },
+                  { label: "Total", value: stats ? money.format(stats.billed) : undefined },
                   { label: "Por cobrar", value: stats ? money.format(stats.balance) : undefined, warn: (stats?.balance ?? 0) > 0 },
                 ].map((stat) => (
                   <div key={stat.label}>
@@ -145,7 +163,7 @@ export function ClientDetailsSheet({ client, open, onOpenChange }: ClientDetails
               </dl>
             )}
 
-            <Tabs key={client._id} defaultValue={isCliente ? "actividad" : "datos"} className="flex min-h-0 flex-1 flex-col gap-0">
+            <Tabs key={client._id} defaultValue={isCliente ? "actividad" : isProveedor ? "compras" : "datos"} className="flex min-h-0 flex-1 flex-col gap-0">
               <TabsList variant="underline" className="w-full shrink-0 justify-start bg-muted/72 px-4 *:data-active:font-semibold">
                 {isCliente && (
                   <TabsTab value="actividad" className="grow-0">
@@ -159,6 +177,12 @@ export function ClientDetailsSheet({ client, open, onOpenChange }: ClientDetails
                     <Badge variant="secondary" size="sm" className="tabular-nums">{vehicles?.length ?? 0}</Badge>
                   </TabsTab>
                 )}
+                {isProveedor && (
+                  <TabsTab value="compras" className="grow-0">
+                    Compras
+                    <Badge variant="secondary" size="sm" className="tabular-nums">{purchases?.count ?? 0}</Badge>
+                  </TabsTab>
+                )}
                 <TabsTab value="datos" className="grow-0">Datos</TabsTab>
               </TabsList>
 
@@ -170,7 +194,7 @@ export function ClientDetailsSheet({ client, open, onOpenChange }: ClientDetails
                         <Skeleton className="h-12 w-full" />
                         <Skeleton className="h-12 w-full" />
                       </div>
-                    ) : stats.recent.length === 0 ? (
+                    ) : stats.recent.length === 0 && !legacy?.length ? (
                       <p className="rounded-lg border border-dashed px-3 py-8 text-center text-sm text-muted-foreground">Aún no tiene órdenes ni ventas.</p>
                     ) : (
                       <>
@@ -182,14 +206,16 @@ export function ClientDetailsSheet({ client, open, onOpenChange }: ClientDetails
                                 type="button"
                                 onClick={() => {
                                   onOpenChange(false);
-                                  router.push(item.kind === "venta" ? `/ventas?saleId=${item._id}` : `/ordenes/historial?orderId=${item._id}`);
+                                  // Las órdenes en curso se abren en el Tablero; las cerradas, en el historial
+                                  const active = item.status !== "Completada";
+                                  router.push(item.kind === "venta" ? `/ventas?saleId=${item._id}` : `${active ? "/ordenes" : "/ordenes/historial"}?orderId=${item._id}`);
                                 }}
                                 className="flex w-full items-center gap-3 px-1 py-3 text-left outline-none transition-colors hover:bg-muted/40 focus-visible:bg-muted/40"
                               >
                                 <span className="min-w-0 flex-1">
                                   <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                                    <span className="text-sm font-semibold">{item.kind === "venta" ? "VTA" : "ORD"}-{String(item.number ?? 0).padStart(4, "0")}</span>
-                                    <StatusDot status={item.status} />
+                                    <span className="text-sm font-semibold">{item.kind === "venta" ? docLabel("VTA", item.number) : `#${item.number ?? "?"}`}</span>
+                                    <StatusDot status={item.status} order={item.kind === "orden"} />
                                   </span>
                                   <span className="mt-0.5 block text-xs text-muted-foreground">{format(item.at, "d MMM yyyy", { locale: es })}</span>
                                 </span>
@@ -208,6 +234,18 @@ export function ClientDetailsSheet({ client, open, onOpenChange }: ClientDetails
               {isCliente && (
                 <TabsPanel value="vehiculos" className="flex min-h-0 flex-col">
                   <DrawerPanel className="overflow-y-auto !pt-2">
+                    <div className="flex justify-end pb-2">
+                      <VehiculoForm
+                        defaultClient={{ _id: client._id, name: client.name }}
+                        onOpenChange={setChildOpen}
+                        trigger={
+                          <Button type="button" variant="outline" size="sm" className="gap-1.5">
+                            <PlusSignIcon className="size-4" />
+                            Añadir {config.assetLabel.toLowerCase()}
+                          </Button>
+                        }
+                      />
+                    </div>
                     {vehicles === undefined ? (
                       <div className="space-y-2">
                         <Skeleton className="h-14 w-full" />
@@ -220,18 +258,78 @@ export function ClientDetailsSheet({ client, open, onOpenChange }: ClientDetails
                     ) : (
                       <ul className="divide-y divide-border/60">
                         {vehicles.map((v) => (
-                          <li key={v._id} className="flex items-center gap-3 py-3">
-                            <config.AssetIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                            <div className="min-w-0 flex-1">
-                              <p className="truncate text-sm font-medium">{v.make} {v.model}{v.version ? ` ${v.version}` : ""}{v.year ? ` · ${v.year}` : ""}</p>
-                              <p className="truncate text-xs text-muted-foreground">
-                                {[v.color, v.mileage !== undefined ? `${v.mileage.toLocaleString()} km` : null, v.vin ? `VIN ${v.vin}` : null].filter(Boolean).join(" · ") || "Sin más datos"}
-                              </p>
-                            </div>
-                            <span className="rounded border bg-muted px-1.5 py-0.5 font-mono text-xs uppercase tracking-wider">{v.plate}</span>
+                          <li key={v._id} className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onOpenChange(false);
+                                router.push(`/vehiculos?vehicleId=${v._id}`);
+                              }}
+                              className="flex min-w-0 flex-1 items-center gap-3 py-3 text-left outline-none transition-colors hover:bg-muted/40 focus-visible:bg-muted/40"
+                            >
+                              <config.AssetIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-sm font-medium">{v.make} {v.model}{v.version ? ` ${v.version}` : ""}{v.year ? ` · ${v.year}` : ""}</span>
+                                <span className="block truncate text-xs text-muted-foreground">
+                                  {[v.color, v.mileage !== undefined ? `${v.mileage.toLocaleString()} km` : null, v.vin ? `VIN ${v.vin}` : null].filter(Boolean).join(" · ") || "Sin más datos"}
+                                </span>
+                              </span>
+                              <span className="rounded border bg-muted px-1.5 py-0.5 font-mono text-xs uppercase tracking-wider">{v.plate || "Sin placa"}</span>
+                            </button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="xs"
+                              className="shrink-0"
+                              onClick={() => setNewOrder({ open: true, prefill: { clientId: client._id, clientName: client.name, vehicleId: v._id, mileage: v.mileage } })}
+                            >
+                              Nueva orden
+                            </Button>
                           </li>
                         ))}
                       </ul>
+                    )}
+                  </DrawerPanel>
+                </TabsPanel>
+              )}
+
+              {isProveedor && (
+                <TabsPanel value="compras" className="flex min-h-0 flex-col">
+                  <DrawerPanel className="overflow-y-auto !pt-3">
+                    {purchases === undefined ? (
+                      <Skeleton className="h-12 w-full" />
+                    ) : purchases.recent.length === 0 ? (
+                      <p className="rounded-lg border border-dashed px-3 py-8 text-center text-sm text-muted-foreground">Aún no tiene compras.</p>
+                    ) : (
+                      <>
+                        <p className="pb-2 text-sm text-muted-foreground">
+                          Comprado <span className="font-semibold tabular-nums text-foreground">{money.format(purchases.total)}</span>
+                          {" · "}Por pagar <span className={cn("font-semibold tabular-nums", purchases.balance > 0 ? "text-warning-foreground" : "text-foreground")}>{money.format(purchases.balance)}</span>
+                        </p>
+                        <ul className="divide-y divide-border/60">
+                          {purchases.recent.map((purchase) => (
+                            <li key={purchase._id}>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onOpenChange(false);
+                                  router.push(`/compras/${purchase._id}`);
+                                }}
+                                className="flex w-full items-center gap-3 px-1 py-3 text-left outline-none transition-colors hover:bg-muted/40 focus-visible:bg-muted/40"
+                              >
+                                <span className="min-w-0 flex-1">
+                                  <span className="block truncate text-sm font-semibold">{purchase.number || "Sin número"}</span>
+                                  <span className="block text-xs text-muted-foreground">{format(purchase.issueDate, "d MMM yyyy", { locale: es })} · {purchase.status === "Cancelada" ? "Anulada" : purchase.status}</span>
+                                </span>
+                                <span className="text-right text-sm tabular-nums">
+                                  <span className="font-medium">{money.format(purchase.total)}</span>
+                                  {purchase.status === "Recibida" && purchase.balance > 0 && <span className="block text-xs text-warning-foreground">Debe {money.format(purchase.balance)}</span>}
+                                </span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      </>
                     )}
                   </DrawerPanel>
                 </TabsPanel>
@@ -260,6 +358,7 @@ export function ClientDetailsSheet({ client, open, onOpenChange }: ClientDetails
                       <span className="text-muted-foreground">Faltan datos: {missing.join(", ")}.</span>
                       <ClienteForm
                         client={client}
+                        onOpenChange={setChildOpen}
                         trigger={<Button type="button" variant="ghost" size="xs">Completar</Button>}
                       />
                     </div>
@@ -271,6 +370,7 @@ export function ClientDetailsSheet({ client, open, onOpenChange }: ClientDetails
             <DrawerFooter className="shrink-0 border-t py-3">
               <ClienteForm
                 client={client}
+                onOpenChange={setChildOpen}
                 trigger={
                   <Button variant="outline" className="gap-2">
                     <PencilEdit01Icon className="size-4" />
@@ -281,6 +381,7 @@ export function ClientDetailsSheet({ client, open, onOpenChange }: ClientDetails
             </DrawerFooter>
           </>
         )}
+        <OrdenForm trigger={null} open={newOrder.open} prefill={newOrder.prefill} onOpenChange={(next) => setNewOrder((current) => ({ ...current, open: next }))} />
       </DrawerPopup>
     </Drawer>
   );

@@ -1,9 +1,19 @@
 import { mutation, query, type QueryCtx } from "./_generated/server";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
+import { searchMatcher } from "./lib/searchText";
 import { v, ConvexError } from "convex/values";
 import { requireOrgAccess, requireDocAccess } from "./access";
 import * as money from "./lib/money";
 import { createOwnerIndex, plateKey, unplatedKey } from "./lib/importVehicles";
+
+/** Dos vehículos del taller no comparten placa («ABC-123» y «abc123» son la misma). */
+async function assertPlateFree(ctx: QueryCtx, orgId: Id<"organizations">, plate: string, selfId?: Id<"vehicles">) {
+  const key = plateKey(plate);
+  if (!key) return;
+  const vehicles = await ctx.db.query("vehicles").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect();
+  const other = vehicles.find((v) => v._id !== selfId && plateKey(v.plate) === key);
+  if (other) throw new ConvexError(`La placa ${plate} ya está registrada (${other.make} ${other.model}).`);
+}
 
 /** El propietario debe ser un cliente de la misma organización. */
 async function assertClientInOrg(ctx: QueryCtx, orgId: Id<"organizations">, clientId: Id<"clients">) {
@@ -62,7 +72,9 @@ export const create = mutation({
   handler: async (ctx, args) => {
     await requireOrgAccess(ctx, args.orgId);
     await assertClientInOrg(ctx, args.orgId, args.clientId);
-    return await ctx.db.insert("vehicles", cleanVehicle(args));
+    const data = cleanVehicle(args);
+    await assertPlateFree(ctx, args.orgId, data.plate);
+    return await ctx.db.insert("vehicles", data);
   },
 });
 
@@ -76,7 +88,7 @@ export const get = query({
       .query("vehicles")
       .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
       .order("desc")
-      .take(2000);
+      .take(6000);
 
     // Join with clients
     const vehiclesWithClient = await Promise.all(
@@ -95,14 +107,25 @@ export const get = query({
 });
 
 const ACTIVE_STATUSES = new Set(["Pendiente", "En Progreso", "Listo", "Entregado"]);
-const MAX_ORDERS_SCANNED = 3000;
+const MAX_VEHICLES = 5000;
+const MAX_ORDERS_SCANNED = 8000;
+
+const chip = v.union(v.literal("taller"), v.literal("servicio"), v.literal("saldo"), v.literal("inactivo"), v.literal("incompleto"));
 
 /**
- * Vehículos con lo que importa en el taller: la orden activa, la última visita y lo que se debe.
- * Se recorre una sola vez la tabla de órdenes de la organización (acotada) y se agrupa por vehículo.
+ * La lista de vehículos por páginas, con lo que importa en el taller: la orden activa, la última visita (también la
+ * del sistema anterior) y lo que se debe. Revisa todo en el servidor y envía solo las filas que se ven.
  */
-export const listSummary = query({
-  args: { orgId: v.id("organizations") },
+export const page = query({
+  args: {
+    orgId: v.id("organizations"),
+    search: v.string(),
+    chips: v.array(chip),
+    /** Visitas anteriores a esta fecha cuentan como «sin visita en 6 meses». */
+    inactiveBefore: v.number(),
+    page: v.number(),
+    size: v.number(),
+  },
   handler: async (ctx, args) => {
     await requireOrgAccess(ctx, args.orgId);
     const settings = await ctx.db
@@ -111,7 +134,7 @@ export const listSummary = query({
       .first();
     const taxRate = settings?.taxRate ?? 15;
 
-    const vehicles = await ctx.db.query("vehicles").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).order("desc").take(2000);
+    const vehicles = await ctx.db.query("vehicles").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).order("desc").take(MAX_VEHICLES);
     const orders = await ctx.db
       .query("work_orders")
       .withIndex("by_org_number", (q) => q.eq("orgId", args.orgId))
@@ -122,13 +145,11 @@ export const listSummary = query({
       active: { _id: Id<"work_orders">; number?: number; status: string; estimatedDeliveryDate?: number } | null;
       lastVisit: number | null;
       balance: number;
-      orderCount: number;
     };
     const byVehicle = new Map<string, Summary>();
     for (const order of orders) {
       if (!order.vehicleId || order.kind === "cotizacion" || order.status === "Cancelada") continue;
-      const entry = byVehicle.get(order.vehicleId) ?? { active: null, lastVisit: null, balance: 0, orderCount: 0 };
-      entry.orderCount += 1;
+      const entry = byVehicle.get(order.vehicleId) ?? { active: null, lastVisit: null, balance: 0 };
       // Las órdenes llegan de la más reciente a la más antigua: la primera activa es la vigente
       if (!entry.active && ACTIVE_STATUSES.has(order.status)) {
         entry.active = { _id: order._id, number: order.number, status: order.status, estimatedDeliveryDate: order.estimatedDeliveryDate };
@@ -141,29 +162,82 @@ export const listSummary = query({
       byVehicle.set(order.vehicleId, entry);
     }
 
-    const clientCache = new Map<string, { name: string; phone?: string } | null>();
-    return await Promise.all(
-      vehicles.map(async (vehicle) => {
-        const { clientId } = vehicle;
-        if (clientId && !clientCache.has(clientId)) {
-          const client = await ctx.db.get(clientId);
-          clientCache.set(clientId, client ? { name: client.name, phone: client.phone } : null);
-        }
-        const client = clientId ? clientCache.get(clientId) : null;
-        const summary = byVehicle.get(vehicle._id);
-        return {
-          ...vehicle,
-          clientName: client?.name ?? (clientId ? "Cliente desconocido" : "Propietario pendiente"),
-          clientPhone: client?.phone,
-          active: summary?.active ?? null,
-          lastVisit: summary?.lastVisit ?? null,
-          balance: summary?.balance ?? 0,
-          orderCount: summary?.orderCount ?? 0,
-        };
-      }),
-    );
+    const all = vehicles.map((vehicle) => {
+      const summary = byVehicle.get(vehicle._id);
+      const lastVisit = Math.max(summary?.lastVisit ?? 0, vehicle.legacyVisit ?? 0) || null;
+      return { ...vehicle, active: summary?.active ?? null, lastVisit, balance: summary?.balance ?? 0 };
+    });
+
+    const matchesChip: Record<typeof chip.type, (row: (typeof all)[number]) => boolean> = {
+      incompleto: (row) => !row.clientId || !row.plate,
+      taller: (row) => row.active !== null,
+      servicio: (row) => row.mileage !== undefined && row.nextMileage !== undefined && row.nextMileage - row.mileage <= 1000,
+      saldo: (row) => row.balance > 0,
+      inactivo: (row) => row.lastVisit !== null && row.lastVisit < args.inactiveBefore,
+    };
+    const counts = Object.fromEntries(
+      Object.entries(matchesChip).map(([key, match]) => [key, all.filter(match).length]),
+    ) as Record<typeof chip.type, number>;
+
+    // Un solo pedido por cliente; todos solo cuando hace falta buscar por su nombre
+    const clients = new Map<Id<"clients">, Promise<Doc<"clients"> | null>>();
+    const clientOf = (id: Id<"clients">) => {
+      if (!clients.has(id)) clients.set(id, ctx.db.get(id));
+      return clients.get(id)!;
+    };
+    const named = async (row: (typeof all)[number]) => {
+      const client = row.clientId ? await clientOf(row.clientId) : null;
+      return { ...row, clientName: client?.name ?? (row.clientId ? "Cliente desconocido" : "Propietario pendiente"), clientPhone: client?.phone };
+    };
+
+    let found = all.filter((row) => args.chips.every((key) => matchesChip[key](row)));
+    if (args.search.trim()) {
+      const matches = searchMatcher(args.search);
+      const withNames = await Promise.all(found.map(named));
+      found = found.filter((_, i) => {
+        const row = withNames[i];
+        return matches(row.make, row.model, row.version, row.plate, row.clientName, row.pendingOwner, row.color, row.vin, row.year);
+      });
+    }
+
+    const size = Math.min(Math.max(1, Math.floor(args.size)), 200);
+    const page = Math.min(Math.max(1, Math.floor(args.page)), Math.max(1, Math.ceil(found.length / size)));
+
+    // ¿Falta anotar en cada vehículo su última visita del sistema anterior?
+    const summary = await ctx.db.query("legacy_summaries").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).first();
+    const needsLegacy =
+      !summary?.vehiclesDated &&
+      (await ctx.db.query("legacy_orders").withIndex("by_org_date", (q) => q.eq("orgId", args.orgId)).first()) !== null;
+
+    return {
+      rows: await Promise.all(found.slice((page - 1) * size, page * size).map(named)),
+      total: found.length,
+      page,
+      counts,
+      capped: vehicles.length === MAX_VEHICLES || orders.length === MAX_ORDERS_SCANNED,
+      needsLegacy,
+    };
   },
 });
+
+/** El vehículo del panel abierto. `null` si se acaba de eliminar. */
+export const getById = query({
+  args: { id: v.id("vehicles") },
+  handler: async (ctx, args) => {
+    if (!(await ctx.db.get(args.id))) return null;
+    const { doc: vehicle } = await requireDocAccess(ctx, "vehicles", args.id);
+    const client = vehicle.clientId ? await ctx.db.get(vehicle.clientId) : null;
+    return {
+      ...vehicle,
+      clientName: client?.name ?? (vehicle.clientId ? "Cliente desconocido" : "Propietario pendiente"),
+      clientPhone: client?.phone,
+    };
+  },
+});
+
+/** Un número que se puede dejar vacío: `null` borra lo guardado; ausente lo conserva. */
+const erasableNumber = v.optional(v.union(v.number(), v.null()));
+const erasableText = v.optional(v.union(v.string(), v.null()));
 
 export const update = mutation({
   args: {
@@ -175,22 +249,30 @@ export const update = mutation({
     version: v.optional(v.string()),
     notes: v.optional(v.string()),
     pin: v.optional(v.string()),
-    year: v.optional(v.number()),
-    color: v.optional(v.string()),
-    vin: v.optional(v.string()),
-    serialNumber: v.optional(v.string()),
-    engineSize: v.optional(v.string()),
-    tireSize: v.optional(v.string()),
-    mileage: v.optional(v.number()),
-    nextMileage: v.optional(v.number()),
+    year: erasableNumber,
+    color: erasableText,
+    vin: erasableText,
+    serialNumber: erasableText,
+    engineSize: erasableText,
+    tireSize: erasableText,
+    mileage: erasableNumber,
+    nextMileage: erasableNumber,
   },
   handler: async (ctx, args) => {
     const { doc: vehicle } = await requireDocAccess(ctx, "vehicles", args.id);
     if (args.clientId) await assertClientInOrg(ctx, vehicle.orgId, args.clientId);
     else if (vehicle.clientId) throw new ConvexError("El propietario es obligatorio.");
-    const { id, ...data } = args;
+    const { id, year, color, vin, serialNumber, engineSize, tireSize, mileage, nextMileage, ...data } = args;
+    const erasable = Object.fromEntries(
+      Object.entries({ year, color, vin, serialNumber, engineSize, tireSize, mileage, nextMileage })
+        .filter(([, value]) => value !== undefined)
+        .map(([key, value]) => [key, value === null || value === "" ? undefined : value]),
+    );
     // Al asignar propietario deja de estar pendiente. Quien no tenía placa puede seguir sin ella
-    return await ctx.db.patch(id, { ...cleanVehicle(data, !vehicle.plate), ...(args.clientId ? { pendingOwner: undefined } : {}) });
+    const clean = cleanVehicle(data, !vehicle.plate);
+    // Una placa que ya estaba repetida no impide editar lo demás
+    if (plateKey(clean.plate) !== plateKey(vehicle.plate)) await assertPlateFree(ctx, vehicle.orgId, clean.plate, id);
+    return await ctx.db.patch(id, { ...clean, ...erasable, ...(args.clientId ? { pendingOwner: undefined } : {}) });
   },
 });
 

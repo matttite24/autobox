@@ -75,6 +75,27 @@ export const buildSummary = mutation({
   },
 });
 
+/** Anota una sola vez en cada vehículo su última visita del sistema anterior (lo ya importado). */
+export const dateVehicles = mutation({
+  args: { orgId: v.id("organizations") },
+  handler: async (ctx, { orgId }) => {
+    await requireOrgAccess(ctx, orgId);
+    const summary = await ctx.db.query("legacy_summaries").withIndex("by_org", (q) => q.eq("orgId", orgId)).first();
+    if (summary?.vehiclesDated) return;
+    const orders = await ctx.db.query("legacy_orders").withIndex("by_org_date", (q) => q.eq("orgId", orgId)).take(MAX);
+    const last = new Map<Id<"vehicles">, number>();
+    for (const o of orders) if (o.vehicleId) last.set(o.vehicleId, Math.max(last.get(o.vehicleId) ?? 0, o.date));
+    for (const [vehicleId, date] of last) {
+      if (await ctx.db.get(vehicleId)) await ctx.db.patch(vehicleId, { legacyVisit: date });
+    }
+    if (summary) await ctx.db.patch(summary._id, { vehiclesDated: true });
+    else {
+      const days = applyChanges([], orders.map((o) => ({ date: o.date, closed: o.closed, by: 1 as const })));
+      await ctx.db.insert("legacy_summaries", { orgId, days, vehiclesDated: true });
+    }
+  },
+});
+
 /** Todo el historial: solo se pide al buscar texto o al importar. */
 export const list = query({
   args: { orgId: v.id("organizations") },
@@ -89,6 +110,7 @@ export const list = query({
 export const byClient = query({
   args: { clientId: v.id("clients") },
   handler: async (ctx, { clientId }) => {
+    if (!(await ctx.db.get(clientId))) return [];
     await requireDocAccess(ctx, "clients", clientId);
     return (await ctx.db.query("legacy_orders").withIndex("by_client", (q) => q.eq("clientId", clientId)).order("desc").take(300)).map(row);
   },
@@ -97,6 +119,7 @@ export const byClient = query({
 export const byVehicle = query({
   args: { vehicleId: v.id("vehicles") },
   handler: async (ctx, { vehicleId }) => {
+    if (!(await ctx.db.get(vehicleId))) return [];
     await requireDocAccess(ctx, "vehicles", vehicleId);
     return (await ctx.db.query("legacy_orders").withIndex("by_vehicle", (q) => q.eq("vehicleId", vehicleId)).order("desc").take(300)).map(row);
   },
@@ -152,6 +175,10 @@ export const importBatch = mutation({
         created += 1;
       }
       changes.push({ date: data.date, closed: data.closed, by: 1 });
+      if (data.vehicleId) {
+        const vehicle = (await ctx.db.get(data.vehicleId))!;
+        if (data.date > (vehicle.legacyVisit ?? 0)) await ctx.db.patch(vehicle._id, { legacyVisit: data.date });
+      }
     }
     await updateLegacySummary(ctx, orgId, changes);
     return { created, updated };
@@ -177,7 +204,10 @@ export const removeBatch = mutation({
   handler: async (ctx, { orgId }) => {
     await requireOwner(ctx, orgId);
     const orders = await ctx.db.query("legacy_orders").withIndex("by_org_number", (q) => q.eq("orgId", orgId)).take(300);
-    for (const o of orders) await ctx.db.delete(o._id);
+    for (const o of orders) {
+      await ctx.db.delete(o._id);
+      if (o.vehicleId && (await ctx.db.get(o.vehicleId))) await ctx.db.patch(o.vehicleId, { legacyVisit: undefined });
+    }
     await updateLegacySummary(ctx, orgId, orders.map((o) => ({ date: o.date, closed: o.closed, by: -1 as const })));
     return orders.length;
   },

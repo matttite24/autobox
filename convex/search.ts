@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { docLabel } from "./lib/stockMovement";
 import { query } from "./_generated/server";
 import { requireOrgAccess } from "./access";
 
@@ -347,7 +348,7 @@ export const globalSearch = query({
           }),
       ].map((sale) => ({
         _id: sale._id,
-        title: `Venta #${sale.number ?? "S/N"}`,
+        title: docLabel("VTA", sale.number),
         subtitle: sale.relation ? `${sale.clientName} · ${sale.status} · ${sale.relation}` : `${sale.clientName} · ${sale.status}`,
         href: `/ventas?saleId=${sale._id}`,
         kind: "sale" as const,

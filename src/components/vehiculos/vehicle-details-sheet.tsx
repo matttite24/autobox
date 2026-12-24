@@ -1,13 +1,29 @@
 "use client";
 
 import { LegacyOrdersSection } from "@/components/ordenes/legacy-orders-section";
-import { VehicleDoc } from "./vehiculo-form";
+import { VehiculoForm, type VehicleDoc } from "./vehiculo-form";
+import { useMutation } from "convex/react";
+import { docLabel } from "@convex/lib/stockMovement";
+import { OrdenForm } from "@/components/ordenes/orden-form";
+import { ORDER_STATUS_ACCENT, ORDER_STATUS_LABELS } from "@/components/ordenes/order-status-badge";
+import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
+import { toastManager } from "@/components/ui/toast";
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
   Drawer,
   DrawerPopup,
   DrawerHeader,
   DrawerTitle,
   DrawerDescription,
+  DrawerFooter,
 } from "@/components/ui/drawer";
 import {
   UserCircleIcon,
@@ -18,6 +34,9 @@ import {
   DashboardSpeed01Icon,
   Tick02Icon,
   ToolsIcon,
+  Delete02Icon,
+  PencilEdit01Icon,
+  PlusSignIcon,
 } from "hugeicons-react";
 import { Button } from "@/components/ui/button";
 import { useState } from "react";
@@ -53,6 +72,8 @@ interface VehicleDetailsSheetProps {
   client?: ClientDoc | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Editar, eliminar y crear orden. No se ofrecen cuando el panel se abre desde una orden. */
+  actions?: boolean;
 }
 
 type HistoryOrder = {
@@ -73,22 +94,13 @@ type HistoryOrder = {
   items?: Array<{ id: string; type: string; description: string; quantity: number; unitPrice: number; total: number }>;
 };
 
-const STATUS_CONFIG: Record<string, { label: string; variant: "default" | "secondary" | "success" | "warning" | "error" | "outline"; dot: string }> = {
-  "Pendiente":   { label: "Pendiente",   variant: "warning",   dot: "bg-warning" },
-  "En Progreso": { label: "En Progreso", variant: "outline",   dot: "bg-info" },
-  "Listo":       { label: "Listo",       variant: "success",   dot: "bg-success" },
-  "Entregado":   { label: "Entregado",   variant: "default",   dot: "bg-primary" },
-  "Completada":  { label: "Completada",  variant: "secondary", dot: "bg-muted-foreground" },
-  "Cancelada":   { label: "Cancelada",   variant: "error",     dot: "bg-destructive" },
-};
-
-/** Estado como punto de color y texto, igual que en las listas del historial. */
+/** Estado como punto de color y texto (los mismos nombres que en el Tablero). */
 function StatusDot({ status }: { status: string }) {
-  const dot = STATUS_CONFIG[status]?.dot ?? "bg-muted-foreground";
+  const dot = status === "Cancelada" ? "bg-destructive" : status === "Completada" ? "bg-success" : (ORDER_STATUS_ACCENT[status] ?? "bg-muted-foreground");
   return (
     <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
       <span className={cn("size-1.5 shrink-0 rounded-full", dot)} aria-hidden="true" />
-      {STATUS_CONFIG[status]?.label ?? status}
+      {status === "Cancelada" ? "Anulada" : (ORDER_STATUS_LABELS[status] ?? status)}
     </span>
   );
 }
@@ -111,9 +123,9 @@ function OrderRow({ order, onNavigate }: { order: HistoryOrder; onNavigate: (id:
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
             <span className="text-sm font-semibold">
-              {isCotizacion ? "COT" : "ORD"}-{order.number?.toString().padStart(4, "0") ?? "S/N"}
+              {isCotizacion ? docLabel("COT", order.number) : `#${order.number ?? "?"}`}
             </span>
-            <StatusDot status={order.status} />
+            {isCotizacion ? <span className="text-xs text-muted-foreground">Cotización</span> : <StatusDot status={order.status} />}
             <span className="text-xs text-muted-foreground">{format(order.createdAt, "d MMM yyyy", { locale: es })}</span>
           </div>
           <p className="mt-0.5 line-clamp-1 text-sm text-muted-foreground">{order.symptoms || "Sin descripción"}</p>
@@ -177,7 +189,12 @@ function OrderRow({ order, onNavigate }: { order: HistoryOrder; onNavigate: (id:
   );
 }
 
-export function VehicleDetailsSheet({ vehicle, client, open, onOpenChange }: VehicleDetailsSheetProps) {
+export function VehicleDetailsSheet({ vehicle, client, open, onOpenChange, actions }: VehicleDetailsSheetProps) {
+  const removeVehicle = useMutation(api.vehicles.remove);
+  // Panel hijo abierto (editar u orden): este se oculta para que no se encimen
+  const [editing, setEditing] = useState(false);
+  const [newOrder, setNewOrder] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const { orgId } = useOrg();
   const config = useAssetConfig();
   const [copiedField, setCopiedField] = useState<string | null>(null);
@@ -203,20 +220,28 @@ export function VehicleDetailsSheet({ vehicle, client, open, onOpenChange }: Veh
     router.push(`${base}?orderId=${orderId}`);
   };
 
-  // Stats calculados
-  const completedOrders = history?.filter(
-    (o) => o.status === "Completada" || o.status === "Entregado"
-  ) ?? [];
-  const totalSpent = money.sum(completedOrders.map((o) => o.itemsTotal));
+  // Si se eliminó, el formulario de edición ya no existe para avisar que se cerró
+  if (!vehicle && editing) setEditing(false);
+
+  const handleDelete = async () => {
+    if (!vehicle) return;
+    try {
+      await removeVehicle({ id: vehicle._id });
+      toastManager.add({ type: "success", title: `${config.assetLabel} eliminado` });
+      onOpenChange(false);
+    } catch (error) {
+      toastManager.add({ type: "error", title: "No se pudo eliminar", description: errorMessage(error, "Inténtalo de nuevo.") });
+    }
+  };
+
   // Una visita es una orden real: ni cotizaciones ni anuladas
   const visits = history?.filter((o) => o.kind !== "cotizacion" && o.status !== "Cancelada") ?? [];
-  const activeOrders = history?.filter(
-    (o) => o.status === "En Progreso" || o.status === "Listo" || o.status === "Pendiente"
-  ) ?? [];
+  const totalSpent = money.sum(visits.map((o) => o.itemsTotal));
+  const activeOrders = visits.filter((o) => o.status !== "Completada");
 
   return (
     <Drawer position="right" open={open} onOpenChange={onOpenChange}>
-      <DrawerPopup variant="straight" className="w-full sm:max-w-xl">
+      <DrawerPopup variant="straight" className={cn("w-full sm:max-w-xl", (editing || newOrder) && "pointer-events-none !opacity-0")}>
         {vehicle && (
           <>
             {/* Header */}
@@ -228,7 +253,8 @@ export function VehicleDetailsSheet({ vehicle, client, open, onOpenChange }: Veh
                     {config.useYear && vehicle.year && <span className="text-muted-foreground font-normal"> · {vehicle.year}</span>}
                   </DrawerTitle>
                   <DrawerDescription className="flex items-center gap-2 mt-0.5 flex-wrap">
-                    {config.useIdentifier && (
+                    {config.useIdentifier && !vehicle.plate && <span className="text-xs text-warning-foreground">Sin {config.identifierLabel.toLowerCase()}</span>}
+                    {config.useIdentifier && vehicle.plate && (
                       <button
                         type="button"
                         aria-label={`Copiar ${config.identifierLabel.toLowerCase()} ${vehicle.plate}`}
@@ -297,7 +323,7 @@ export function VehicleDetailsSheet({ vehicle, client, open, onOpenChange }: Veh
                       <> · <span className="font-semibold text-foreground tabular-nums">{activeOrders.length}</span> en curso</>
                     )}
                     {" · "}
-                    <span className="font-semibold text-foreground tabular-nums">{money.format(totalSpent)}</span> facturado
+                    total <span className="font-semibold text-foreground tabular-nums">{money.format(totalSpent)}</span>
                   </p>
                 )}
                 {config.useMileage && vehicle.mileage !== undefined && (
@@ -351,8 +377,54 @@ export function VehicleDetailsSheet({ vehicle, client, open, onOpenChange }: Veh
               <LegacyOrdersSection vehicleId={vehicle._id} />
 
             </div>
+
+            {actions && (
+              <DrawerFooter className="shrink-0 flex-row items-center justify-between gap-2 border-t px-5 py-3">
+                <Button type="button" variant="ghost" size="icon" aria-label={`Eliminar ${config.assetLabel.toLowerCase()}`} className="text-destructive-foreground" onClick={() => setConfirmDelete(true)}>
+                  <Delete02Icon className="size-4" />
+                </Button>
+                <div className="flex flex-wrap justify-end gap-2">
+                  <VehiculoForm
+                    vehicle={vehicle}
+                    onOpenChange={setEditing}
+                    trigger={
+                      <Button type="button" variant="outline" className="gap-1.5">
+                        <PencilEdit01Icon className="size-4" />
+                        {vehicle.clientId ? "Editar" : "Asignar propietario"}
+                      </Button>
+                    }
+                  />
+                  {vehicle.clientId && (
+                    <Button type="button" className="gap-1.5" onClick={() => setNewOrder(true)}>
+                      <PlusSignIcon className="size-4" />
+                      Nueva orden
+                    </Button>
+                  )}
+                </div>
+              </DrawerFooter>
+            )}
           </>
         )}
+        {actions && (
+          <OrdenForm
+            trigger={null}
+            open={newOrder}
+            onOpenChange={setNewOrder}
+            prefill={vehicle?.clientId ? { clientId: vehicle.clientId, clientName: client?.name ?? "", vehicleId: vehicle._id, mileage: vehicle.mileage } : undefined}
+          />
+        )}
+        <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+          <AlertDialogPopup>
+            <AlertDialogHeader>
+              <AlertDialogTitle>¿Eliminar {config.assetLabel.toLowerCase()}?</AlertDialogTitle>
+              <AlertDialogDescription>Si tiene órdenes asociadas no se podrá eliminar.</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogClose render={<Button variant="ghost" type="button">Cancelar</Button>} />
+              <AlertDialogClose render={<Button variant="destructive" type="button">Sí, eliminar</Button>} onClick={handleDelete} />
+            </AlertDialogFooter>
+          </AlertDialogPopup>
+        </AlertDialog>
       </DrawerPopup>
     </Drawer>
   );

@@ -33,7 +33,7 @@ async function assertValidPerson(
   if (email && !EMAIL_RE.test(email)) throw new ConvexError("El correo no tiene un formato válido.");
   const documentId = data.documentId?.trim();
   if (documentId) {
-    const people = await ctx.db.query("clients").withIndex("by_org", (q) => q.eq("orgId", orgId)).take(MAX_PEOPLE);
+    const people = await ctx.db.query("clients").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect();
     const duplicate = people.find((p) => p._id !== selfId && p.documentId?.trim() === documentId);
     if (duplicate) throw new ConvexError(`El RUC/CI ${documentId} ya está registrado para ${duplicate.name}.`);
   }
@@ -63,25 +63,64 @@ export const get = query({
   },
 });
 
+const LIST_SCAN = 10000;
+
+/** La lista de Personas, por páginas: revisa todas y envía solo las que se ven. */
+export const page = query({
+  args: {
+    orgId: v.id("organizations"),
+    type: v.optional(v.union(v.literal("Cliente"), v.literal("Proveedor"), v.literal("Trabajador"))),
+    search: v.string(),
+    page: v.number(),
+    size: v.number(),
+  },
+  handler: async (ctx, args) => {
+    await requireOrgAccess(ctx, args.orgId);
+    const all = await ctx.db.query("clients").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).order("desc").take(LIST_SCAN);
+    const matches = searchMatcher(args.search);
+    const found = all.filter((c) => (!args.type || hasRole(c, args.type)) && matches(searchableText(c)));
+    const size = Math.min(Math.max(1, Math.floor(args.size)), 200);
+    const page = Math.min(Math.max(1, Math.floor(args.page)), Math.max(1, Math.ceil(found.length / size)));
+    return { rows: found.slice((page - 1) * size, page * size), total: found.length, page, capped: all.length === LIST_SCAN };
+  },
+});
+
+/** La persona del perfil abierto. `null` si se acaba de eliminar. */
+export const getById = query({
+  args: { id: v.id("clients") },
+  handler: async (ctx, args) => {
+    if (!(await ctx.db.get(args.id))) return null;
+    return (await requireDocAccess(ctx, "clients", args.id)).doc;
+  },
+});
+
 /** Resumen de una persona para su perfil: actividad, facturado y saldo pendiente (como cliente). */
 export const getProfileStats = query({
   args: { id: v.id("clients") },
   handler: async (ctx, args) => {
+    // Recién eliminada con su panel aún abierto: no es un error
+    if (!(await ctx.db.get(args.id))) return null;
     const { doc } = await requireDocAccess(ctx, "clients", args.id);
     const settings = await ctx.db
       .query("organization_settings")
       .withIndex("by_org", (q) => q.eq("orgId", doc.orgId))
       .first();
     const taxRate = settings?.taxRate ?? 15;
-    const orders = await ctx.db.query("work_orders").withIndex("by_client", (q) => q.eq("clientId", args.id)).order("desc").take(100);
-    const sales = await ctx.db.query("sales").withIndex("by_client", (q) => q.eq("clientId", args.id)).order("desc").take(100);
+    const orders = await ctx.db.query("work_orders").withIndex("by_client", (q) => q.eq("clientId", args.id)).order("desc").collect();
+    const sales = await ctx.db.query("sales").withIndex("by_client", (q) => q.eq("clientId", args.id)).order("desc").collect();
 
     const totalOf = (items: { total: number }[] | undefined) => money.withTax(money.sum((items ?? []).map((i) => i.total)), taxRate).total;
     const real = orders.filter((o) => o.kind !== "cotizacion" && o.status !== "Cancelada");
     const liveSales = sales.filter((s) => s.status !== "Cancelada");
     const documents = [...real, ...liveSales];
     const billed = money.sum(documents.map((d) => totalOf(d.items)));
-    const paid = money.sum(documents.map((d) => money.sum((d.payments ?? []).map((p) => p.amount))));
+    // Lo que falta en cada documento: un cobro de más en uno no tapa la deuda de otro
+    const balance = money.sum(
+      documents.map((d) => {
+        const due = money.sub(totalOf(d.items), money.sum((d.payments ?? []).map((p) => p.amount)));
+        return money.compare(due, 0) > 0 ? due : 0;
+      }),
+    );
     const recent = [
       ...real.map((o) => ({ _id: o._id as string, kind: "orden" as const, number: o.number, status: o.status, at: o._creationTime, total: totalOf(o.items) })),
       ...liveSales.map((s) => ({ _id: s._id as string, kind: "venta" as const, number: s.number, status: s.status, at: s._creationTime, total: totalOf(s.items) })),
@@ -92,9 +131,8 @@ export const getProfileStats = query({
     return {
       orders: real.length,
       sales: liveSales.length,
-      active: real.filter((o) => o.status !== "Completada").length,
       billed,
-      balance: money.sub(billed, paid),
+      balance,
       recent,
     };
   },
@@ -364,6 +402,9 @@ export const remove = mutation({
 
       const advances = await ctx.db.query("salary_advances").withIndex("by_workerId", q => q.eq("workerId", args.id)).first();
       if (advances) throw new ConvexError("No se puede eliminar porque tiene anticipos de sueldo asociados.");
+
+      const assigned = await ctx.db.query("work_orders").withIndex("by_org_number", q => q.eq("orgId", orgId)).filter(q => q.eq(q.field("assignedWorkerId"), args.id)).first();
+      if (assigned) throw new ConvexError("No se puede eliminar porque figura como técnico en órdenes. Márcalo como «Inactivo» en su ficha.");
 
       const finance = await ctx.db.query("finance_transactions").withIndex("by_org_and_confirmedAt", q => q.eq("orgId", orgId)).filter(q => q.eq(q.field("workerId"), args.id)).first();
       if (finance) throw new ConvexError("No se puede eliminar porque tiene transacciones financieras asociadas.");

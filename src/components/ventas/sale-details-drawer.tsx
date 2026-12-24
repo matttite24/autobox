@@ -15,6 +15,10 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { type Doc } from "@convex/_generated/dataModel";
+import { docLabel } from "@convex/lib/stockMovement";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@/components/ui/dialog";
+import { ClientPicker, type ClientChoice } from "@/components/ventas/client-picker";
 import {
   Drawer,
   DrawerClose,
@@ -33,6 +37,7 @@ import {
   CheckmarkCircle01Icon,
   Delete02Icon,
   MoreHorizontalIcon,
+  PencilEdit01Icon,
   UserIcon,
 } from "hugeicons-react";
 import { toastManager } from "@/components/ui/toast";
@@ -72,6 +77,9 @@ export function SaleDetailsDrawer({ sale, open, onOpenChange }: SaleDetailsDrawe
   const [tab, setTab] = useState("productos");
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [editingClient, setEditingClient] = useState(false);
+  const [changingClient, setChangingClient] = useState(false);
+  const [creatingClient, setCreatingClient] = useState(false);
+  const updateClient = useMutation(api.sales.updateClient);
   const [confirm, setConfirm] = useState<"cancel" | "delete" | "reopen" | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -79,6 +87,7 @@ export function SaleDetailsDrawer({ sale, open, onOpenChange }: SaleDetailsDrawe
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (open && tab === "productos" && (e.key === "a" || e.key === "A")) {
         e.preventDefault();
         searchInputRef.current?.focus();
@@ -103,8 +112,13 @@ export function SaleDetailsDrawer({ sale, open, onOpenChange }: SaleDetailsDrawe
   const pagado   = money.sum(payments.map((pay) => pay.amount));
   const balance  = money.sub(total, pagado);
   const createdAtLabel = sale ? format(new Date(sale._creationTime), "dd/MM/yyyy") : "";
-  const isFacturada = sale?.facturacionStatus === "enviada";
-  const editable = sale?.status === "Pendiente";
+  const number = docLabel("VTA", sale?.number);
+  // Factura emitida o en camino: la venta ya no se reabre, no cambia ni se elimina
+  const isFacturada = sale?.facturacionStatus === "enviada" || sale?.facturacionStatus === "enviando";
+  const isCancelled = sale?.status === "Cancelada";
+  const editable = sale?.status === "Pendiente" && !isFacturada;
+  const canDelete = !isFacturada && !(isCancelled && payments.length > 0);
+  const canChangeClient = !isCancelled && !isFacturada;
   const editingItem = items.find((i) => i.id === editingItemId) ?? null;
   const target = sale ? { entityId: sale._id, entityType: "sale" as const, orgId: sale.orgId, items } : null;
 
@@ -118,43 +132,40 @@ export function SaleDetailsDrawer({ sale, open, onOpenChange }: SaleDetailsDrawe
     }
   };
 
-  const handleRemoveItem = async (itemId: string) => {
+  const saveItems = async (nextItems: typeof items) => {
     if (!sale) return;
-    const updatedItems = items.filter((i) => i.id !== itemId);
     try {
-      await updateItems({ id: sale._id, items: updatedItems });
-    } catch {
-      toastManager.add({ type: "error", title: "Error", description: "No se pudo eliminar el item." });
+      await updateItems({ id: sale._id, items: nextItems });
+    } catch (error) {
+      toastManager.add({ type: "error", title: "No se pudo guardar el cambio", description: errorMessage(error, "Inténtalo de nuevo.") });
     }
   };
 
-  const handleQuantitySubmit = async (itemId: string, quantity: number) => {
+  const handleRemoveItem = (itemId: string) => saveItems(items.filter((i) => i.id !== itemId));
+  const handleQuantitySubmit = (itemId: string, quantity: number) =>
+    saveItems(items.map((item) => (item.id === itemId ? { ...item, quantity, total: quantity * item.unitPrice } : item)));
+  const handleUnitPriceSubmit = (itemId: string, unitPrice: number) =>
+    saveItems(items.map((item) => (item.id === itemId ? { ...item, unitPrice, total: item.quantity * unitPrice } : item)));
+
+  const handleClientChange = async (choice: ClientChoice) => {
     if (!sale) return;
-    const updatedItems = items.map((item) =>
-      item.id === itemId ? { ...item, quantity, total: quantity * item.unitPrice } : item,
-    );
     try {
-      await updateItems({ id: sale._id, items: updatedItems });
-    } catch {
-      toastManager.add({ type: "error", title: "Error", description: "No se pudo actualizar la cantidad." });
+      await updateClient({ id: sale._id, ...choice });
+      setChangingClient(false);
+    } catch (error) {
+      toastManager.add({ type: "error", title: "No se pudo cambiar el cliente", description: errorMessage(error, "Inténtalo de nuevo.") });
     }
   };
 
-  const handleUnitPriceSubmit = async (itemId: string, unitPrice: number) => {
-    if (!sale) return;
-    const updatedItems = items.map((item) =>
-      item.id === itemId ? { ...item, unitPrice, total: item.quantity * unitPrice } : item,
-    );
-    try {
-      await updateItems({ id: sale._id, items: updatedItems });
-    } catch {
-      toastManager.add({ type: "error", title: "Error", description: "No se pudo actualizar el precio." });
-    }
-  };
+  // Lo que queda por hacer a mano al anular, y lo que sigue pendiente después
+  const pending = [
+    pagado > 0 ? `Devuelve ${money.format(pagado)} al cliente y registra la salida en Finanzas. El dinero no se mueve solo.` : null,
+    isFacturada ? "Anula la factura en el SRI o emite una nota de crédito: sigue vigente." : null,
+  ].filter((text): text is string => text !== null);
 
   return (
     <Drawer position="right" open={open} onOpenChange={handleOpenChange}>
-      <DrawerPopup variant="straight" className={`w-full sm:max-w-3xl ${editingClient ? "pointer-events-none !opacity-0" : ""}`}>
+      <DrawerPopup variant="straight" className={`w-full sm:max-w-3xl ${editingClient || creatingClient ? "pointer-events-none !opacity-0" : ""}`}>
         {/* Franja del color del estado actual */}
         <div className={`absolute inset-x-0 top-0 z-10 h-1 ${SALE_ACCENT[sale?.status ?? "Pendiente"] ?? "bg-muted-foreground"}`} aria-hidden="true" />
 
@@ -176,17 +187,33 @@ export function SaleDetailsDrawer({ sale, open, onOpenChange }: SaleDetailsDrawe
           {sale && (
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
               <DrawerTitle className="flex items-center gap-2 text-lg text-foreground">
-                Venta #{sale.number}
+                {number}
                 {isFacturada && <Badge variant="success">{sale.facturacionLabel ?? "Facturado"}</Badge>}
               </DrawerTitle>
-              <span className="flex items-center gap-1">
-                <UserIcon className="h-3.5 w-3.5" />
-                <span className="font-medium text-foreground">{sale.clientName}</span>
-              </span>
+              {canChangeClient ? (
+                <Button type="button" variant="outline" size="xs" className="gap-1.5" onClick={() => setChangingClient(true)} aria-label={`Cambiar cliente: ${sale.clientName}`}>
+                  <UserIcon className="size-3.5" />
+                  <span className="max-w-48 truncate font-medium text-foreground">{sale.clientName}</span>
+                  <PencilEdit01Icon className="size-3.5" />
+                </Button>
+              ) : (
+                <span className="flex items-center gap-1">
+                  <UserIcon className="h-3.5 w-3.5" />
+                  <span className="font-medium text-foreground">{sale.clientName}</span>
+                </span>
+              )}
               <span>Creada el {createdAtLabel}</span>
             </div>
           )}
         </DrawerHeader>
+
+        {isCancelled && pending.length > 0 && (
+          <div className="px-6 pb-3">
+            <Alert variant="warning">
+              <AlertDescription>{pending.map((text) => <p key={text}>{text}</p>)}</AlertDescription>
+            </Alert>
+          </div>
+        )}
 
         {sale && target ? (
           <Tabs value={tab} onValueChange={(value) => setTab(value as string)} className="flex min-h-0 flex-1 flex-col gap-0">
@@ -248,13 +275,7 @@ export function SaleDetailsDrawer({ sale, open, onOpenChange }: SaleDetailsDrawe
 
             <TabsPanel value="pagos" className="flex min-h-0 flex-col">
               <DrawerPanel className="overflow-y-auto !pt-4">
-                {sale.status === "Cancelada" ? (
-                  <p className="rounded-lg border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
-                    Venta anulada: no se pueden registrar pagos.
-                  </p>
-                ) : (
-                  <OrderPaymentsPanel entityId={sale._id} entityType="sale" payments={payments} saldo={balance} layout="inline" />
-                )}
+                <OrderPaymentsPanel entityId={sale._id} entityType="sale" payments={payments} saldo={balance} readOnly={isCancelled} />
               </DrawerPanel>
             </TabsPanel>
           </Tabs>
@@ -265,21 +286,25 @@ export function SaleDetailsDrawer({ sale, open, onOpenChange }: SaleDetailsDrawe
         {sale && (
           <DrawerFooter className="border-t py-3">
             <FinancialSummaryFooter layout="inline" showTax subtotal={subtotal} iva={iva} balance={balance} taxRate={taxRate}>
-              <Menu>
-                <MenuTrigger render={<Button type="button" variant="ghost" size="icon" aria-label="Más acciones" className="text-muted-foreground" />}>
-                  <MoreHorizontalIcon className="size-5" />
-                </MenuTrigger>
-                <MenuPopup align="start" side="top">
-                  {sale.status === "Pendiente" && (
-                    <MenuItem onClick={() => setConfirm("cancel")}>
-                      <Cancel01Icon /> Anular venta
-                    </MenuItem>
-                  )}
-                  <MenuItem variant="destructive" onClick={() => setConfirm("delete")}>
-                    <Delete02Icon /> Eliminar venta
-                  </MenuItem>
-                </MenuPopup>
-              </Menu>
+              {(!isCancelled || canDelete) && (
+                <Menu>
+                  <MenuTrigger render={<Button type="button" variant="ghost" size="icon" aria-label="Más acciones" className="text-muted-foreground" />}>
+                    <MoreHorizontalIcon className="size-5" />
+                  </MenuTrigger>
+                  <MenuPopup align="start" side="top">
+                    {!isCancelled && (
+                      <MenuItem onClick={() => setConfirm("cancel")}>
+                        <Cancel01Icon /> Anular venta
+                      </MenuItem>
+                    )}
+                    {canDelete && (
+                      <MenuItem variant="destructive" onClick={() => setConfirm("delete")}>
+                        <Delete02Icon /> Eliminar venta
+                      </MenuItem>
+                    )}
+                  </MenuPopup>
+                </Menu>
+              )}
 
               <div className="w-28">
                 {/* Un solo botón: el menú ofrece A4 y ticket */}
@@ -291,7 +316,7 @@ export function SaleDetailsDrawer({ sale, open, onOpenChange }: SaleDetailsDrawe
                   orgId={sale.orgId}
                   sourceType="venta"
                   sourceId={sale._id}
-                  label={`Venta #${sale.number ?? "S/N"}`}
+                  label={`Venta ${number}`}
                   summary={[
                     { label: "Total", value: money.format(total) },
                   ]}
@@ -316,6 +341,17 @@ export function SaleDetailsDrawer({ sale, open, onOpenChange }: SaleDetailsDrawe
           </DrawerFooter>
         )}
 
+        <Dialog open={changingClient} onOpenChange={setChangingClient}>
+          <DialogPopup className={`sm:max-w-md ${creatingClient ? "pointer-events-none !opacity-0" : ""}`}>
+            <DialogHeader>
+              <DialogTitle>Cambiar cliente</DialogTitle>
+            </DialogHeader>
+            <DialogPanel>
+              {changingClient && <ClientPicker onPick={handleClientChange} onCreating={setCreatingClient} />}
+            </DialogPanel>
+          </DialogPopup>
+        </Dialog>
+
         <AlertDialog open={confirm !== null} onOpenChange={(next) => !next && setConfirm(null)}>
           <AlertDialogPopup>
             <AlertDialogHeader>
@@ -325,7 +361,7 @@ export function SaleDetailsDrawer({ sale, open, onOpenChange }: SaleDetailsDrawe
                   ? "Esta acción es irreversible. Se eliminará el registro junto con todos sus ítems y pagos."
                   : confirm === "reopen"
                     ? "La venta volverá a «Pendiente» y se podrá editar de nuevo."
-                    : "La venta quedará anulada y los productos de inventario volverán al almacén."}
+                    : ["La venta quedará anulada y los productos de inventario volverán al almacén.", ...pending].join(" ")}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

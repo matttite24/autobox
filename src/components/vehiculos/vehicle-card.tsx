@@ -26,7 +26,7 @@ const ACTIVE_TINT: Record<string, string> = {
   Entregado: "bg-primary/8",
 };
 
-export type VehicleSummary = FunctionReturnType<typeof api.vehicles.listSummary>[number];
+export type VehicleSummary = FunctionReturnType<typeof api.vehicles.page>["rows"][number];
 
 /** Kilómetros que faltan para el próximo servicio; negativo si ya se pasó. */
 export function kmToService(vehicle: Pick<VehicleSummary, "mileage" | "nextMileage">) {
@@ -47,12 +47,14 @@ export function VehicleCard({
   vehicle,
   onOpen,
   onOpenOrder,
+  onNewOrder,
   onEdit,
   onDelete,
 }: {
   vehicle: VehicleSummary;
   onOpen: (vehicle: VehicleSummary) => void;
   onOpenOrder: (orderId: string) => void;
+  onNewOrder: (vehicle: VehicleSummary) => void;
   onEdit: (vehicle: VehicleSummary) => void;
   onDelete: (vehicle: VehicleSummary) => void;
 }) {
@@ -110,13 +112,20 @@ export function VehicleCard({
           >
             <span className={cn("size-2 shrink-0 rounded-full", ORDER_STATUS_ACCENT[vehicle.active.status] ?? "bg-muted-foreground")} aria-hidden="true" />
             <span className="font-medium">{ORDER_STATUS_LABELS[vehicle.active.status] ?? vehicle.active.status}</span>
-            <span className="text-muted-foreground">ORD-{String(vehicle.active.number ?? 0).padStart(4, "0")}</span>
+            <span className="text-muted-foreground">#{vehicle.active.number ?? "?"}</span>
             {vehicle.active.estimatedDeliveryDate && (
               <span className="ml-auto truncate text-xs text-muted-foreground">Entrega {formatDelivery(vehicle.active.estimatedDeliveryDate)}</span>
             )}
           </button>
         ) : (
-          <span className="text-muted-foreground">Sin orden activa</span>
+          <span className="flex w-full items-center justify-between gap-2">
+            <span className="text-muted-foreground">Sin orden activa</span>
+            {vehicle.clientId && (
+              <Button type="button" size="xs" variant="outline" className="relative z-10 bg-card" onClick={() => onNewOrder(vehicle)}>
+                Nueva orden
+              </Button>
+            )}
+          </span>
         )}
       </div>
 

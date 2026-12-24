@@ -56,7 +56,7 @@ export function StartRepairDialog({ orderId, open, onOpenChange, onConfirm }: St
           <AlertDialogTitle>¿Iniciar reparación?</AlertDialogTitle>
           <AlertDialogDescription>
             A partir de este momento los repuestos y productos añadidos a la orden se descontarán del inventario
-            automáticamente. Esta acción no se puede deshacer sin anular la orden.
+            automáticamente. Si regresas la orden a Recepción, vuelven al almacén.
           </AlertDialogDescription>
         </AlertDialogHeader>
 

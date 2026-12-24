@@ -5,6 +5,7 @@ import { requireOrgAccess, requireDocAccess } from "./access";
 import * as money from "./lib/money";
 import { isLiveTransaction } from "./lib/transactions";
 import { applyStockDelta, checkStock, type StockItem } from "./lib/stock";
+import { searchMatcher } from "./lib/searchText";
 import { docLabel } from "./lib/stockMovement";
 
 const saleOrigin = (sale: { _id: string; number?: number }) => ({ source: "venta" as const, sourceId: String(sale._id), sourceLabel: docLabel("VTA", sale.number) });
@@ -27,52 +28,97 @@ async function getSaleTotals(
   return { subtotal, tax, total, paid, balance: money.sub(total, paid) };
 }
 
-export const get = query({
-  args: { orgId: v.id("organizations") },
+const HISTORY_SCAN = 4000;
+
+/** Factura emitida o en camino: la venta ya no se reabre, no cambia ni se elimina. */
+const invoiced = (sale: Pick<Doc<"sales">, "facturacionStatus">) =>
+  sale.facturacionStatus === "enviada" || sale.facturacionStatus === "enviando";
+
+const saleNumber = (sale: { number?: number }) => docLabel("VTA", sale.number);
+
+/**
+ * Lista de ventas por páginas. Revisa todas, sin ocultar las antiguas, pero solo completa y envía las filas que se ven.
+ */
+export const history = query({
+  args: {
+    orgId: v.id("organizations"),
+    status: v.union(v.literal("Todas"), v.literal("Pendiente"), v.literal("Completada"), v.literal("SinFacturar"), v.literal("Cancelada")),
+    search: v.string(),
+    from: v.optional(v.number()),
+    to: v.optional(v.number()),
+    page: v.number(),
+    size: v.number(),
+  },
   handler: async (ctx, args) => {
     await requireOrgAccess(ctx, args.orgId);
-    return await ctx.db
+    const all = await ctx.db
       .query("sales")
       .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
       .order("desc")
-      .take(1000);
-  },
-});
+      .take(HISTORY_SCAN);
 
-/** Filas resumidas para la lista: sin los ítems ni pagos completos, solo lo que la tabla necesita. */
-export const list = query({
-  args: { orgId: v.id("organizations") },
-  handler: async (ctx, args) => {
-    await requireOrgAccess(ctx, args.orgId);
+    const wanted = args.status === "SinFacturar" ? "Completada" : args.status;
+    let sales = wanted === "Todas" ? all : all.filter((sale) => sale.status === wanted);
+    if (args.status === "SinFacturar") sales = sales.filter((sale) => !invoiced(sale));
+    const { from, to } = args;
+    if (from !== undefined) sales = sales.filter((sale) => sale._creationTime >= from);
+    if (to !== undefined) sales = sales.filter((sale) => sale._creationTime < to);
+
+    if (args.search.trim()) {
+      const matches = searchMatcher(args.search);
+      sales = sales.filter((sale) =>
+        matches(saleNumber(sale), `#${sale.number ?? ""}`, sale.clientName, ...(sale.items ?? []).map((item) => item.description)),
+      );
+      // «5» también coincide con 50 o 500: la venta con ese número exacto va primero
+      const exact = Number(args.search.trim().replace(/^(#|vta-?)/i, ""));
+      sales.sort((a, b) => Number(b.number === exact) - Number(a.number === exact));
+    }
+
+    const size = Math.min(Math.max(1, Math.floor(args.size)), 200);
+    const page = Math.min(Math.max(1, Math.floor(args.page)), Math.max(1, Math.ceil(sales.length / size)));
     const settings = await ctx.db
       .query("organization_settings")
       .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
       .first();
     const taxRate = settings?.taxRate ?? 15;
-    const sales = await ctx.db
-      .query("sales")
-      .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
-      .order("desc")
-      .take(1000);
-    // Un teléfono por cliente, para llamarlo desde la lista
-    const clientIds = [...new Set(sales.flatMap((sale) => (sale.clientId ? [sale.clientId] : [])))];
-    const phones = new Map(await Promise.all(clientIds.map(async (id) => [id, (await ctx.db.get(id))?.phone] as const)));
-    return sales.map((sale) => {
-      const { total } = money.withTax(money.sum((sale.items ?? []).map((item) => item.total)), taxRate);
-      const paid = money.sum((sale.payments ?? []).map((payment) => payment.amount));
-      return {
-        _id: sale._id,
-        _creationTime: sale._creationTime,
-        number: sale.number,
-        clientName: sale.clientName,
-        clientPhone: sale.clientId ? phones.get(sale.clientId) : undefined,
-        status: sale.status,
-        facturacionStatus: sale.facturacionStatus,
-        itemCount: (sale.items ?? []).length,
-        total,
-        balance: money.sub(total, paid),
-      };
-    });
+    const rows = await Promise.all(
+      sales.slice((page - 1) * size, page * size).map(async (sale) => {
+        const { total } = money.withTax(money.sum((sale.items ?? []).map((item) => item.total)), taxRate);
+        const paid = money.sum((sale.payments ?? []).map((payment) => payment.amount));
+        return {
+          _id: sale._id,
+          _creationTime: sale._creationTime,
+          number: sale.number,
+          clientName: sale.clientName,
+          // Un teléfono por fila, para llamar desde la lista
+          clientPhone: sale.clientId ? (await ctx.db.get(sale.clientId))?.phone : undefined,
+          status: sale.status,
+          facturacionStatus: sale.facturacionStatus,
+          facturacionLabel: sale.facturacionLabel,
+          total,
+          balance: money.sub(total, paid),
+        };
+      }),
+    );
+    return { rows, total: sales.length, page, capped: all.length === HISTORY_SCAN };
+  },
+});
+
+/** Cambia a nombre de quién está la venta, p. ej. para facturar una que salió como Consumidor Final. */
+export const updateClient = mutation({
+  args: { id: v.id("sales"), clientId: v.optional(v.id("clients")), clientName: v.string() },
+  handler: async (ctx, args) => {
+    const { doc: sale } = await requireDocAccess(ctx, "sales", args.id);
+    if (sale.status === "Cancelada") throw new ConvexError("La venta está anulada.");
+    if (invoiced(sale)) throw new ConvexError("La venta ya tiene factura: no se puede cambiar el cliente.");
+    let clientName = args.clientName.trim();
+    if (args.clientId) {
+      const client = await ctx.db.get(args.clientId);
+      if (!client || client.orgId !== sale.orgId) throw new ConvexError("El cliente no pertenece a esta organización.");
+      clientName = client.name;
+    }
+    if (!clientName) throw new ConvexError("Ingresa el nombre del cliente.");
+    await ctx.db.patch(args.id, { clientId: args.clientId, clientName, updatedAt: Date.now() });
   },
 });
 
@@ -148,6 +194,9 @@ export const updateStatus = mutation({
         throw new ConvexError(`No se puede cerrar la venta: saldo pendiente de ${money.format(balance)}.`);
       }
     }
+    if (args.status === "Pendiente" && invoiced(sale)) {
+      throw new ConvexError("La venta ya tiene factura: no se puede reabrir.");
+    }
     const wasCancelled = sale.status === "Cancelada";
     const isCancelling = args.status === "Cancelada";
     if (isCancelling && !wasCancelled) {
@@ -180,6 +229,8 @@ export const updateItems = mutation({
   handler: async (ctx, args) => {
     const { doc: sale } = await requireDocAccess(ctx, "sales", args.id);
     if (!sale) throw new ConvexError("Venta no encontrada");
+    if (sale.status !== "Pendiente") throw new ConvexError("Solo se pueden cambiar los productos de una venta pendiente.");
+    if (invoiced(sale)) throw new ConvexError("La venta ya tiene factura: no se pueden cambiar sus productos.");
     for (const item of args.items) {
       if (!Number.isFinite(item.quantity) || item.quantity <= 0) {
         throw new ConvexError(`Cantidad inválida en "${item.description}".`);
@@ -230,6 +281,9 @@ export const updatePayments = mutation({
   handler: async (ctx, args) => {
     const { doc: sale } = await requireDocAccess(ctx, "sales", args.id);
     if (!sale) throw new ConvexError("Venta no encontrada");
+    if (sale.status === "Cancelada") {
+      throw new ConvexError("Venta anulada: sus pagos quedan como constancia. Registra la devolución en Finanzas.");
+    }
     const previousPayments = sale.payments ?? [];
     const nextPayments = args.payments;
     const previousIds = new Set(previousPayments.map((payment) => payment.id));
@@ -286,7 +340,7 @@ export const updatePayments = mutation({
         flow: "Ingreso",
         method: payment.method,
         amount: payment.amount,
-        description: `Cobro de venta #${sale.number?.toString().padStart(4, "0") ?? "—"}`,
+        description: `Cobro de venta ${saleNumber(sale)}`,
         source: "Venta",
         sourceModule: "ventas",
         sourceId: String(sale._id),
@@ -307,6 +361,10 @@ export const remove = mutation({
   handler: async (ctx, args) => {
     const { doc: sale } = await requireDocAccess(ctx, "sales", args.id);
     if (!sale) throw new ConvexError("Venta no encontrada");
+    if (invoiced(sale)) throw new ConvexError("La venta tiene factura: no se puede eliminar, solo anular.");
+    if (sale.status === "Cancelada" && (sale.payments ?? []).length > 0) {
+      throw new ConvexError("Venta anulada con cobros: se conserva como constancia.");
+    }
     const txs = await ctx.db
       .query("finance_transactions")
       .withIndex("by_org_and_sourceModule", (q) =>

@@ -3,6 +3,7 @@ import { creditDay } from "./lib/credit";
 import { ecuadorDayStart } from "./lib/dates";
 import { v, ConvexError } from "convex/values";
 import { listSymptoms, remapMarks } from "./lib/symptoms";
+import { searchMatcher } from "./lib/searchText";
 import { itemChanges, logOrder, reasonChanges, STATUS_NAMES, type LogEntry } from "./lib/orderLog";
 import { mutation, query } from "./_generated/server";
 import { api } from "./_generated/api";
@@ -108,7 +109,8 @@ async function withDetails(ctx: QueryCtx, orders: Doc<"work_orders">[]) {
 
 /** Tope de órdenes por estado en el tablero y de registros en el historial. */
 const MAX_PER_STATUS = MAX_ORDERS_PER_STATUS;
-const MAX_HISTORY = 500;
+/** Tope de seguridad por lectura del historial: muy por encima de lo que acumula un taller en años. */
+const HISTORY_SCAN = 4000;
 
 /** Tablero kanban: órdenes activas, acotadas por estado y de más reciente a más antigua. */
 export const getActive = query({
@@ -149,35 +151,103 @@ export const getActive = query({
   },
 });
 
-/** Historial: órdenes cerradas o anuladas y cotizaciones, acotado a los registros más recientes. */
-export const getHistory = query({
+/** Cuándo se cerró la orden (las cotizaciones, cuándo se crearon): ordena y filtra el historial. */
+const historyDate = (order: Doc<"work_orders">) =>
+  order.kind === "cotizacion" ? order._creationTime : (order.statusChangedAt ?? order.updatedAt ?? order._creationTime);
+
+/**
+ * Historial de órdenes (cerradas o anuladas) o cotizaciones. Revisa todas, sin ocultar las antiguas, pero solo
+ * completa con cliente y vehículo, y envía, la página que se ve.
+ */
+export const history = query({
   args: {
     orgId: v.id("organizations"),
+    view: v.union(v.literal("historial"), v.literal("cotizaciones")),
+    status: v.union(v.literal("Todas"), v.literal("Completada"), v.literal("SinFacturar"), v.literal("Credito"), v.literal("Cancelada")),
+    search: v.string(),
+    from: v.optional(v.number()),
+    to: v.optional(v.number()),
+    page: v.number(),
+    size: v.number(),
   },
   handler: async (ctx, args) => {
     await requireOrgAccess(ctx, args.orgId);
-    const [completed, cancelled, quotes] = await Promise.all([
+    const byStatus = (status: "Completada" | "Cancelada") =>
       ctx.db
         .query("work_orders")
-        .withIndex("by_org_and_status", (q) => q.eq("orgId", args.orgId).eq("status", "Completada"))
+        .withIndex("by_org_and_status", (q) => q.eq("orgId", args.orgId).eq("status", status))
         .order("desc")
-        .take(MAX_HISTORY),
-      ctx.db
-        .query("work_orders")
-        .withIndex("by_org_and_status", (q) => q.eq("orgId", args.orgId).eq("status", "Cancelada"))
-        .order("desc")
-        .take(MAX_HISTORY),
-      ctx.db
-        .query("work_orders")
-        .withIndex("by_org_and_kind", (q) => q.eq("orgId", args.orgId).eq("kind", "cotizacion"))
-        .order("desc")
-        .take(MAX_HISTORY),
-    ]);
+        .take(HISTORY_SCAN);
 
-    const unique = new Map<Id<"work_orders">, Doc<"work_orders">>();
-    for (const order of [...completed, ...cancelled, ...quotes]) unique.set(order._id, order);
-    const orders = [...unique.values()].sort((a, b) => b._creationTime - a._creationTime);
-    return await withDetails(ctx, orders);
+    let lists: Doc<"work_orders">[][];
+    if (args.view === "cotizaciones") {
+      lists = [
+        await ctx.db
+          .query("work_orders")
+          .withIndex("by_org_and_kind", (q) => q.eq("orgId", args.orgId).eq("kind", "cotizacion"))
+          .order("desc")
+          .take(HISTORY_SCAN),
+      ];
+    } else if (args.status === "Credito") {
+      // Las deudas a crédito sin pagar tienen su propio índice: se encuentran aunque sean muy antiguas
+      lists = [
+        await ctx.db
+          .query("work_orders")
+          .withIndex("by_org_credit", (q) => q.eq("orgId", args.orgId).eq("credit.paidAt", undefined).gte("credit.dueDate", 0))
+          .take(HISTORY_SCAN),
+      ];
+    } else {
+      const statuses =
+        args.status === "Todas" ? (["Completada", "Cancelada"] as const)
+        : args.status === "Cancelada" ? (["Cancelada"] as const)
+        : (["Completada"] as const);
+      lists = await Promise.all(statuses.map(byStatus));
+    }
+
+    let orders = lists.flat();
+    if (args.view === "historial") {
+      orders = orders.filter((order) => order.kind !== "cotizacion" && (order.status === "Completada" || order.status === "Cancelada"));
+      if (args.status === "SinFacturar") {
+        orders = orders.filter((order) => order.facturacionStatus !== "enviada" && order.facturacionStatus !== "enviando");
+      }
+    }
+    const { from, to } = args;
+    if (from !== undefined) orders = orders.filter((order) => historyDate(order) >= from);
+    if (to !== undefined) orders = orders.filter((order) => historyDate(order) < to);
+    orders.sort((a, b) => historyDate(b) - historyDate(a));
+
+    if (args.search.trim()) {
+      const matches = searchMatcher(args.search);
+      const prefix = args.view === "cotizaciones" ? "COT" : "ORD";
+      // La búsqueda mira el cliente y el vehículo, así que aquí sí se leen los de todas
+      const found = await withDetails(ctx, orders);
+      orders = orders.filter((_, i) => {
+        const order = found[i];
+        return matches(
+          `#${order.number ?? ""}`,
+          `${prefix}-${String(order.number ?? 0).padStart(4, "0")}`,
+          order.clientName,
+          order.vehicleData?.make,
+          order.vehicleData?.model,
+          order.vehicleData?.plate,
+          order.vehicleData ? undefined : order.vehicle,
+          order.symptoms || order.issue,
+          ...(order.items ?? []).map((item) => item.description),
+        );
+      });
+      // «#5» también coincide con #50 o #500: la orden con ese número exacto va primero
+      const exact = Number(args.search.trim().replace(/^#/, ""));
+      orders.sort((a, b) => Number(b.number === exact) - Number(a.number === exact));
+    }
+
+    const size = Math.min(Math.max(1, Math.floor(args.size)), 200);
+    const page = Math.min(Math.max(1, Math.floor(args.page)), Math.max(1, Math.ceil(orders.length / size)));
+    return {
+      rows: await withDetails(ctx, orders.slice((page - 1) * size, page * size)),
+      total: orders.length,
+      page,
+      capped: lists.some((list) => list.length === HISTORY_SCAN),
+    };
   },
 });
 
@@ -309,22 +379,6 @@ export const getById = query({
   },
 });
 
-export const getByVehicle = query({
-  args: {
-    orgId: v.id("organizations"),
-    vehicleId: v.id("vehicles"),
-  },
-  handler: async (ctx, args) => {
-    await requireOrgAccess(ctx, args.orgId);
-    await assertOrgRefs(ctx, args.orgId, { vehicleId: args.vehicleId });
-    return await ctx.db
-      .query("work_orders")
-      .withIndex("by_org_and_vehicle", (q) => q.eq("orgId", args.orgId).eq("vehicleId", args.vehicleId))
-      .order("desc")
-      .take(MAX_HISTORY);
-  },
-});
-
 export const create = mutation({
   args: {
     orgId: v.id("organizations"),
@@ -452,10 +506,21 @@ export const updateStatus = mutation({
     if (args.estimatedDeliveryDate !== undefined) patch.estimatedDeliveryDate = args.estimatedDeliveryDate;
 
     await ctx.db.patch(args.id, patch);
+    const pending: LogEntry[] = [];
+    if (args.status === "Cancelada" && order.status !== "Cancelada") {
+      const paid = money.sum((order.payments ?? []).map((payment) => payment.amount));
+      if (money.compare(paid, 0) > 0) {
+        pending.push({ kind: "dato", text: `Anulada con cobros por ${money.format(paid)}: la devolución se hace a mano y se registra en Finanzas` });
+      }
+      if (order.facturacionStatus === "enviada" || order.facturacionStatus === "enviando") {
+        pending.push({ kind: "dato", text: "Anulada estando facturada: falta anular la factura en el SRI o emitir una nota de crédito" });
+      }
+    }
     await logOrder(ctx, order, [
       ...(args.status !== order.status ? [{ kind: "estado" as const, text: `Estado: ${STATUS_NAMES[order.status]} → ${STATUS_NAMES[args.status]}` }] : []),
       ...(creditLog ? [{ kind: "dato" as const, text: creditLog }] : []),
       ...(await assignmentChanges(ctx, order, args)),
+      ...pending,
     ]);
   },
 });
@@ -579,7 +644,7 @@ export const updateDetails = mutation({
   args: {
     id: v.id("work_orders"),
     clientId: v.id("clients"),
-    vehicleId: v.id("vehicles"),
+    vehicleId: v.optional(v.id("vehicles")),
     symptoms: v.string(),
     inspection: v.string(),
     mileage: v.optional(v.number()),
@@ -587,17 +652,19 @@ export const updateDetails = mutation({
   },
   handler: async (ctx, args) => {
     const { doc: order } = await requireDocAccess(ctx, "work_orders", args.id);
+    if (!args.vehicleId && order.kind !== "cotizacion") throw new ConvexError("La orden necesita un vehículo.");
     await assertOrgRefs(ctx, order.orgId, { clientId: args.clientId, vehicleId: args.vehicleId });
     await claimVehicle(ctx, args.vehicleId, args.clientId);
     const { id, ...data } = args;
     
     await ctx.db.patch(id, {
       ...data,
+      vehicleId: data.vehicleId,
       ...movedMarks(order, data.symptoms),
       updatedAt: Date.now(),
     });
 
-    if (data.mileage !== undefined || data.nextMileage !== undefined) {
+    if (data.vehicleId && (data.mileage !== undefined || data.nextMileage !== undefined)) {
       const vehicleUpdates: VehicleUpdate = {};
       if (data.mileage !== undefined) vehicleUpdates.mileage = data.mileage;
       if (data.nextMileage !== undefined) vehicleUpdates.nextMileage = data.nextMileage;
@@ -607,8 +674,8 @@ export const updateDetails = mutation({
     const changes: LogEntry[] = [];
     if (data.clientId !== order.clientId) changes.push({ kind: "dato", text: `Cliente cambiado a ${(await ctx.db.get(data.clientId))?.name}` });
     if (data.vehicleId !== order.vehicleId) {
-      const vehicle = await ctx.db.get(data.vehicleId);
-      changes.push({ kind: "dato", text: `Vehículo cambiado a ${[vehicle?.make, vehicle?.model, vehicle?.plate].filter(Boolean).join(" ")}` });
+      const vehicle = data.vehicleId ? await ctx.db.get(data.vehicleId) : null;
+      changes.push({ kind: "dato", text: vehicle ? `Vehículo cambiado a ${[vehicle.make, vehicle.model, vehicle.plate].filter(Boolean).join(" ")}` : "Se quitó el vehículo" });
     }
     changes.push(...reasonChanges(order.symptoms || order.issue || "", data.symptoms));
     if (data.inspection !== (order.inspection ?? "")) changes.push({ kind: "dato", text: "Se editó la inspección inicial" });
@@ -731,6 +798,9 @@ export const updatePayments = mutation({
   handler: async (ctx, args) => {
     const { doc: order } = await requireDocAccess(ctx, "work_orders", args.id);
     if (!order) throw new ConvexError("Orden no encontrada");
+    if (order.status === "Cancelada") {
+      throw new ConvexError("La orden está anulada: sus cobros quedan como constancia. Registra la devolución en Finanzas.");
+    }
     const previousPayments = order.payments ?? [];
     const nextPayments = args.payments;
     const previousById = new Map(previousPayments.map((payment) => [payment.id, payment]));
@@ -861,7 +931,9 @@ export const convertToOrden = mutation({
     const { doc: cotizacion } = await requireDocAccess(ctx, "work_orders", args.id);
     if (!cotizacion) throw new ConvexError("Cotización no encontrada");
     if (cotizacion.kind !== "cotizacion") throw new ConvexError("Este documento ya es una ODT");
-    await ctx.db.patch(args.id, { kind: "orden", updatedAt: Date.now() });
+    if (!cotizacion.vehicleId) throw new ConvexError("Añade el vehículo antes de convertirla en orden de trabajo.");
+    const now = Date.now();
+    await ctx.db.patch(args.id, { kind: "orden", statusChangedAt: now, updatedAt: now });
     await logOrder(ctx, cotizacion, [{ kind: "estado", text: "La cotización pasó a orden de trabajo" }]);
     return args.id;
   },
@@ -876,6 +948,10 @@ export const remove = mutation({
     if (!order) throw new ConvexError("Orden no encontrada");
     if (order.facturacionStatus === "enviada" || order.facturacionStatus === "enviando") {
       throw new ConvexError("No se puede eliminar una orden facturada o en proceso de facturación.");
+    }
+    // Eliminarla reversaría los cobros: si la devolución ya se registró a mano, saldría dos veces
+    if (order.status === "Cancelada" && (order.payments?.length ?? 0) > 0) {
+      throw new ConvexError("La orden anulada tiene cobros: se conserva como constancia y no se puede eliminar.");
     }
     const txs = await ctx.db
       .query("finance_transactions")

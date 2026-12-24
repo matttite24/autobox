@@ -17,6 +17,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { toastManager } from "@/components/ui/toast";
+import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 import { Alert01Icon, Delete02Icon, PencilEdit01Icon } from "hugeicons-react";
 
 interface OrderMileagePanelProps {
@@ -53,8 +54,8 @@ export function OrderMileagePanel({ orderId, currentMileage, nextMileage, disabl
       await updateMileage({ id: orderId, mileage: parsedCurrent, nextMileage: parsedNext });
       toastManager.add({ type: "success", title: "Actualizado", description: "Kilometraje guardado exitosamente." });
       setIsEditingCurrent(false);
-    } catch {
-      toastManager.add({ type: "error", title: "Error", description: "No se pudo actualizar el kilometraje." });
+    } catch (error) {
+      toastManager.add({ type: "error", title: "No se pudo actualizar el kilometraje", description: errorMessage(error, "Inténtalo de nuevo.") });
     }
   };
 
@@ -64,8 +65,8 @@ export function OrderMileagePanel({ orderId, currentMileage, nextMileage, disabl
       setNewNextMileage("");
       setConfirmDeleteOpen(false);
       toastManager.add({ type: "success", title: "Eliminado", description: "Recordatorio removido." });
-    } catch {
-      toastManager.add({ type: "error", title: "Error", description: "No se pudo eliminar el recordatorio." });
+    } catch (error) {
+      toastManager.add({ type: "error", title: "No se pudo eliminar el recordatorio", description: errorMessage(error, "Inténtalo de nuevo.") });
     }
   };
 

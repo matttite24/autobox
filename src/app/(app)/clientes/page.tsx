@@ -1,6 +1,8 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
+import type { Id } from "@convex/_generated/dataModel";
+import { useQuery } from "convex-helpers/react/cache";
 import { useOrg } from "@/components/providers/org-provider";
 import { ClienteForm, ClientDoc } from "@/components/clientes/cliente-form";
 import { ClientDetailsSheet } from "@/components/clientes/client-details-sheet";
@@ -18,7 +20,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { AppHeader } from "@/components/app-header";
 import { useNewShortcut } from "@/hooks/use-new-shortcut";
-import { usePagination } from "@/hooks/use-pagination";
+import { usePageSize } from "@/hooks/use-page-size";
 import { PaginationBar } from "@/components/pagination-bar";
 import { useDebounce } from "@/hooks/use-debounce";
 import { useStableQuery } from "@/hooks/use-stable-query";
@@ -45,40 +47,42 @@ export default function ClientesPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const debouncedSearchTerm = useDebounce(searchTerm);
 
-  // Búsqueda y tipo se resuelven en el servidor (sin tildes ni mayúsculas)
-  const allClients = useStableQuery(
-    api.clients.get,
+  const [pageSize] = usePageSize(20);
+  const [pageState, setPageState] = useState({ key: "", page: 1 });
+  // Cambiar la búsqueda o el tipo vuelve a la primera página
+  const key = JSON.stringify([debouncedSearchTerm, typeFilter, pageSize]);
+  if (pageState.key !== key) setPageState({ key, page: 1 });
+  // Búsqueda, tipo y páginas se resuelven en el servidor (sin tildes ni mayúsculas)
+  const result = useStableQuery(
+    api.clients.page,
     orgId
-      ? { orgId, type: typeFilter === "Todos" ? undefined : typeFilter, searchTerm: debouncedSearchTerm.trim() || undefined }
+      ? { orgId, type: typeFilter === "Todos" ? undefined : typeFilter, search: debouncedSearchTerm, page: pageState.key === key ? pageState.page : 1, size: pageSize }
       : "skip",
-  ) as ClientDoc[] | undefined;
-  const clients = allClients;
+  );
+  const clients = result?.rows as ClientDoc[] | undefined;
+  const total = result?.total ?? 0;
+  const page = result?.page ?? 1;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const setPage = (next: number) => setPageState({ key, page: next });
   const filtering = Boolean(debouncedSearchTerm.trim() || typeFilter !== "Todos");
 
   const searchParams = useSearchParams();
   const router = useRouter();
-  const clientId = searchParams.get("clientId");
   const isNew = searchParams.get("new") === "1";
-  const [selectedClient, setSelectedClient] = useState<ClientDoc | null>(null);
   const [newFormOpen, setNewFormOpen] = useState(() => isNew);
-
-  const selectedClientFromQuery = allClients?.find((c) => c._id === clientId) ?? null;
-  const activeClient = selectedClient ?? selectedClientFromQuery;
+  // Se guarda el id y no la persona: el perfil muestra siempre los datos actuales
+  const [profileId, setProfileId] = useState<Id<"clients"> | null>(null);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const profile = useQuery(api.clients.getById, profileId ? { id: profileId } : "skip");
+  const openProfile = (id: Id<"clients">) => { setProfileId(id); setProfileOpen(true); };
 
   useEffect(() => {
-    if (isNew) {
-      queueMicrotask(() => setNewFormOpen(true));
-      router.replace("/clientes", { scroll: false });
-      return;
-    }
-    if (clientId) {
-      if (!allClients) return; // wait for clients to load before clearing URL
-      router.replace("/clientes", { scroll: false });
-    }
-  }, [clientId, isNew, allClients, router]);
+    if (!isNew) return;
+    queueMicrotask(() => setNewFormOpen(true));
+    router.replace("/clientes", { scroll: false });
+  }, [isNew, router]);
 
   useNewShortcut(() => setNewFormOpen(true));
-  const { page, setPage, totalPages, paginatedItems: pagedClients, total } = usePagination(clients, 20, [debouncedSearchTerm, typeFilter]);
 
   return (
     <div className="flex flex-col h-full w-full min-w-0 overflow-hidden">
@@ -108,11 +112,11 @@ export default function ClientesPage() {
             loading={clients === undefined}
             empty={clients?.length === 0 ? <p>{filtering ? "Sin coincidencias con los filtros actuales." : "Aún no hay personas registradas."}</p> : undefined}
           >
-            {(pagedClients ?? []).map((client) => (
+            {(clients ?? []).map((client) => (
               <MobileCard
                 key={client._id}
                 label={client.name}
-                onOpen={() => setSelectedClient(client)}
+                onOpen={() => openProfile(client._id)}
                 actions={client.phone ? <ContactActions phone={client.phone} name={client.name} /> : undefined}
               >
                 <p className="font-medium">{client.name}</p>
@@ -171,7 +175,7 @@ export default function ClientesPage() {
                 </TableCell>
               </TableRow>
             ) : (
-              (pagedClients ?? []).map((client) => (
+              (clients ?? []).map((client) => (
                 <TableRow
                   key={client._id}
                   className="cursor-pointer hover:bg-muted/50 transition-colors"
@@ -180,7 +184,7 @@ export default function ClientesPage() {
                     {/* El botón se estira sobre la fila: toda la fila abre el perfil y es operable con teclado */}
                     <button
                       type="button"
-                      onClick={() => setSelectedClient(client)}
+                      onClick={() => openProfile(client._id)}
                       aria-haspopup="dialog"
                       className="rounded-sm text-left outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/50"
                     >
@@ -215,14 +219,15 @@ export default function ClientesPage() {
           </div>
         </div>
         <div className="shrink-0 border-t bg-background px-6 py-4">
+          {result?.capped && <p className="pb-2 text-xs text-muted-foreground">Hay más personas de las que se pueden revisar a la vez. Usa el buscador.</p>}
           <PaginationBar page={page} totalPages={totalPages} onPageChange={setPage} total={total} pageSize={20} />
         </div>
       </main>
 
-      <ClientDetailsSheet 
-        client={activeClient} 
-        open={!!activeClient} 
-        onOpenChange={(open) => !open && setSelectedClient(null)} 
+      <ClientDetailsSheet
+        client={(profile as ClientDoc | null | undefined) ?? null}
+        open={profileOpen && profile !== null}
+        onOpenChange={setProfileOpen}
       />
     </div>
   );

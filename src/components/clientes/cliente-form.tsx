@@ -65,7 +65,7 @@ const ALL_ROLES: ClientRole[] = ["Cliente", "Proveedor", "Trabajador"];
 /** Datos con los que arranca un registro nuevo (p. ej. tomados de una factura). Solo se leen al montar el formulario. */
 export type ClientDefaults = Partial<Pick<ClientDoc, "name" | "documentId" | "company" | "address" | "email" | "phone">>;
 
-export function ClienteForm({ client, trigger, fixedType, defaults, open: openProp, onOpenChange }: { client?: ClientDoc, trigger?: React.ReactElement, fixedType?: ClientRole, defaults?: ClientDefaults, open?: boolean, onOpenChange?: (open: boolean) => void }) {
+export function ClienteForm({ client, trigger, fixedType, defaults, open: openProp, onOpenChange, onCreated }: { client?: ClientDoc, trigger?: React.ReactElement, fixedType?: ClientRole, defaults?: ClientDefaults, open?: boolean, onOpenChange?: (open: boolean) => void, onCreated?: (id: string) => void }) {
   const { orgId } = useOrg();
   const isEditing = !!client;
   const createClient = useMutation(api.clients.create);
@@ -76,10 +76,8 @@ export function ClienteForm({ client, trigger, fixedType, defaults, open: openPr
   const open = openProp !== undefined ? openProp : openInternal;
   const setOpen = (v: boolean) => { setOpenInternal(v); onOpenChange?.(v); };
 
-  const initialRoles = fixedType ? [fixedType] : effectiveRoles(client);
-
-  const [formData, setFormData] = useState({
-    roles: initialRoles as ClientRole[],
+  const fromClient = () => ({
+    roles: (fixedType ? [fixedType] : effectiveRoles(client)) as ClientRole[],
     name: client?.name || defaults?.name || "",
     documentId: client?.documentId || defaults?.documentId || "",
     email: client?.email || defaults?.email || "",
@@ -93,6 +91,13 @@ export function ClienteForm({ client, trigger, fixedType, defaults, open: openPr
     jobTitle: client?.jobTitle || "",
     employmentNotes: client?.employmentNotes || "",
   });
+  const [formData, setFormData] = useState(fromClient);
+  // Cada apertura parte de lo guardado: ni datos viejos ni lo que se escribió y se canceló
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setFormData(fromClient());
+  }
 
   const isTrabajador = formData.roles.includes("Trabajador");
 
@@ -139,23 +144,9 @@ export function ClienteForm({ client, trigger, fixedType, defaults, open: openPr
         toastManager.add({ type: "success", title: "Persona actualizada", description: "Los datos han sido guardados." });
       } else {
         if (!orgId) throw new Error("No organization selected");
-        await createClient({ ...normalizeForm(), orgId });
+        const id = await createClient({ ...normalizeForm(), orgId });
+        onCreated?.(id);
         toastManager.add({ type: "success", title: "Persona creada", description: "El registro ha sido guardado correctamente." });
-        setFormData({
-          roles: fixedType ? [fixedType] : ["Cliente"],
-          name: "",
-          documentId: "",
-          email: "",
-          phone: "",
-          company: "",
-          address: "",
-          notes: "",
-          baseSalary: "0",
-          employmentStatus: "Activo",
-          hireDate: "",
-          jobTitle: "",
-          employmentNotes: "",
-        });
       }
       setOpen(false);
     } catch (error) {

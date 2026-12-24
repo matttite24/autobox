@@ -18,18 +18,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Drawer,
-  DrawerClose,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerPanel,
-  DrawerPopup,
-  DrawerTitle,
-} from "@/components/ui/drawer";
 import { toastManager } from "@/components/ui/toast";
-import { Calendar01Icon, Delete02Icon, Tag01Icon } from "hugeicons-react";
+import { ConfirmDeleteButton } from "@/components/ui/confirm-delete-button";
+import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
+import { Calendar01Icon, Tag01Icon } from "hugeicons-react";
 import { useOrg } from "@/components/providers/org-provider";
 import * as money from "@convex/lib/money";
 
@@ -48,16 +40,11 @@ interface OrderPaymentsPanelProps {
   entityType?: "order" | "sale";
   payments?: OrderPayment[];
   saldo: number;
-  /** "inline": dos columnas dentro de una pestaña; "drawer": columna única con pie de botones. */
-  layout?: "inline" | "drawer";
+  /** Solo muestra los cobros (p. ej. los de una orden anulada). */
+  readOnly?: boolean;
 }
 
-interface OrderPaymentsDrawerProps extends Omit<OrderPaymentsPanelProps, "layout"> {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}
-
-export function OrderPaymentsPanel({ entityId, entityType = "order", payments, saldo, layout = "inline" }: OrderPaymentsPanelProps) {
+export function OrderPaymentsPanel({ entityId, entityType = "order", payments, saldo, readOnly = false }: OrderPaymentsPanelProps) {
   const { orgId } = useOrg();
   const updateOrderPayments = useMutation(api.work_orders.updatePayments);
   const updateSalePayments = useMutation(api.sales.updatePayments);
@@ -75,10 +62,13 @@ export function OrderPaymentsPanel({ entityId, entityType = "order", payments, s
     reference: ""
   });
 
+  const [saving, setSaving] = useState(false);
+
   const handleAddPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     const amountNum = Number(newPayment.amount) || 0;
-    if (amountNum <= 0) return;
+    // Mientras guarda no se acepta otro envío: duplicaría el movimiento
+    if (amountNum <= 0 || saving) return;
     if (newPayment.method === "Tarjeta" && !newPayment.networkId) {
       toastManager.add({
         type: "error",
@@ -108,6 +98,7 @@ export function OrderPaymentsPanel({ entityId, entityType = "order", payments, s
     
     const newPayments = [...paymentList, payment];
 
+    setSaving(true);
     try {
       if (isSale) {
         await updateSalePayments({
@@ -122,8 +113,10 @@ export function OrderPaymentsPanel({ entityId, entityType = "order", payments, s
       }
       toastManager.add({ type: "success", title: "Pago registrado", description: "El pago ha sido registrado." });
       setNewPayment({ amount: "", method: "Efectivo", bankId: "", networkId: "", reference: "" });
-    } catch {
-      toastManager.add({ type: "error", title: "Error", description: "No se pudo registrar el pago." });
+    } catch (error) {
+      toastManager.add({ type: "error", title: "No se pudo registrar el pago", description: errorMessage(error, "Inténtalo de nuevo.") });
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -145,8 +138,8 @@ export function OrderPaymentsPanel({ entityId, entityType = "order", payments, s
         });
       }
       toastManager.add({ type: "success", title: "Pago eliminado", description: "El pago fue removido exitosamente." });
-    } catch {
-      toastManager.add({ type: "error", title: "Error", description: "No se pudo eliminar el pago." });
+    } catch (error) {
+      toastManager.add({ type: "error", title: "No se pudo eliminar el pago", description: errorMessage(error, "Inténtalo de nuevo.") });
     }
   };
 
@@ -263,24 +256,22 @@ export function OrderPaymentsPanel({ entityId, entityType = "order", payments, s
                         <span className="font-medium text-sm">{money.format(payment.amount)}</span>
                           <span className="text-xs px-1.5 py-0.5 bg-muted rounded-sm text-muted-foreground">
                             {payment.method}
-                            {payment.method === "Tarjeta" && payment.networkId ? ` · ${payment.networkId}` : ""}
+                            {payment.method === "Tarjeta" && payment.networkId ? ` · ${paymentNetworks?.find((n) => n._id === payment.networkId)?.name ?? "Red"}` : ""}
+                            {payment.method === "Transferencia" && payment.bankId ? ` · ${banks?.find((b) => b._id === payment.bankId)?.name ?? "Banco"}` : ""}
                           </span>
                         </div>
                         <div className="flex items-center gap-2 mt-1 text-xs text-muted-foreground">
                           <span className="flex items-center gap-1"><Calendar01Icon className="h-3 w-3" /> {new Date(payment.date).toLocaleDateString()}</span>
                           {payment.reference && <span className="flex items-center gap-1 truncate max-w-[120px]" title={payment.reference}><Tag01Icon className="h-3 w-3" /> {payment.reference}</span>}
-                          {payment.bankId && <span className="rounded-full bg-muted px-1.5 py-0.5 text-3xs">Banco</span>}
                         </div>
                       </div>
-                      <Button 
-                        type="button"
-                        variant="ghost" 
-                        size="icon-sm" 
-                        className="h-7 w-7 text-destructive-foreground hover:bg-destructive/10 shrink-0"
-                        onClick={() => handleRemovePayment(payment.id)}
-                      >
-                        <Delete02Icon className="h-4 w-4" />
-                      </Button>
+                      {!readOnly && (
+                        <ConfirmDeleteButton
+                          className="shrink-0"
+                          label={`Eliminar el pago de ${money.format(payment.amount)}`}
+                          onConfirm={() => handleRemovePayment(payment.id)}
+                        />
+                      )}
                     </InsetPanel>
                   ))}
                 </div>
@@ -289,53 +280,21 @@ export function OrderPaymentsPanel({ entityId, entityType = "order", payments, s
     </>
   );
 
-  if (layout === "drawer") {
-    return (
-      <form onSubmit={handleAddPayment} className="flex flex-col flex-1 min-h-0">
-        <DrawerPanel className="grid gap-6">
-          {formFields}
-          {paymentList.length > 0 && <div className="border-t pt-4">{history}</div>}
-        </DrawerPanel>
+  const empty = (text: string) => (
+    <div className="rounded-lg border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">{text}</div>
+  );
 
-        <DrawerFooter>
-          <DrawerClose render={<Button type="button" variant="ghost" />}>Cancelar</DrawerClose>
-          <Button type="submit" disabled={(Number(newPayment.amount) || 0) <= 0 || transferNeedsBank || cardNeedsNetwork}>
-            Guardar
-          </Button>
-        </DrawerFooter>
-      </form>
-    );
-  }
+  if (readOnly) return paymentList.length > 0 ? history : empty("No se registraron pagos.");
 
   return (
     <div className="grid gap-8 lg:grid-cols-2">
       <form onSubmit={handleAddPayment} className="grid content-start gap-5">
         {formFields}
-        <Button type="submit" className="w-full" disabled={(Number(newPayment.amount) || 0) <= 0 || transferNeedsBank || cardNeedsNetwork}>
+        <Button type="submit" className="w-full" loading={saving} disabled={(Number(newPayment.amount) || 0) <= 0 || transferNeedsBank || cardNeedsNetwork}>
           Registrar pago
         </Button>
       </form>
-      <div>
-        {paymentList.length > 0 ? history : (
-          <div className="rounded-lg border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
-            Aún no hay pagos registrados.
-          </div>
-        )}
-      </div>
+      <div>{paymentList.length > 0 ? history : empty("Aún no hay pagos registrados.")}</div>
     </div>
-  );
-}
-
-export function OrderPaymentsDrawer({ open, onOpenChange, ...panelProps }: OrderPaymentsDrawerProps) {
-  return (
-    <Drawer position="right" open={open} onOpenChange={onOpenChange}>
-      <DrawerPopup variant="straight" className="max-w-md">
-        <DrawerHeader>
-          <DrawerTitle>Registrar Pago</DrawerTitle>
-          <DrawerDescription>Agrega un nuevo pago para esta orden.</DrawerDescription>
-        </DrawerHeader>
-        <OrderPaymentsPanel {...panelProps} layout="drawer" />
-      </DrawerPopup>
-    </Drawer>
   );
 }
