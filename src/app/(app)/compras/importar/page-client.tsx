@@ -57,7 +57,7 @@ export default function PurchaseXmlImportPage() {
 
   // Del catálogo solo bajan los productos con los códigos de la factura
   const codes = useMemo(
-    () => (parsed?.invoice.lines ?? []).flatMap((line) => [...(line.code ? [line.code.toUpperCase()] : []), ...codesInText(line.description)]),
+    () => (parsed?.invoice.lines ?? []).flatMap((line) => [...[line.code || line.auxCode].filter(Boolean).map((c) => c.toUpperCase()), ...codesInText(line.description)]),
     [parsed],
   );
   const byCode = useStableQuery(api.inventory.byCodes, orgId && parsed ? { orgId, codes } : "skip");
@@ -81,14 +81,15 @@ export default function PurchaseXmlImportPage() {
     const unique = (key: string) => (byKey.get(key)?.length === 1 ? byKey.get(key)![0] : undefined);
     const unknownVat = new Set<number>();
     const items = invoice.lines.map((line) => {
-      const keys = [...(line.code ? [line.code.toUpperCase()] : []), ...codesInText(line.description)];
+      const code = line.code || line.auxCode;
+      const keys = [...(code ? [code.toUpperCase()] : []), ...codesInText(line.description)];
       const unitCost = money.round(money.fromCents(line.unitCents));
       const { vat, known } = vatFromRate(line.vat, settings.taxRate ?? 15, settings.zeroTaxRate ?? 0);
       if (!known) unknownVat.add(line.vat);
       return {
         id: crypto.randomUUID(),
         inventoryId: keys.map(unique).find(Boolean)?._id,
-        code: line.code || undefined,
+        code: code || undefined,
         description: line.description || line.code || "Sin descripción",
         quantity: line.quantity,
         unitCost,

@@ -12,14 +12,12 @@ import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { InventoryForm } from "@/components/inventario/inventory-form";
+import { autoCode, CodeInput } from "@/components/compras/code-input";
 import { PlusSignIcon, Search01Icon } from "hugeicons-react";
 import * as money from "@convex/lib/money";
 
 type Purchase = Doc<"purchases">;
 type Line = Purchase["items"][number];
-
-/** Código para un producto que llega sin ninguno. */
-const autoCode = () => `P-${Date.now().toString(36).toUpperCase().slice(-6)}`;
 
 /**
  * Líneas de la compra con su código. En borrador, cada línea se enlaza a un producto existente
@@ -61,7 +59,7 @@ export function PurchaseLinesTable({ purchase, editable, onChange }: { purchase:
                 <TableRow key={line.id}>
                   <TableCell className="align-top font-mono text-xs">
                     {editable && !line.inventoryId ? (
-                      <CellInput key={line.code ?? ""} label={`Código de ${line.description}`} value={line.code ?? ""} placeholder="Automático" onCommit={(value) => patch(line.id, { code: value.trim() || undefined })} />
+                      <LineCode key={line.code ?? ""} label={`Código de ${line.description}`} value={line.code ?? ""} onCommit={(value) => patch(line.id, { code: value.trim() || undefined })} />
                     ) : (
                       <span className="inline-block py-1.5">{code || "—"}</span>
                     )}
@@ -130,8 +128,13 @@ export function PurchaseLinesTable({ purchase, editable, onChange }: { purchase:
   );
 }
 
+function LineCode({ label, value, onCommit }: { label: string; value: string; onCommit: (value: string) => unknown }) {
+  const [draft, setDraft] = useState(value);
+  return <CodeInput label={label} value={draft} onChange={setDraft} onCommit={(next) => next !== value && void onCommit(next)} />;
+}
+
 /** Celda editable: guarda al salir o con Enter; Escape la deja como estaba. */
-function CellInput({ label, value, onCommit, type, placeholder, className }: { label: string; value: string; onCommit: (value: string) => unknown; type?: "number"; placeholder?: string; className?: string }) {
+function CellInput({ label, value, onCommit, type, className }: { label: string; value: string; onCommit: (value: string) => unknown; type?: "number"; className?: string }) {
   const [draft, setDraft] = useState(value);
   return (
     <Input
@@ -140,7 +143,6 @@ function CellInput({ label, value, onCommit, type, placeholder, className }: { l
       min={type ? 0 : undefined}
       step={type ? "any" : undefined}
       aria-label={label}
-      placeholder={placeholder}
       className={className}
       value={draft}
       onChange={(e) => setDraft(e.target.value)}

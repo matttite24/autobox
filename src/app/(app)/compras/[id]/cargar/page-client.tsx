@@ -20,6 +20,7 @@ import { toastManager } from "@/components/ui/toast";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 import { PurchasePaymentDialog } from "@/components/compras/purchase-payment-dialog";
 import { emptyPaymentDraft, type PaymentDraft } from "@/components/compras/payment-method-fields";
+import { CodeInput } from "@/components/compras/code-input";
 import { PurchaseHeader } from "@/components/compras/purchase-header";
 import { ArrowLeft01Icon, PackageReceiveIcon } from "hugeicons-react";
 import { allocateInstallments, nextInstallment, planIssue } from "@convex/lib/installments";
@@ -73,6 +74,7 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
   const [plan, setPlan] = useState<Plan>(() => Object.fromEntries(items.map((line) => [line.id, line.load ?? {}])));
   const [margin, setMargin] = useState(() => String(purchase.loadPlan?.margin ?? 30));
   const [loading, setLoading] = useState(false);
+  const [codes, setCodes] = useState<Record<string, string>>(() => Object.fromEntries(items.map((line) => [line.id, line.code ?? ""])));
   const [now] = useState(() => Date.now());
   const [pay, setPay] = useState<{ draft: PaymentDraft; title: string; open: boolean } | null>(null);
 
@@ -96,12 +98,12 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
 
   const fail = (title: string, error: unknown) => toastManager.add({ type: "error", title, description: errorMessage(error, "Inténtalo de nuevo.") });
 
-  const save = (next: { plan?: Plan; margin?: string }) => {
+  const save = (next: { plan?: Plan; margin?: string; codes?: Record<string, string> }) => {
     if (!isDraft) return;
     const current = next.plan ?? plan;
     saveLoadPlan({
       id: purchase._id,
-      lines: items.map((line) => ({ lineId: line.id, ...current[line.id] })),
+      lines: items.map((line) => ({ lineId: line.id, ...current[line.id], code: (next.codes ?? codes)[line.id] ?? "" })),
       margin: Number(next.margin ?? margin) || 0,
     }).catch((error) => fail("No se pudo guardar el avance", error));
   };
@@ -198,7 +200,7 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
                 <TableHeader>
                   <TableRow>
                     <TableHead className="w-16">Entra</TableHead>
-                    <TableHead className="w-48">Código</TableHead>
+                    <TableHead className="w-60">Código</TableHead>
                     <TableHead>Producto</TableHead>
                     <TableHead className="w-56">Categoría</TableHead>
                     <TableHead className="w-16 text-right">Cant.</TableHead>
@@ -227,7 +229,18 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
                             onCheckedChange={(checked) => save({ plan: change(line.id, { skip: checked !== true }) })}
                           />
                         </TableCell>
-                        <TableCell className="align-top font-mono text-xs"><span className="inline-block py-1.5">{(product ? product.sku || product.code : line.code) || (skipped ? "—" : "Automático")}</span></TableCell>
+                        <TableCell className="align-top">
+                          {!line.inventoryId && !skipped ? (
+                            <CodeInput
+                              label={`Código de ${nameOf(line)}`}
+                              value={codes[line.id] ?? ""}
+                              onChange={(value) => setCodes((current) => ({ ...current, [line.id]: value }))}
+                              onCommit={(value) => save({ codes: { ...codes, [line.id]: value } })}
+                            />
+                          ) : (
+                            <span className="inline-block py-1.5 font-mono text-xs">{(product ? product.sku || product.code : codes[line.id]) || "—"}</span>
+                          )}
+                        </TableCell>
                         <TableCell className="whitespace-normal align-top">
                           {!line.inventoryId && !skipped ? (
                             <Input size="sm" aria-label="Nombre del producto nuevo" value={nameOf(line)} onChange={(e) => change(line.id, { name: e.target.value })} onBlur={() => save({})} />

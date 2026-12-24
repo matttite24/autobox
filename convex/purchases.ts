@@ -628,16 +628,22 @@ export const saveLoadPlan = mutation({
   args: {
     id: v.id("purchases"),
     lines: v.array(
-      v.object({ lineId: v.string(), skip: v.optional(v.boolean()), name: v.optional(v.string()), salePrice: v.optional(v.number()), categoryId: v.optional(v.id("categories")) }),
+      v.object({ lineId: v.string(), code: v.optional(v.string()), skip: v.optional(v.boolean()), name: v.optional(v.string()), salePrice: v.optional(v.number()), categoryId: v.optional(v.id("categories")) }),
     ),
     margin: v.number(),
   },
   handler: async (ctx, args) => {
     const { doc: purchase } = await requireDocAccess(ctx, "purchases", args.id);
     if (purchase.status !== "Borrador") return;
-    const byLine = new Map(args.lines.map(({ lineId, ...load }) => [lineId, load]));
+    const byLine = new Map(args.lines.map(({ lineId, ...saved }) => [lineId, saved]));
     await ctx.db.patch(args.id, {
-      items: purchase.items.map((item) => (byLine.has(item.id) ? { ...item, load: byLine.get(item.id) } : item)),
+      items: purchase.items.map((item) => {
+        const saved = byLine.get(item.id);
+        if (!saved) return item;
+        const { code, ...load } = saved;
+        // Sin `code` se conserva el que había; vacío lo borra
+        return { ...item, load, code: code === undefined ? item.code : code.trim() || undefined };
+      }),
       loadPlan: { margin: args.margin },
     });
   },
