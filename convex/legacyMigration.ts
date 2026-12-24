@@ -1,4 +1,4 @@
-/** Pasa una orden del sistema anterior a una orden actual ya completada, conciliando cada línea. */
+/** Pasa una orden del sistema anterior a una orden actual, conciliando cada línea. */
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
@@ -63,6 +63,7 @@ export const migrate = mutation({
     id: v.id("legacy_orders"),
     clientId: v.id("clients"),
     vehicleId: v.id("vehicles"),
+    status: v.union(v.literal("Pendiente"), v.literal("En Progreso"), v.literal("Listo"), v.literal("Entregado"), v.literal("Completada")),
     /** true: ya se cobró en el sistema anterior (no mueve caja ni bancos). */
     collected: v.boolean(),
     lines: v.array(
@@ -169,20 +170,24 @@ export const migrate = mutation({
       symptoms: legacy.reason ?? "",
       inspection: [`Orden ${legacy.number} del sistema anterior.`, legacy.notes].filter(Boolean).join("\n"),
       mileage: legacy.mileage,
-      status: "Completada",
+      status: args.status,
       items,
       payments: args.collected && total > 0
         ? [{ id: crypto.randomUUID(), amount: total, method: "Efectivo", date: completedAt, reference: "Cobrado en el sistema anterior" }]
         : [],
-      statusChangedAt: completedAt,
+      // En el tablero la antigüedad cuenta desde hoy; en el historial, la fecha de cierre antigua
+      statusChangedAt: args.status === "Completada" ? completedAt : now,
       createdAt: legacy.date,
       updatedAt: now,
     });
     if (!vehicle.clientId) await ctx.db.patch(vehicle._id, { clientId: client._id, pendingOwner: undefined });
 
     const origin = { source: "orden" as const, sourceId: String(orderId), sourceLabel: docLabel("ORD", number) };
-    await checkStock(ctx, orgId, [], items);
-    await applyStockDelta(ctx, [], items, origin);
+    // En Recepción todavía no se descuenta: lo hace al iniciar la reparación, como cualquier orden
+    if (args.status !== "Pendiente") {
+      await checkStock(ctx, orgId, [], items);
+      await applyStockDelta(ctx, [], items, origin);
+    }
     await ctx.db.patch(legacy._id, { replacedBy: number });
     return { orderId, number };
   },

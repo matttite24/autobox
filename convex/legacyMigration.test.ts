@@ -29,9 +29,9 @@ async function setup() {
     return { userId, orgId, clientId, vehicleId, inventoryId, legacyId };
   });
   const as = t.withIdentity({ subject: `${ids.userId}|s`, issuer: "test" });
-  const migrate = (deduct: boolean, collected = true) =>
+  const migrate = (deduct: boolean, collected = true, status: "Pendiente" | "Completada" = "Completada") =>
     as.mutation(api.legacyMigration.migrate, {
-      id: ids.legacyId, clientId: ids.clientId, vehicleId: ids.vehicleId, collected,
+      id: ids.legacyId, clientId: ids.clientId, vehicleId: ids.vehicleId, status, collected,
       lines: [
         { index: 0, action: "use", targetId: ids.inventoryId, deduct },
         { index: 1, action: "create" },
@@ -74,6 +74,25 @@ describe("migrar una orden histórica", () => {
     await expect(migrate(false)).rejects.toThrow("Ya se convirtió");
     const prepared = await as.query(api.legacyMigration.prepare, { id: ids.legacyId });
     expect(prepared.lines[1].match?.name).toBe("Cambio");
+  });
+
+  test("en Recepción no descuenta hasta iniciar la reparación", async () => {
+    const { t, as, ids, migrate } = await setup();
+    const { orderId } = await migrate(true, false, "Pendiente");
+    const quantity = () => t.run(async (ctx) => (await ctx.db.get(ids.inventoryId))?.quantity);
+    expect(await quantity()).toBe(10);
+    await as.mutation(api.work_orders.updateStatus, { id: orderId, status: "En Progreso" });
+    expect(await quantity()).toBe(8);
+  });
+
+  test("una completada vuelve a Entregado sin mover stock, salvo que esté facturada", async () => {
+    const { t, as, ids, migrate } = await setup();
+    const { orderId } = await migrate(true);
+    await as.mutation(api.work_orders.updateStatus, { id: orderId, status: "Entregado" });
+    expect((await t.run((ctx) => ctx.db.get(orderId)))?.status).toBe("Entregado");
+    expect((await t.run((ctx) => ctx.db.get(ids.inventoryId)))?.quantity).toBe(8);
+    await t.run((ctx) => ctx.db.patch(orderId, { status: "Completada", facturacionStatus: "enviada" }));
+    await expect(as.mutation(api.work_orders.updateStatus, { id: orderId, status: "Entregado" })).rejects.toThrow("facturada");
   });
 
   test("descuenta stock si se elige, y al eliminar lo devuelve y libera la histórica", async () => {

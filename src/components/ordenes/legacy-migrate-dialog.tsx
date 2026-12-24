@@ -13,10 +13,11 @@ import { VehiculoForm } from "@/components/vehiculos/vehiculo-form";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@/components/ui/dialog";
+import { Drawer, DrawerFooter, DrawerHeader, DrawerPanel, DrawerPopup, DrawerTitle } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SearchSelect } from "@/components/ui/search-select";
+import { SelectField } from "@/components/ui/select-field";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toastManager } from "@/components/ui/toast";
 import { useOrg } from "@/components/providers/org-provider";
@@ -24,11 +25,22 @@ import { useAssetConfig } from "@/hooks/use-asset-config";
 import { useDebounce } from "@/hooks/use-debounce";
 import { useStableQuery } from "@/hooks/use-stable-query";
 
+const COLUMN = "mx-auto w-full max-w-4xl";
+
 type Line = FunctionReturnType<typeof api.legacyMigration.prepare>["lines"][number];
 type Option = { id: string; name: string; stock?: number };
 type Choice = { action: "use" | "create" | "free" | "skip"; target?: Option; deduct: boolean };
 
 const STEPS = ["Cliente y vehículo", "Repuestos", "Servicios", "Revisar"];
+
+const STATUSES = [
+  { value: "Pendiente", label: "Recepción" },
+  { value: "En Progreso", label: "En reparación" },
+  { value: "Listo", label: "Terminado" },
+  { value: "Entregado", label: "Entregado" },
+  { value: "Completada", label: "Completada (cerrada)" },
+] as const;
+type Status = (typeof STATUSES)[number]["value"];
 
 function initialChoice(line: Line): Choice {
   return line.match ? { action: "use", target: line.match, deduct: false } : { action: "free", deduct: false };
@@ -114,10 +126,14 @@ function Wizard({ order, onDone }: { order: Doc<"legacy_orders">; onDone: () => 
   const [clientId, setClientId] = useState<string>(order.clientId ?? "");
   const [vehicleId, setVehicleId] = useState<string>(order.vehicleId ?? "");
   const [choices, setChoices] = useState<Record<number, Choice>>({});
-  const [collected, setCollected] = useState(true);
+  const [status, setStatus] = useState<Status>("Completada");
+  // Sin tocarlo: cobrada si queda cerrada, pendiente si todavía está en el taller
+  const [collectedChoice, setCollected] = useState<boolean | null>(null);
+  const collected = collectedChoice ?? status === "Completada";
+  const statusLabel = STATUSES.find((option) => option.value === status)!.label;
   const [saving, setSaving] = useState(false);
 
-  if (!data || !clients || !vehicles) return <DialogPanel><Skeleton className="h-40 w-full" /></DialogPanel>;
+  if (!data || !clients || !vehicles) return <DrawerPanel className={COLUMN}><Skeleton className="h-40 w-full" /></DrawerPanel>;
 
   const choiceFor = (line: Line) => choices[line.index] ?? initialChoice(line);
   const set = (index: number, choice: Choice) => setChoices((current) => ({ ...current, [index]: choice }));
@@ -138,13 +154,14 @@ function Wizard({ order, onDone }: { order: Doc<"legacy_orders">; onDone: () => 
         id: order._id,
         clientId: clientId as Id<"clients">,
         vehicleId: vehicleId as Id<"vehicles">,
+        status,
         collected,
         lines: data.lines.map((line) => {
           const choice = choiceFor(line);
           return { index: line.index, action: choice.action, targetId: choice.target?.id, deduct: choice.deduct };
         }),
       });
-      toastManager.add({ type: "success", title: `Creada la orden #${result.number}`, description: "Quedó completada. La encuentras en Historial, en «Actuales»." });
+      toastManager.add({ type: "success", title: `Creada la orden #${result.number}`, description: status === "Completada" ? "La encuentras en Historial, en «Actuales»." : `La encuentras en Órdenes, en «${statusLabel}».` });
       onDone();
     } catch (error) {
       toastManager.add({ type: "error", title: "No se pudo convertir", description: errorMessage(error, "Inténtalo de nuevo.") });
@@ -155,7 +172,7 @@ function Wizard({ order, onDone }: { order: Doc<"legacy_orders">; onDone: () => 
 
   return (
     <>
-      <DialogPanel className="space-y-4">
+      <DrawerPanel className={`${COLUMN} space-y-4`}>
         <p className="text-sm text-muted-foreground">Paso {step + 1} de {STEPS.length} · <span className="font-medium text-foreground">{STEPS[step]}</span></p>
 
         {step === 0 && (
@@ -202,6 +219,13 @@ function Wizard({ order, onDone }: { order: Doc<"legacy_orders">; onDone: () => 
 
         {step === 3 && (
           <div className="space-y-4 text-sm">
+            <div className="space-y-1.5">
+              <Label>Estado de la orden nueva</Label>
+              <SelectField label="Estado de la orden nueva" value={status} options={[...STATUSES]} onChange={setStatus} />
+              {deducted > 0 && (
+                <p className="text-muted-foreground">{status === "Pendiente" ? "El stock se descuenta al iniciar la reparación." : "El stock se descuenta al crearla."}</p>
+              )}
+            </div>
             <dl className="space-y-1 rounded-lg border p-3 tabular-nums">
               {[
                 ["Líneas", `${included.length} de ${data.lines.length}`],
@@ -218,37 +242,35 @@ function Wizard({ order, onDone }: { order: Doc<"legacy_orders">; onDone: () => 
             </dl>
             <label className="flex cursor-pointer items-start gap-2">
               <Checkbox checked={collected} onCheckedChange={(value) => setCollected(value === true)} />
-              <span>Ya está cobrada<span className="block text-muted-foreground">{collected ? "Queda sin saldo y no mueve caja ni bancos." : "Quedará completada con el total como saldo pendiente."}</span></span>
+              <span>Ya está cobrada<span className="block text-muted-foreground">{collected ? "Queda sin saldo y no mueve caja ni bancos." : "El total queda como saldo pendiente, para cobrarlo aquí."}</span></span>
             </label>
-            <p className="text-muted-foreground">Se creará como <span className="font-medium text-foreground">Completada</span>, con la fecha de la orden antigua.</p>
+            <p className="text-muted-foreground">Conserva la fecha de ingreso de la orden antigua.</p>
           </div>
         )}
-      </DialogPanel>
-      <DialogFooter>
+      </DrawerPanel>
+      <DrawerFooter className="shrink-0">
         {step > 0 && <Button type="button" variant="outline" onClick={() => setStep(step - 1)}>Atrás</Button>}
         {step < STEPS.length - 1 ? (
           <Button type="button" disabled={!ready} onClick={() => setStep(step + 1)}>Continuar</Button>
         ) : (
-          <Button type="button" disabled={saving || included.length === 0} onClick={save}>{saving ? "Creando..." : "Crear orden completada"}</Button>
+          <Button type="button" disabled={saving || included.length === 0} onClick={save}>{saving ? "Creando..." : "Crear orden"}</Button>
         )}
-      </DialogFooter>
+      </DrawerFooter>
     </>
   );
 }
 
-export function LegacyMigrateDialog({ order }: { order: Doc<"legacy_orders"> }) {
-  const [open, setOpen] = useState(false);
+/** Va fuera del detalle de la orden histórica, que se oculta mientras esto está abierto. */
+export function LegacyMigrateDrawer({ order, open, onClose, onDone }: { order: Doc<"legacy_orders">; open: boolean; onClose: () => void; onDone: () => void }) {
   return (
-    <>
-      <Button type="button" className="w-full" onClick={() => setOpen(true)}>Convertir en orden actual</Button>
-      <Dialog open={open} onOpenChange={setOpen} disablePointerDismissal>
-        <DialogPopup className="sm:max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>Convertir {order.number}</DialogTitle>
-          </DialogHeader>
-          {open && <Wizard order={order} onDone={() => setOpen(false)} />}
-        </DialogPopup>
-      </Dialog>
-    </>
+    <Drawer position="bottom" open={open} onOpenChange={(next) => !next && onClose()} disablePointerDismissal>
+      {/* Alto fijo: el panel no salta al pasar de un paso a otro */}
+      <DrawerPopup showCloseButton className="h-[92dvh]">
+        <DrawerHeader className={`${COLUMN} shrink-0`}>
+          <DrawerTitle>Convertir {order.number}</DrawerTitle>
+        </DrawerHeader>
+        <Wizard key={order._id} order={order} onDone={onDone} />
+      </DrawerPopup>
+    </Drawer>
   );
 }

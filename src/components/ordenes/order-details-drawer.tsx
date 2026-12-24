@@ -44,7 +44,7 @@ import { FinancialSummaryFooter } from "@/components/ui/financial-summary-footer
 import { toastManager } from "@/components/ui/toast";
 import { FacturarButton } from "@/components/facturacion/facturar-button";
 import { PrintTemplateButton } from "@/components/documentos/print-template-button";
-import { Cancel01Icon, MoreHorizontalIcon, Delete02Icon, FloppyDiskIcon, Note01Icon, NoteEditIcon, PencilEdit01Icon, PlusSignIcon, UserIcon, UserSettings01Icon } from "hugeicons-react";
+import { Cancel01Icon, MoreHorizontalIcon, Delete02Icon, FloppyDiskIcon, Note01Icon, NoteEditIcon, PencilEdit01Icon, PlusSignIcon, UserIcon, UserSettings01Icon, ArrowTurnBackwardIcon } from "hugeicons-react";
 import { InsetPanel } from "@/components/ordenes/inset-panel";
 import { ORDER_STATUS_ACCENT, ORDER_STATUS_ACTION } from "@/components/ordenes/order-status-badge";
 import { OrderStatusProgress } from "./order-status-progress";
@@ -170,6 +170,7 @@ export function OrderDetailsDrawer({
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [tab, setTab] = useState("trabajos");
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [reopenOpen, setReopenOpen] = useState(false);
   const [isEditingInspection, setIsEditingInspection] = useState(false);
   const [inspectionText, setInspectionText] = useState(order.inspection || "");
 
@@ -705,6 +706,9 @@ export function OrderDetailsDrawer({
                 <MoreHorizontalIcon className="size-5" />
               </MenuTrigger>
               <MenuPopup align="start" side="top">
+                {order.status === "Completada" && order.facturacionStatus !== "enviada" && order.facturacionStatus !== "enviando" && (
+                  <MenuItem onClick={() => setReopenOpen(true)}><ArrowTurnBackwardIcon /> Devolver al tablero</MenuItem>
+                )}
                 <MenuItem variant="destructive" onClick={() => setConfirmOpen(true)}>
                   {order.status === "Cancelada" ? (
                     <><Delete02Icon /> Eliminar orden</>
@@ -773,6 +777,29 @@ export function OrderDetailsDrawer({
                     />
                   </AlertDialogFooter>
                 </AlertDialogPopup>
+        </AlertDialog>
+        <AlertDialog open={reopenOpen} onOpenChange={setReopenOpen}>
+          <AlertDialogPopup>
+            <AlertDialogHeader>
+              <AlertDialogTitle>¿Devolver al tablero?</AlertDialogTitle>
+              <AlertDialogDescription>La orden vuelve a «Entregado» y se puede editar. Sus pagos y el inventario no cambian.</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogClose render={<Button variant="ghost" type="button">Cancelar</Button>} />
+              <AlertDialogClose
+                render={<Button type="button">Sí, devolver</Button>}
+                onClick={async () => {
+                  try {
+                    await updateStatus({ id: order._id, status: "Entregado" });
+                    toastManager.add({ type: "success", title: "La orden volvió al tablero", description: "La encuentras en Órdenes, en «Entregado»." });
+                    setMainOpen(false);
+                  } catch (error) {
+                    toastManager.add({ type: "error", title: "No se pudo devolver", description: errorMessage(error, "Inténtalo de nuevo.") });
+                  }
+                }}
+              />
+            </AlertDialogFooter>
+          </AlertDialogPopup>
         </AlertDialog>
         {flow.dialogs}
         </DrawerPopup>

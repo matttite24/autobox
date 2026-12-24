@@ -385,6 +385,10 @@ export const updateStatus = mutation({
     if (!order) throw new ConvexError("Orden no encontrada");
     const wasActive = isStockActive(order.status);
     const willBeActive = isStockActive(args.status);
+    const reopening = order.status === "Completada" && args.status !== "Completada" && args.status !== "Cancelada";
+    if (reopening && (order.facturacionStatus === "enviada" || order.facturacionStatus === "enviando")) {
+      throw new ConvexError("No se puede devolver al tablero una orden facturada.");
+    }
     const items = (order.items ?? []) as StockItem[];
 
     if (args.status === "Completada") {

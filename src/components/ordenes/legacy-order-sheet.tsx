@@ -8,7 +8,7 @@ import { es } from "date-fns/locale";
 import { api } from "@convex/_generated/api";
 import type { Doc, Id } from "@convex/_generated/dataModel";
 import * as money from "@convex/lib/money";
-import { LegacyMigrateDialog } from "@/components/ordenes/legacy-migrate-dialog";
+import { LegacyMigrateDrawer } from "@/components/ordenes/legacy-migrate-dialog";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -86,63 +86,79 @@ export function LegacyOrderSheet({ id, onClose }: { id: Id<"legacy_orders"> | nu
   // Se conserva la última mientras el panel anima su cierre
   const [shown, setShown] = useState(id);
   if (id && id !== shown) setShown(id);
+  const [migrating, setMigrating] = useState(false);
   const order = useQuery(api.legacyOrders.get, shown ? { id: shown } : "skip");
   const balance = order ? money.sub(order.total, order.paid) : 0;
 
   return (
-    <Drawer position="right" open={id !== null} onOpenChange={(open) => !open && onClose()}>
-      <DrawerPopup variant="straight" className="w-full sm:max-w-xl">
-        <DrawerHeader className="shrink-0 border-b px-5 pt-6 pb-4 text-left">
-          <div className="flex flex-wrap items-center gap-2">
-            <DrawerTitle className="text-xl leading-tight">{order?.number ?? "Orden"}</DrawerTitle>
-            <Badge variant="outline">Orden histórica</Badge>
-          </div>
-          <DrawerDescription>{order ? `${order.status} · ${day(order.date)}` : "Sistema anterior"}</DrawerDescription>
-        </DrawerHeader>
-        <DrawerPanel className="space-y-5 overflow-y-auto">
-          {!order ? (
-            <Skeleton className="h-32 w-full" />
-          ) : (
-            <>
-              <dl className="space-y-1 text-sm">
-                {[
-                  ["Cliente", order.customerName],
-                  ["Vehículo", [order.vehicleName, order.plate].filter(Boolean).join(" · ")],
-                  ["Kilometraje", order.mileage ? `${order.mileage.toLocaleString("es-EC")} km` : ""],
-                  ["Completada", order.completedAt ? day(order.completedAt) : ""],
-                  ["Tipo", order.type ?? ""],
-                ]
-                  .filter(([, value]) => value)
-                  .map(([label, value]) => (
-                    <div key={label} className="flex justify-between gap-4">
+    <>
+      <Drawer position="right" open={id !== null && !migrating} onOpenChange={(open) => !open && onClose()}>
+        <DrawerPopup variant="straight" className="w-full sm:max-w-xl">
+          <DrawerHeader className="shrink-0 border-b px-5 pt-6 pb-4 text-left">
+            <div className="flex flex-wrap items-center gap-2">
+              <DrawerTitle className="text-xl leading-tight">{order?.number ?? "Orden"}</DrawerTitle>
+              <Badge variant="outline">Orden histórica</Badge>
+            </div>
+            <DrawerDescription>{order ? `${order.status} · ${day(order.date)}` : "Sistema anterior"}</DrawerDescription>
+          </DrawerHeader>
+          <DrawerPanel className="space-y-5 overflow-y-auto">
+            {!order ? (
+              <Skeleton className="h-32 w-full" />
+            ) : (
+              <>
+                <dl className="space-y-1 text-sm">
+                  {[
+                    ["Cliente", order.customerName],
+                    ["Vehículo", [order.vehicleName, order.plate].filter(Boolean).join(" · ")],
+                    ["Kilometraje", order.mileage ? `${order.mileage.toLocaleString("es-EC")} km` : ""],
+                    ["Completada", order.completedAt ? day(order.completedAt) : ""],
+                    ["Tipo", order.type ?? ""],
+                  ]
+                    .filter(([, value]) => value)
+                    .map(([label, value]) => (
+                      <div key={label} className="flex justify-between gap-4">
+                        <dt className="text-muted-foreground">{label}</dt>
+                        <dd className="text-right font-medium">{value}</dd>
+                      </div>
+                    ))}
+                </dl>
+                {!order.closed && order.replacedBy === undefined && (
+                  <Button type="button" className="w-full" onClick={() => setMigrating(true)}>Convertir en orden actual</Button>
+                )}
+                <Replaced order={order} />
+                <Note title="Motivo de ingreso" text={order.reason} />
+                <Lines title="Servicios" items={order.items.filter((i) => i.kind === "service")} />
+                <Lines title="Repuestos" items={order.items.filter((i) => i.kind === "part")} />
+                <Note title="Notas" text={order.notes} />
+                <Note title="Datos de contrato" text={order.contract} />
+                <dl className="space-y-1 rounded-lg border p-3 text-sm tabular-nums">
+                  {[
+                    ["Total", order.total],
+                    ["Pagado", order.paid],
+                    ["Saldo registrado", balance],
+                  ].map(([label, value]) => (
+                    <div key={label} className="flex justify-between">
                       <dt className="text-muted-foreground">{label}</dt>
-                      <dd className="text-right font-medium">{value}</dd>
+                      <dd className="font-medium">{money.format(value as number)}</dd>
                     </div>
                   ))}
-              </dl>
-              {!order.closed && order.replacedBy === undefined && <LegacyMigrateDialog key={order._id} order={order} />}
-              <Replaced order={order} />
-              <Note title="Motivo de ingreso" text={order.reason} />
-              <Lines title="Servicios" items={order.items.filter((i) => i.kind === "service")} />
-              <Lines title="Repuestos" items={order.items.filter((i) => i.kind === "part")} />
-              <Note title="Notas" text={order.notes} />
-              <Note title="Datos de contrato" text={order.contract} />
-              <dl className="space-y-1 rounded-lg border p-3 text-sm tabular-nums">
-                {[
-                  ["Total", order.total],
-                  ["Pagado", order.paid],
-                  ["Saldo registrado", balance],
-                ].map(([label, value]) => (
-                  <div key={label} className="flex justify-between">
-                    <dt className="text-muted-foreground">{label}</dt>
-                    <dd className="font-medium">{money.format(value as number)}</dd>
-                  </div>
-                ))}
-              </dl>
-            </>
-          )}
-        </DrawerPanel>
-      </DrawerPopup>
-    </Drawer>
+                </dl>
+              </>
+            )}
+          </DrawerPanel>
+        </DrawerPopup>
+      </Drawer>
+      {order && (
+        <LegacyMigrateDrawer
+          order={order}
+          open={migrating}
+          onClose={() => setMigrating(false)}
+          onDone={() => {
+            setMigrating(false);
+            onClose();
+          }}
+        />
+      )}
+    </>
   );
 }
