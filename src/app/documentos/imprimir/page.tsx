@@ -1,5 +1,6 @@
 "use client";
 
+import { activeSymptomsText } from "@convex/lib/symptoms";
 import { Suspense, useEffect, useRef } from "react";
 import { useQuery } from "convex-helpers/react/cache";
 import type { Id } from "@convex/_generated/dataModel";
@@ -123,7 +124,7 @@ function DocumentPrintPage() {
             details: [["Color", vehicle.color], ["VIN", vehicle.vin], ["Serie", vehicle.serialNumber], ["Km", mileage]],
           }
         : undefined,
-      symptoms: "symptoms" in source ? source.symptoms : undefined,
+      symptoms: "symptoms" in source ? activeSymptomsText(source) : undefined,
       inspection: "inspection" in source ? source.inspection : undefined,
       payments,
       taxRate,

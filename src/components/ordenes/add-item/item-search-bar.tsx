@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import { Button } from "@/components/ui/button";
+import { ConfirmDeleteButton } from "@/components/ui/confirm-delete-button";
 import { Input } from "@/components/ui/input";
 import { InsetPanel } from "@/components/ordenes/inset-panel";
 import { useDebounce } from "@/hooks/use-debounce";
@@ -200,7 +201,7 @@ export function ItemSearchBar({
           <ItemKindIcon kind={option.kind} className="text-foreground/70" />
         </span>
         <div className="min-w-0">
-          <span className="block truncate text-sm font-medium">{option.label}</span>
+          <span className="line-clamp-2 break-words text-sm font-medium">{option.label}</span>
           <span className={`block truncate text-xs ${option.warn ? "text-warning-foreground" : "text-muted-foreground"}`}>{option.detail}</span>
         </div>
       </div>
@@ -208,9 +209,16 @@ export function ItemSearchBar({
         <span className="text-sm font-semibold tabular-nums">{money.format(option.price)}</span>
         {option.inOrder ? (
           <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-            <Button type="button" variant="outline" size="icon-xs" aria-label={`Quitar una unidad de ${option.label}`} onClick={() => option.adjust(-1)}>
-              −
-            </Button>
+            {option.inOrder.quantity > 1 ? (
+              <Button type="button" variant="outline" size="icon-xs" aria-label={`Quitar una unidad de ${option.label}`} onClick={() => option.adjust(-1)}>
+                −
+              </Button>
+            ) : (
+              // Con una sola unidad, restar lo saca de la lista: pide confirmación
+              <ConfirmDeleteButton variant="outline" size="icon-xs" className="text-foreground" label={`Quitar ${option.label}`} onConfirm={() => option.adjust(-1)}>
+                −
+              </ConfirmDeleteButton>
+            )}
             <span className="min-w-6 text-center text-sm font-medium tabular-nums">{option.inOrder.quantity}</span>
             <Button type="button" variant="outline" size="icon-xs" aria-label={`Añadir una unidad de ${option.label}`} onClick={() => option.adjust(1)} disabled={option.disabled}>
               +
@@ -228,9 +236,10 @@ export function ItemSearchBar({
   const groupOf = (group: Option["group"]) => options.map((option, index) => ({ option, index })).filter((entry) => entry.option.group === group);
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center gap-2">
-        <div className="relative flex-1">
+    <div className="space-y-2">
+      {/* Fija arriba: al desplazar el panel solo se mueve la lista */}
+      <div className="sticky top-0 z-20 -mx-6 -mt-2 flex items-center gap-2 bg-popover px-6 py-2">
+        <div className="relative min-w-0 flex-1">
           <Search01Icon className="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             ref={searchInputRef}

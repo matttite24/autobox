@@ -168,8 +168,8 @@ function OrdenesPage() {
   return (
     <div className="flex flex-col h-full w-full min-w-0 overflow-hidden">
       <AppHeader
-        title="Órdenes de Trabajo"
-        mobileTitle="Órdenes"
+        title="Tablero"
+        mobileTitle="Tablero"
         stacked
         search={{
           value: searchTerm,

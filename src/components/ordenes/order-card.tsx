@@ -7,6 +7,7 @@ import { Card, CardAction, CardDescription, CardFooter, CardHeader, CardPanel, C
 import { useAssetConfig } from "@/hooks/use-asset-config";
 import { BALANCE_TONE_CLASS, getBalanceDisplay } from "@/lib/balance-display";
 import { daysSince, deliveryUrgency, formatDelivery } from "@/lib/format-delivery";
+import { listSymptoms } from "@convex/lib/symptoms";
 import * as money from "@convex/lib/money";
 import { Alert01Icon, Calendar01Icon, Clock01Icon, UserIcon, UserSettings01Icon } from "hugeicons-react";
 
@@ -42,13 +43,12 @@ function contrastColor(hex: string) {
 
 /** Motivos de ingreso que aún faltan por atender (sin guiones iniciales). */
 function pendingSymptoms(order: Doc<"work_orders">) {
-  const lines = (order.symptoms || order.issue || "").split("\n").filter((line) => line.trim());
-  const checked = order.symptomsChecked ?? [];
-  const pending = lines.filter((_, index) => !checked.includes(index));
+  const active = listSymptoms(order).filter((symptom) => !symptom.voided);
+  const pending = active.filter((symptom) => !symptom.checked);
   return {
-    total: lines.length,
-    done: lines.length - pending.length,
-    text: pending.map((line) => (line.startsWith("-") ? line.slice(1).trim() : line.trim())).join(", "),
+    total: active.length,
+    done: active.length - pending.length,
+    text: pending.map((symptom) => symptom.text).join(", "),
   };
 }
 

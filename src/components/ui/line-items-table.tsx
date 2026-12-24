@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Delete02Icon } from "hugeicons-react";
 import { CardFrame } from "@/components/ui/card";
+import { ConfirmDeleteButton } from "@/components/ui/confirm-delete-button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import * as money from "@convex/lib/money";
@@ -87,11 +87,11 @@ export function LineItemsTable<T extends BaseLineItem>({
       <Table variant="card" className="table-fixed">
         <TableHeader>
           <TableRow>
-            <TableHead className="w-14 pl-3 pr-2 text-right">{quantityLabel}</TableHead>
+            <TableHead className="w-14 pl-3 pr-2 text-right max-sm:w-10 max-sm:pl-1">{quantityLabel}</TableHead>
             <TableHead>Descripción</TableHead>
-            <TableHead className="w-36 text-right">{priceLabel}</TableHead>
-            <TableHead className="w-28 text-right">{totalLabel}</TableHead>
-            <TableHead className="w-[50px]" />
+            <TableHead className="w-36 text-right max-sm:hidden">{priceLabel}</TableHead>
+            <TableHead className="w-28 text-right max-sm:w-20">{totalLabel}</TableHead>
+            <TableHead className="w-[50px] max-sm:w-11" />
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -109,7 +109,7 @@ export function LineItemsTable<T extends BaseLineItem>({
               }}
             >
               <TableCell
-                className="w-14 pl-3 pr-2 text-right font-medium text-muted-foreground"
+                className="w-14 pl-3 pr-2 text-right font-medium text-muted-foreground max-sm:w-10 max-sm:pl-1"
                 onClick={(e) => {
                   e.stopPropagation();
                   if (!editable || !onQuantitySubmit) return;
@@ -147,9 +147,13 @@ export function LineItemsTable<T extends BaseLineItem>({
               </TableCell>
               <TableCell className="whitespace-normal break-words font-medium">
                 <div className="flex flex-col">
-                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1 leading-snug">
                     {item.description}
                     {getDescriptionBadge?.(item)}
+                  </span>
+                  {/* En el teléfono no cabe la columna de precio: va bajo el nombre */}
+                  <span className="mt-1 text-xs font-normal text-muted-foreground sm:hidden">
+                    {money.format(getUnitPrice(item))} c/u
                   </span>
                   {showType && item.type ? (
                     <span className="text-xs text-muted-foreground">
@@ -159,7 +163,7 @@ export function LineItemsTable<T extends BaseLineItem>({
                 </div>
               </TableCell>
               <TableCell
-                className="text-right text-muted-foreground"
+                className="text-right text-muted-foreground max-sm:hidden"
                 onClick={(e) => {
                   e.stopPropagation();
                   if (!editable || !onUnitPriceSubmit) return;
@@ -200,19 +204,9 @@ export function LineItemsTable<T extends BaseLineItem>({
                 {getPriceSuffix ? <span className="ml-1">{getPriceSuffix(item)}</span> : null}
               </TableCell>
               <TableCell className="text-right font-semibold">{money.format(getTotal(item))}</TableCell>
-              <TableCell className="text-right">
+              <TableCell className="text-right max-sm:px-1!">
                 {editable && onRemoveItem ? (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onRemoveItem(item.id);
-                    }}
-                    className="p-1 text-muted-foreground transition-colors hover:text-destructive"
-                    title="Eliminar"
-                  >
-                    <Delete02Icon className="h-4 w-4" />
-                  </button>
+                  <ConfirmDeleteButton label={`Eliminar ${item.description}`} onConfirm={() => onRemoveItem(item.id)} />
                 ) : null}
               </TableCell>
             </TableRow>

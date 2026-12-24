@@ -15,6 +15,7 @@ import type { OrderItem } from "./add-item/types";
 import { InventoryItemEditor } from "./edit-item/inventory-item-editor";
 import { CustomItemEditor } from "./edit-item/custom-item-editor";
 import { OrderMileagePanel } from "./order-mileage-panel";
+import { OrderHistoryPanel } from "./order-history-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -52,6 +53,7 @@ import { useOrderStatusFlow } from "./use-order-status-flow";
 import { OrderAssignment } from "./order-assignment";
 import { formatDelivery } from "@/lib/format-delivery";
 import * as money from "@convex/lib/money";
+import { listSymptoms } from "@convex/lib/symptoms";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -86,6 +88,7 @@ type OrderDetails = {
   vehicleData?: Doc<"vehicles"> | null;
   symptoms?: string;
   symptomsChecked?: number[];
+  symptomsVoided?: number[];
   issue?: string;
   inspection?: string;
   mileage?: number;
@@ -118,6 +121,7 @@ export function OrderDetailsDrawer({
   const updateSymptoms = useMutation(api.work_orders.updateSymptoms);
   const updateInspection = useMutation(api.work_orders.updateInspection);
   const updateSymptomsChecked = useMutation(api.work_orders.updateSymptomsChecked);
+  const setSymptomVoided = useMutation(api.work_orders.setSymptomVoided);
   const updateStatus = useMutation(api.work_orders.updateStatus);
   const removeWorkOrder = useMutation(api.work_orders.remove);
   const settings = useQuery(api.organizations.settings, order?.orgId ? { orgId: order.orgId } : "skip");
@@ -268,13 +272,11 @@ export function OrderDetailsDrawer({
   const { subtotal, tax: iva, total } = money.withTax(money.sum(items.map((item) => item.total)), taxRate);
   const balance = money.sub(total, money.sum(payments.map((payment) => payment.amount)));
   const isFacturada = order.facturacionStatus === "enviada";
-  const symptomsList = (order.symptoms || order.issue || "")
-    .split("\n")
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const symptoms = listSymptoms(order);
+  const activeSymptoms = symptoms.filter((symptom) => !symptom.voided);
   const editingItem = items.find((i) => i.id === editingItemId) ?? null;
-  const totalSymptoms = symptomsList.length;
-  const completedSymptoms = (order.symptomsChecked ?? []).filter((idx) => idx < totalSymptoms).length;
+  const totalSymptoms = activeSymptoms.length;
+  const completedSymptoms = activeSymptoms.filter((symptom) => symptom.checked).length;
 
   return (
     <>
@@ -365,7 +367,7 @@ export function OrderDetailsDrawer({
 
         {/* Main Drawer Content */}
         <Tabs value={tab} onValueChange={(value) => setTab(value as string)} className="flex min-h-0 flex-1 flex-col gap-0">
-          <TabsList variant="underline" className="w-full shrink-0 justify-start bg-muted/72 px-4 *:data-active:font-semibold max-md:overflow-x-auto max-md:px-1 max-md:[scrollbar-width:none] max-md:*:shrink-0 max-md:*:gap-1 max-md:*:px-1.5 max-md:*:text-sm">
+          <TabsList variant="underline" className="w-full shrink-0 justify-start bg-muted/72 px-4 *:data-active:font-semibold max-md:gap-x-0 max-md:overflow-x-auto max-md:px-0.5 max-md:[scrollbar-width:none] max-md:*:shrink-0 max-md:*:gap-1 max-md:*:px-1 max-md:*:text-xs">
             <TabsTab value="trabajos" className="grow-0">
               Trabajos
               <Badge variant={shortages.size > 0 ? "warning" : "secondary"} size="sm" className="tabular-nums" title={shortages.size > 0 ? "Hay repuestos que no alcanzan" : undefined}>
@@ -392,10 +394,19 @@ export function OrderDetailsDrawer({
                 {payments.length}
               </Badge>
             </TabsTab>
+            <TabsTab value="historial" className="grow-0">
+              Historial
+            </TabsTab>
           </TabsList>
 
+          <TabsPanel value="historial" className="flex min-h-0 flex-col">
+            <DrawerPanel className="w-0 min-w-full !pt-4">
+              <OrderHistoryPanel orderId={order._id} />
+            </DrawerPanel>
+          </TabsPanel>
+
           <TabsPanel value="trabajos" className="flex min-h-0 flex-col">
-            <DrawerPanel className="overflow-y-auto space-y-6 !pt-4">
+            <DrawerPanel scrollFade={false} className="w-0 min-w-full space-y-6 !pt-4">
 
           {/* Items List */}
           <div className="space-y-4">
@@ -521,32 +532,46 @@ export function OrderDetailsDrawer({
                 </div>
 
                 <div className="space-y-2">
-                  {(order.symptoms || order.issue) ? (
-                    (order.symptoms || order.issue)!.split('\n').map((s, i) => {
-                      const text = s.trim();
-                      if (!text) return null;
-                      const clean = text.startsWith('-') ? text.slice(1).trim() : text;
-                      const checked = (order.symptomsChecked ?? []).includes(i);
-                      return (
-                        <div
-                          key={`${i}-${clean}`}
-                          className={`flex items-center gap-3 rounded-lg border px-3 py-2.5 text-sm transition-colors ${checked ? "bg-muted/60 border-muted" : "bg-muted/30"}`}
-                        >
-                          <Checkbox
-                            checked={checked}
-                            aria-label={`Marcar motivo: ${clean}`}
-                            onCheckedChange={async () => {
-                              const current = order.symptomsChecked ?? [];
-                              const next = checked ? current.filter(n => n !== i) : [...current, i];
-                              await updateSymptomsChecked({ id: order._id, symptomsChecked: next });
+                  {symptoms.length > 0 ? (
+                    symptoms.map(({ index, text, checked, voided }) => (
+                      <div
+                        key={`${index}-${text}`}
+                        className={`flex items-center gap-3 rounded-lg border py-1.5 pl-3 pr-1.5 text-sm transition-colors ${voided ? "border-dashed" : checked ? "bg-muted/60 border-muted" : "bg-muted/30"}`}
+                      >
+                        <Checkbox
+                          checked={checked}
+                          disabled={voided}
+                          aria-label={`Marcar motivo: ${text}`}
+                          onCheckedChange={async () => {
+                            const current = order.symptomsChecked ?? [];
+                            const next = checked ? current.filter((n) => n !== index) : [...current, index];
+                            await updateSymptomsChecked({ id: order._id, symptomsChecked: next });
+                          }}
+                        />
+                        <span className={`min-w-0 flex-1 break-words leading-snug ${checked || voided ? "line-through text-muted-foreground" : ""}`}>
+                          {text}
+                        </span>
+                        {voided && <Badge variant="secondary" size="sm">Anulado</Badge>}
+                        {order.status !== "Cancelada" && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="xs"
+                            className="shrink-0 text-muted-foreground"
+                            aria-label={`${voided ? "Restaurar" : "Anular"} motivo: ${text}`}
+                            onClick={async () => {
+                              try {
+                                await setSymptomVoided({ id: order._id, index, voided: !voided });
+                              } catch {
+                                toastManager.add({ type: "error", title: "Error", description: "No se pudo cambiar el motivo." });
+                              }
                             }}
-                          />
-                          <span className={`leading-snug flex-1 ${checked ? "line-through text-muted-foreground" : ""}`}>
-                            {clean}
-                          </span>
-                        </div>
-                      );
-                    })
+                          >
+                            {voided ? "Restaurar" : "Anular"}
+                          </Button>
+                        )}
+                      </div>
+                    ))
                   ) : (
                     <div className="rounded-lg border border-dashed px-3 py-4 text-center text-sm text-muted-foreground">
                       Sin motivos registrados.
@@ -792,7 +817,7 @@ export function OrderDetailsDrawer({
                 onClick={async () => {
                   try {
                     await updateStatus({ id: order._id, status: "Entregado" });
-                    toastManager.add({ type: "success", title: "La orden volvió al tablero", description: "La encuentras en Órdenes, en «Entregado»." });
+                    toastManager.add({ type: "success", title: "La orden volvió al tablero", description: "La encuentras en el Tablero, en «Entregado»." });
                     setMainOpen(false);
                   } catch (error) {
                     toastManager.add({ type: "error", title: "No se pudo devolver", description: errorMessage(error, "Inténtalo de nuevo.") });

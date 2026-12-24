@@ -203,7 +203,7 @@ export function SaleDetailsDrawer({ sale, open, onOpenChange }: SaleDetailsDrawe
             </TabsList>
 
             <TabsPanel value="productos" className="flex min-h-0 flex-col">
-              <DrawerPanel className="space-y-4 overflow-y-auto !pt-4">
+              <DrawerPanel scrollFade={false} className="w-0 min-w-full space-y-4 !pt-4">
                 <ItemSearchBar target={target} disabled={!editable || editingItem !== null} inputRef={searchInputRef}>
                   {editingItem ? (
                     editingItem.inventoryId ? (

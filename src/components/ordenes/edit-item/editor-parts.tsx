@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { ConfirmDeleteButton } from "@/components/ui/confirm-delete-button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { NumberInput } from "@/components/ordenes/number-input";
 import { lineTotal } from "@/components/ordenes/add-item/pricing";
@@ -75,15 +76,14 @@ export function EditorFooter({
       </div>
       <div className="flex items-center gap-2">
         {onRemove && (
-          <Button
-            type="button"
-            variant="ghost"
+          <ConfirmDeleteButton
             size="sm"
-            className="text-destructive-foreground hover:bg-destructive/10 hover:text-destructive-foreground"
-            onClick={onRemove}
+            label="Eliminar ítem"
+            onConfirm={onRemove}
+            armedChildren={<><Delete02Icon className="size-4" /> ¿Eliminar?</>}
           >
             <Delete02Icon className="size-4" /> Eliminar
-          </Button>
+          </ConfirmDeleteButton>
         )}
         <Button type="button" variant="ghost" size="sm" onClick={onClose}>Cancelar</Button>
         <Button type="submit" size="sm" disabled={saving}>{saving ? "Guardando..." : "Guardar cambios"}</Button>

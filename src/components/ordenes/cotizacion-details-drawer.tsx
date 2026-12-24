@@ -202,7 +202,7 @@ export function CotizacionDetailsDrawer({ order, trigger, onConverted, open: con
           </DrawerHeader>
 
           {/* Content */}
-          <DrawerPanel className="overflow-y-auto space-y-4 !pt-4">
+          <DrawerPanel scrollFade={false} className="w-0 min-w-full space-y-4 !pt-4">
             {(order.symptoms || order.inspection) && (
               <div className="rounded-lg border bg-muted/30 p-3 text-sm">
                 <p className="mb-2 flex items-center gap-1 font-medium">

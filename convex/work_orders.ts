@@ -1,4 +1,6 @@
 import { v, ConvexError } from "convex/values";
+import { listSymptoms, remapMarks } from "./lib/symptoms";
+import { itemChanges, logOrder, reasonChanges, STATUS_NAMES, type LogEntry } from "./lib/orderLog";
 import { mutation, query } from "./_generated/server";
 import { api } from "./_generated/api";
 import { requireOrgAccess, requireDocAccess } from "./access";
@@ -362,6 +364,7 @@ export const create = mutation({
       await ctx.db.patch(args.vehicleId, vehicleUpdates);
     }
 
+    await logOrder(ctx, { _id: orderId, orgId: args.orgId }, [{ kind: "creada", text: "Orden creada" }]);
     return orderId;
   },
 });
@@ -410,9 +413,32 @@ export const updateStatus = mutation({
     if (args.assignedWorkerId !== undefined) patch.assignedWorkerId = args.assignedWorkerId;
     if (args.estimatedDeliveryDate !== undefined) patch.estimatedDeliveryDate = args.estimatedDeliveryDate;
 
-    return await ctx.db.patch(args.id, patch);
+    await ctx.db.patch(args.id, patch);
+    await logOrder(ctx, order, [
+      ...(args.status !== order.status ? [{ kind: "estado" as const, text: `Estado: ${STATUS_NAMES[order.status]} → ${STATUS_NAMES[args.status]}` }] : []),
+      ...(await assignmentChanges(ctx, order, args)),
+    ]);
   },
 });
+
+/** Cambios de técnico y de fecha de entrega respecto a la orden guardada. */
+async function assignmentChanges(
+  ctx: MutationCtx,
+  order: Doc<"work_orders">,
+  next: { assignedWorkerId?: Id<"clients"> | null; estimatedDeliveryDate?: number | null },
+): Promise<LogEntry[]> {
+  const entries: LogEntry[] = [];
+  if (next.assignedWorkerId !== undefined && (next.assignedWorkerId ?? undefined) !== order.assignedWorkerId) {
+    const worker = next.assignedWorkerId ? await ctx.db.get(next.assignedWorkerId) : null;
+    entries.push({ kind: "dato", text: worker ? `Técnico asignado: ${worker.name}` : "Se quitó el técnico" });
+  }
+  if (next.estimatedDeliveryDate !== undefined && (next.estimatedDeliveryDate ?? undefined) !== order.estimatedDeliveryDate) {
+    entries.push(next.estimatedDeliveryDate
+      ? { kind: "dato", text: "Entrega estimada", when: next.estimatedDeliveryDate }
+      : { kind: "dato", text: "Se quitó la fecha de entrega" });
+  }
+  return entries;
+}
 
 /** Asigna técnico y fecha estimada de entrega. `null` los quita; omitir un campo lo deja como está. */
 export const assignWorker = mutation({
@@ -429,9 +455,18 @@ export const assignWorker = mutation({
     const patch: Partial<Doc<"work_orders">> = { updatedAt: Date.now() };
     if (args.assignedWorkerId !== undefined) patch.assignedWorkerId = args.assignedWorkerId ?? undefined;
     if (args.estimatedDeliveryDate !== undefined) patch.estimatedDeliveryDate = args.estimatedDeliveryDate ?? undefined;
-    return await ctx.db.patch(args.id, patch);
+    await ctx.db.patch(args.id, patch);
+    await logOrder(ctx, order, await assignmentChanges(ctx, order, args));
   },
 });
+
+const movedMarks = (order: Doc<"work_orders">, symptoms: string) => {
+  const before = order.symptoms || order.issue || "";
+  return {
+    symptomsChecked: remapMarks(before, symptoms, order.symptomsChecked ?? []),
+    symptomsVoided: remapMarks(before, symptoms, order.symptomsVoided ?? []),
+  };
+};
 
 export const updateSymptoms = mutation({
   args: {
@@ -439,11 +474,13 @@ export const updateSymptoms = mutation({
     symptoms: v.string(),
   },
   handler: async (ctx, args) => {
-    await requireDocAccess(ctx, "work_orders", args.id);
-    return await ctx.db.patch(args.id, {
+    const { doc: order } = await requireDocAccess(ctx, "work_orders", args.id);
+    await ctx.db.patch(args.id, {
       symptoms: args.symptoms,
+      ...movedMarks(order, args.symptoms),
       updatedAt: Date.now(),
     });
+    await logOrder(ctx, order, reasonChanges(order.symptoms || order.issue || "", args.symptoms));
   },
 });
 
@@ -453,8 +490,34 @@ export const updateSymptomsChecked = mutation({
     symptomsChecked: v.array(v.number()),
   },
   handler: async (ctx, args) => {
-    await requireDocAccess(ctx, "work_orders", args.id);
-    return await ctx.db.patch(args.id, { symptomsChecked: args.symptomsChecked });
+    const { doc: order } = await requireDocAccess(ctx, "work_orders", args.id);
+    await ctx.db.patch(args.id, { symptomsChecked: args.symptomsChecked });
+    const before = new Set(order.symptomsChecked ?? []);
+    const after = new Set(args.symptomsChecked);
+    await logOrder(ctx, order, listSymptoms(order)
+      .filter((s) => before.has(s.index) !== after.has(s.index))
+      .map((s) => ({ kind: "motivo", text: `${after.has(s.index) ? "Motivo completado" : "Motivo pendiente otra vez"}: ${s.text}` })));
+  },
+});
+
+/** Anula un motivo de ingreso (no aplica) o lo restaura. */
+export const setSymptomVoided = mutation({
+  args: { id: v.id("work_orders"), index: v.number(), voided: v.boolean() },
+  handler: async (ctx, args) => {
+    const { doc: order } = await requireDocAccess(ctx, "work_orders", args.id);
+    if (order.status === "Cancelada") throw new ConvexError("La orden está anulada.");
+    const voided = new Set(order.symptomsVoided ?? []);
+    if (args.voided) voided.add(args.index);
+    else voided.delete(args.index);
+    await ctx.db.patch(args.id, {
+      symptomsVoided: [...voided],
+      symptomsChecked: (order.symptomsChecked ?? []).filter((index) => !voided.has(index)),
+      updatedAt: Date.now(),
+    });
+    const symptom = listSymptoms(order).find((s) => s.index === args.index);
+    if (symptom && symptom.voided !== args.voided) {
+      await logOrder(ctx, order, [{ kind: "motivo", text: `${args.voided ? "Motivo anulado" : "Motivo restaurado"}: ${symptom.text}` }]);
+    }
   },
 });
 
@@ -464,11 +527,12 @@ export const updateInspection = mutation({
     inspection: v.string(),
   },
   handler: async (ctx, args) => {
-    await requireDocAccess(ctx, "work_orders", args.id);
-    return await ctx.db.patch(args.id, {
+    const { doc: order } = await requireDocAccess(ctx, "work_orders", args.id);
+    await ctx.db.patch(args.id, {
       inspection: args.inspection,
       updatedAt: Date.now(),
     });
+    if (args.inspection !== (order.inspection ?? "")) await logOrder(ctx, order, [{ kind: "dato", text: "Se editó la inspección inicial" }]);
   },
 });
 
@@ -490,6 +554,7 @@ export const updateDetails = mutation({
     
     await ctx.db.patch(id, {
       ...data,
+      ...movedMarks(order, data.symptoms),
       updatedAt: Date.now(),
     });
 
@@ -499,8 +564,24 @@ export const updateDetails = mutation({
       if (data.nextMileage !== undefined) vehicleUpdates.nextMileage = data.nextMileage;
       await ctx.db.patch(data.vehicleId, vehicleUpdates);
     }
+
+    const changes: LogEntry[] = [];
+    if (data.clientId !== order.clientId) changes.push({ kind: "dato", text: `Cliente cambiado a ${(await ctx.db.get(data.clientId))?.name}` });
+    if (data.vehicleId !== order.vehicleId) {
+      const vehicle = await ctx.db.get(data.vehicleId);
+      changes.push({ kind: "dato", text: `Vehículo cambiado a ${[vehicle?.make, vehicle?.model, vehicle?.plate].filter(Boolean).join(" ")}` });
+    }
+    changes.push(...reasonChanges(order.symptoms || order.issue || "", data.symptoms));
+    if (data.inspection !== (order.inspection ?? "")) changes.push({ kind: "dato", text: "Se editó la inspección inicial" });
+    changes.push(...mileageChanges(order, data));
+    await logOrder(ctx, order, changes);
   },
 });
+
+const mileageChanges = (order: Doc<"work_orders">, next: { mileage?: number; nextMileage?: number }): LogEntry[] => [
+  ...(next.mileage !== undefined && next.mileage !== order.mileage ? [{ kind: "dato" as const, text: `Kilometraje: ${next.mileage} km` }] : []),
+  ...(next.nextMileage !== undefined && next.nextMileage !== order.nextMileage ? [{ kind: "dato" as const, text: `Próximo cambio: ${next.nextMileage} km` }] : []),
+];
 
 export const updateMileage = mutation({
   args: {
@@ -522,6 +603,10 @@ export const updateMileage = mutation({
       ...(args.clearNextMileage ? { nextMileage: undefined } : {}),
       updatedAt: Date.now(),
     });
+    await logOrder(ctx, order, [
+      ...mileageChanges(order, args),
+      ...(args.clearNextMileage && order.nextMileage !== undefined ? [{ kind: "dato" as const, text: "Se quitó el próximo cambio" }] : []),
+    ]);
 
     if (order.vehicleId && (args.mileage !== undefined || args.nextMileage !== undefined)) {
       const vehicleUpdates: VehicleUpdate = {};
@@ -580,6 +665,7 @@ export const updateItems = mutation({
     } else {
       await ctx.db.patch(args.id, { items, updatedAt: Date.now() });
     }
+    await logOrder(ctx, order, itemChanges(order.items ?? [], items));
   },
 });
 
@@ -680,6 +766,11 @@ export const updatePayments = mutation({
         confirmedAt: payment.date,
       });
     }
+
+    await logOrder(ctx, order, [
+      ...removedPayments.map((payment) => ({ kind: "pago" as const, text: `Se quitó el cobro de ${money.format(payment.amount)} (${payment.method})`, ref: payment.id })),
+      ...addedPayments.map((payment) => ({ kind: "pago" as const, text: `Cobro de ${money.format(payment.amount)} (${payment.method})`, ref: payment.id })),
+    ]);
   },
 });
 
@@ -705,7 +796,7 @@ export const createCotizacion = mutation({
       .first();
     const nextNumber = lastOrder?.number ? lastOrder.number + 1 : 1;
 
-    return await ctx.db.insert("work_orders", {
+    const orderId = await ctx.db.insert("work_orders", {
       orgId: args.orgId,
       number: nextNumber,
       clientId: args.clientId,
@@ -718,6 +809,8 @@ export const createCotizacion = mutation({
       createdAt: now,
       updatedAt: now,
     });
+    await logOrder(ctx, { _id: orderId, orgId: args.orgId }, [{ kind: "creada", text: "Cotización creada" }]);
+    return orderId;
   },
 });
 
@@ -728,6 +821,7 @@ export const convertToOrden = mutation({
     if (!cotizacion) throw new ConvexError("Cotización no encontrada");
     if (cotizacion.kind !== "cotizacion") throw new ConvexError("Este documento ya es una ODT");
     await ctx.db.patch(args.id, { kind: "orden", updatedAt: Date.now() });
+    await logOrder(ctx, cotizacion, [{ kind: "estado", text: "La cotización pasó a orden de trabajo" }]);
     return args.id;
   },
 });
@@ -760,6 +854,9 @@ export const remove = mutation({
     // Restaurar stock solo si estaba en fase activa (no Pendiente ni Cancelada)
     if (isStockActive(order.status)) {
       await applyStockDelta(ctx, order.items ?? [], [], orderOrigin(order));
+    }
+    for (const event of await ctx.db.query("work_order_events").withIndex("by_order", (q) => q.eq("orderId", args.id)).collect()) {
+      await ctx.db.delete(event._id);
     }
     await ctx.db.delete(args.id);
     // La orden histórica vuelve a quedar sin reemplazo (el número puede reutilizarse)

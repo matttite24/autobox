@@ -15,7 +15,7 @@ export function MobileNav() {
   const { setOpenMobile } = useSidebar();
   const { assetLabelPlural } = useAssetConfig();
   const links = [
-    { href: "/ordenes", label: "Órdenes", icon: Task01Icon },
+    { href: "/ordenes", label: "Tablero", icon: Task01Icon },
     { href: "/vehiculos", label: assetLabelPlural, icon: Car01Icon },
     { href: "/clientes", label: "Personas", icon: UserGroupIcon },
     { href: "/inventario", label: "Almacén", icon: PackageIcon },

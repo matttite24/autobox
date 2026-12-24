@@ -404,7 +404,7 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
               {/* Una sola lista, sin separadores: hoy → con quién → qué vendemos → el dinero → ajustes. */}
               {renderLink("/inicio", "Inicio", pathname === "/inicio")}
 
-              {renderLink("/ordenes", "Órdenes", pathname === "/ordenes")}
+              {renderLink("/ordenes", "Tablero", pathname === "/ordenes")}
               {renderSubmenuItem({
                 id: "historial",
                 label: "Historial",

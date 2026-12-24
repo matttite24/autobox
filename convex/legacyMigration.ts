@@ -1,4 +1,5 @@
 /** Pasa una orden del sistema anterior a una orden actual, conciliando cada línea. */
+import { itemChanges, logOrder, STATUS_NAMES } from "./lib/orderLog";
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
@@ -188,6 +189,10 @@ export const migrate = mutation({
       await checkStock(ctx, orgId, [], items);
       await applyStockDelta(ctx, [], items, origin);
     }
+    await logOrder(ctx, { _id: orderId, orgId }, [
+      { kind: "estado", text: `Convertida desde la orden ${legacy.number} en «${STATUS_NAMES[args.status]}»` },
+      ...itemChanges([], items),
+    ]);
     await ctx.db.patch(legacy._id, { replacedBy: number });
     return { orderId, number };
   },

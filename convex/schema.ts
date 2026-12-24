@@ -493,6 +493,7 @@ export default defineSchema({
     issue: v.optional(v.string()), // Legacy field
     symptoms: v.optional(v.string()),
     symptomsChecked: v.optional(v.array(v.number())),
+    symptomsVoided: v.optional(v.array(v.number())), // Motivos anulados (número de línea)
     inspection: v.optional(v.string()),
     mileage: v.optional(v.number()),
     nextMileage: v.optional(v.number()),
@@ -684,6 +685,19 @@ export default defineSchema({
   }).index("by_doc", ["docId", "inventoryId"]),
 
   // Kardex: cada cambio de existencias de un producto, con su origen. Es un registro inmutable: solo se inserta.
+  work_order_events: defineTable({
+    orgId: v.id("organizations"),
+    orderId: v.id("work_orders"),
+    userId: v.optional(v.id("users")),
+    at: v.number(),
+    kind: v.union(v.literal("creada"), v.literal("estado"), v.literal("item"), v.literal("pago"), v.literal("motivo"), v.literal("dato")),
+    text: v.string(),
+    ref: v.optional(v.string()),
+    when: v.optional(v.number()),
+  })
+    .index("by_order", ["orderId"])
+    .index("by_org", ["orgId"]),
+
   inventory_movements: defineTable({
     orgId: v.id("organizations"),
     inventoryId: v.id("inventory"),
@@ -705,6 +719,7 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_inventory", ["inventoryId", "createdAt"])
+    .index("by_source", ["sourceId"])
     .index("by_org", ["orgId", "createdAt"]),
 
   // Plantillas de documentos (una fila por plantilla; antes vivían todas juntas
