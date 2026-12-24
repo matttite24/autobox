@@ -1,10 +1,16 @@
 "use client";
 
+import { useState } from "react";
+import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { api } from "@convex/_generated/api";
 import { Button } from "@/components/ui/button";
-import { UserCircleIcon, Logout01Icon, Mail01Icon } from "hugeicons-react";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { toastManager } from "@/components/ui/toast";
+import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
+import { UserCircleIcon, Logout01Icon, Mail01Icon, Tick02Icon } from "hugeicons-react";
 
 type Props = { visible: boolean };
 
@@ -40,6 +46,8 @@ export function PerfilSettingsSection({ visible }: Props) {
         </div>
       </div>
 
+      {currentUser && <NameForm key={currentUser._id} current={currentUser.name ?? ""} />}
+
       {/* Cerrar sesión */}
       <div className="rounded-xl border bg-card p-6 space-y-3">
         <h3 className="text-sm font-semibold">Sesión</h3>
@@ -60,5 +68,39 @@ export function PerfilSettingsSection({ visible }: Props) {
         </Button>
       </div>
     </section>
+  );
+}
+
+function NameForm({ current }: { current: string }) {
+  const updateName = useMutation(api.users.updateName);
+  const [name, setName] = useState(current);
+  const [saving, setSaving] = useState(false);
+  const changed = name.trim() !== current && name.trim().length >= 2;
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!changed) return;
+    setSaving(true);
+    try {
+      await updateName({ name });
+      toastManager.add({ type: "success", title: "Nombre actualizado" });
+    } catch (error) {
+      toastManager.add({ type: "error", title: "No se pudo guardar", description: errorMessage(error, "Inténtalo de nuevo.") });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="rounded-xl border bg-card p-6 space-y-2">
+      <Label htmlFor="profile-name">Nombre</Label>
+      <div className="flex gap-2">
+        <Input id="profile-name" autoComplete="name" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
+        <Button type="submit" disabled={saving || !changed}>
+          <Tick02Icon className="size-4" />
+          {saving ? "Guardando..." : "Guardar"}
+        </Button>
+      </div>
+    </form>
   );
 }
