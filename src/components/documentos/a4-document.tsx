@@ -20,6 +20,7 @@ export type A4Data = {
   total: number;
   paid: number;
   balance: number;
+  creditDue?: string;
 };
 
 const TITLES = { orden: "Orden de trabajo", cotizacion: "Cotización", venta: "Venta" };
@@ -174,10 +175,11 @@ export function A4Document({ data }: { data: A4Data }) {
           <div><span>Subtotal</span><span>{money.formatPlain(data.subtotal)}</span></div>
           <div><span>IVA {data.taxRate}%</span><span>{money.formatPlain(data.tax)}</span></div>
           <div className="big"><span>Total</span><span>{money.formatPlain(data.total)}</span></div>
-          {data.paid > 0 && (
+          {(data.paid > 0 || data.creditDue) && (
             <>
               <div><span>Pagado</span><span>{money.formatPlain(data.paid)}</span></div>
               <div><strong>Saldo</strong><strong>{money.formatPlain(data.balance)}</strong></div>
+              {data.creditDue && <div><span>Crédito hasta</span><span>{data.creditDue}</span></div>}
             </>
           )}
         </div>

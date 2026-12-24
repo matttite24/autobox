@@ -17,6 +17,7 @@ import {
 import { toastManager } from "@/components/ui/toast";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 import { ORDER_STATUS_LABELS } from "@/components/ordenes/order-status-badge";
+import { CreditDialog } from "./credit-dialog";
 import { StartRepairDialog, type StartRepairData } from "./start-repair-dialog";
 
 type OrderStatus = "Pendiente" | "En Progreso" | "Listo" | "Entregado" | "Completada" | "Cancelada";
@@ -34,17 +35,21 @@ export function useOrderStatusFlow({
   orderId,
   status,
   assetLabel,
+  balance,
 }: {
   orderId: Id<"work_orders">;
   status: OrderStatus;
   assetLabel: string;
+  balance: number;
 }) {
   const updateStatus = useMutation(api.work_orders.updateStatus);
   const [startOpen, setStartOpen] = useState(false);
   const [confirm, setConfirm] = useState<Confirm>(null);
   const [revertTarget, setRevertTarget] = useState<OrderStatus | null>(null);
 
-  const change = async (next: OrderStatus, extra: StartRepairData = {}) => {
+  const [creditOpen, setCreditOpen] = useState(false);
+
+  const change = async (next: OrderStatus, extra: StartRepairData & { credit?: { dueDate: number; note?: string } } = {}) => {
     try {
       await updateStatus({ id: orderId, status: next, ...extra });
     } catch (error) {
@@ -64,7 +69,7 @@ export function useOrderStatusFlow({
         : status === "Listo"
           ? { label: `Entregar ${assetLabel.toLowerCase()}`, target: "Entregado" as OrderStatus, run: () => setConfirm("deliver") }
           : status === "Entregado"
-            ? { label: "Cerrar orden", target: "Completada" as OrderStatus, run: () => setConfirm("close") }
+            ? { label: "Cerrar orden", target: "Completada" as OrderStatus, run: () => (balance > 0 ? setCreditOpen(true) : setConfirm("close")) }
             : null;
 
   /** Pide confirmación para regresar a un paso anterior del flujo. */
@@ -100,6 +105,10 @@ export function useOrderStatusFlow({
         </AlertDialog>
       )}
 
+      {creditOpen && (
+        <CreditDialog balance={balance} onOpenChange={setCreditOpen} onConfirm={(credit) => change("Completada", { credit })} />
+      )}
+
       {confirm !== null && (
       <AlertDialog open onOpenChange={(open) => !open && setConfirm(null)}>
         <AlertDialogPopup>
@@ -107,8 +116,10 @@ export function useOrderStatusFlow({
             <AlertDialogTitle>{confirm === "close" ? "¿Cerrar orden?" : "¿Confirmar entrega?"}</AlertDialogTitle>
             <AlertDialogDescription>
               {confirm === "close"
-                ? "La orden ya está entregada. Esta acción la deja como cerrada para que solo se vea en el historial. Para cerrarla no debe quedar saldo pendiente."
-                : `Asegúrate de haber cobrado todo el saldo pendiente antes de entregar el ${assetLabel.toLowerCase()} al cliente.`}
+                ? "La orden ya está entregada. Esta acción la deja como cerrada para que solo se vea en el historial."
+                : balance > 0
+                  ? `Queda saldo pendiente. Cóbralo ahora, o entrega el ${assetLabel.toLowerCase()} y cierra la orden a crédito.`
+                  : `Se marcará que el ${assetLabel.toLowerCase()} se entregó al cliente.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

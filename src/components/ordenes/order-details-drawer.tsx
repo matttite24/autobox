@@ -50,6 +50,8 @@ import { InsetPanel } from "@/components/ordenes/inset-panel";
 import { ORDER_STATUS_ACCENT, ORDER_STATUS_ACTION } from "@/components/ordenes/order-status-badge";
 import { OrderStatusProgress } from "./order-status-progress";
 import { useOrderStatusFlow } from "./use-order-status-flow";
+import { CreditDialog } from "./credit-dialog";
+import { CreditLabel } from "./credit-label";
 import { OrderAssignment } from "./order-assignment";
 import { formatDelivery } from "@/lib/format-delivery";
 import * as money from "@convex/lib/money";
@@ -97,6 +99,7 @@ type OrderDetails = {
   payments?: OrderPayment[];
   facturacionStatus?: "pendiente" | "enviando" | "enviada" | "error";
   facturacionLabel?: string;
+  credit?: Doc<"work_orders">["credit"];
   assignedWorkerId?: Id<"clients">;
   assignedWorkerData?: { name: string; jobTitle?: string } | null;
   estimatedDeliveryDate?: number;
@@ -149,7 +152,6 @@ export function OrderDetailsDrawer({
       setRequestingParts(false);
     }
   };
-  const flow = useOrderStatusFlow({ orderId: order._id, status: order.status, assetLabel: config.assetLabel });
   const [internalOpen, setInternalOpen] = useState(initialOpen);
   // En modo controlado, la instancia puede montarse ya abierta (un solo panel para todo el tablero): se difiere para que anime
   const deferredOpen = useDeferredOpen(controlledOpen);
@@ -175,6 +177,7 @@ export function OrderDetailsDrawer({
   const [tab, setTab] = useState("trabajos");
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [reopenOpen, setReopenOpen] = useState(false);
+  const [creditOpen, setCreditOpen] = useState(false);
   const [isEditingInspection, setIsEditingInspection] = useState(false);
   const [inspectionText, setInspectionText] = useState(order.inspection || "");
 
@@ -272,6 +275,8 @@ export function OrderDetailsDrawer({
   const { subtotal, tax: iva, total } = money.withTax(money.sum(items.map((item) => item.total)), taxRate);
   const balance = money.sub(total, money.sum(payments.map((payment) => payment.amount)));
   const isFacturada = order.facturacionStatus === "enviada";
+  const flow = useOrderStatusFlow({ orderId: order._id, status: order.status, assetLabel: config.assetLabel, balance });
+  const credit = order.status === "Completada" && balance > 0 ? order.credit : undefined;
   const symptoms = listSymptoms(order);
   const activeSymptoms = symptoms.filter((symptom) => !symptom.voided);
   const editingItem = items.find((i) => i.id === editingItemId) ?? null;
@@ -689,6 +694,30 @@ export function OrderDetailsDrawer({
             </DrawerPanel>
           </TabsPanel>
         </Tabs>
+
+        {credit && (
+          <div className="shrink-0 flex flex-wrap items-center gap-x-3 gap-y-1 border-t bg-muted/72 px-4 py-2">
+            <CreditLabel credit={credit} />
+            {credit.note && <span className="min-w-0 truncate text-xs text-muted-foreground">{credit.note}</span>}
+            <Button type="button" variant="ghost" size="xs" className="ml-auto text-muted-foreground" onClick={() => setCreditOpen(true)}>
+              Cambiar fecha
+            </Button>
+          </div>
+        )}
+        {credit && creditOpen && (
+          <CreditDialog
+            balance={balance}
+            current={credit}
+            onOpenChange={setCreditOpen}
+            onConfirm={async (next) => {
+              try {
+                await updateStatus({ id: order._id, status: "Completada", credit: next });
+              } catch (error) {
+                toastManager.add({ type: "error", title: "No se pudo cambiar la fecha", description: errorMessage(error, "Inténtalo de nuevo.") });
+              }
+            }}
+          />
+        )}
 
         {/* Resumen de asignación siempre visible; se edita en la pestaña Ingreso */}
         {(order.assignedWorkerData || order.estimatedDeliveryDate) && (

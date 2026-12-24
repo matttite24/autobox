@@ -20,6 +20,7 @@ import {
   InformationCircleIcon,
   CheckmarkCircle02Icon,
   ArrowRight01Icon,
+  Calendar01Icon,
   PackageIcon,
   Task01Icon,
   ShoppingCartAdd01Icon,
@@ -82,6 +83,7 @@ const KIND_ICON: Record<AppNotification["kind"], React.ReactNode> = {
   caja_abierta:      <AddMoneyCircleIcon className="size-4 text-muted-foreground" />,
   orden_sin_iniciar: <Task01Icon className="size-4 text-muted-foreground" />,
   orden_lista:       <Task01Icon className="size-4 text-muted-foreground" />,
+  credito:           <Calendar01Icon className="size-4 text-muted-foreground" />,
   compra_vencida:    <ShoppingCartAdd01Icon className="size-4 text-muted-foreground" />,
   stock_bajo:        <PackageIcon className="size-4 text-muted-foreground" />,
 };

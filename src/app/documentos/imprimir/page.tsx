@@ -13,6 +13,7 @@ import type { LineItem, Payment } from "@/components/documentos/types";
 import { TicketDocument } from "@/components/documentos/ticket-document";
 import { IntakeTicket, type IntakeData } from "@/components/documentos/intake-ticket";
 import { listSymptoms } from "@convex/lib/symptoms";
+import { creditDay } from "@convex/lib/credit";
 import * as money from "@convex/lib/money";
 
 type Kind = "orden" | "ingreso" | "cotizacion" | "venta" | "etiqueta" | "caja";
@@ -139,7 +140,8 @@ function DocumentPrintPage() {
     const asset = settings?.assetConfig;
     const mileage = "mileage" in source ? source.mileage : undefined;
     const date = new Date(source._creationTime).toLocaleDateString();
-    const amounts = { items, subtotal, tax, total, paid, balance };
+    const creditDue = "credit" in source && source.credit && balance > 0 ? creditDay(source.credit.dueDate) : undefined;
+    const amounts = { items, subtotal, tax, total, paid, balance, creditDue };
 
     sheet = {
       kind,

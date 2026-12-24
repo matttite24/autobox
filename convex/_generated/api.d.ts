@@ -29,6 +29,7 @@ import type * as inventory_adjustments from "../inventory_adjustments.js";
 import type * as legacyMigration from "../legacyMigration.js";
 import type * as legacyOrders from "../legacyOrders.js";
 import type * as lib_cash from "../lib/cash.js";
+import type * as lib_credit from "../lib/credit.js";
 import type * as lib_dates from "../lib/dates.js";
 import type * as lib_importInventory from "../lib/importInventory.js";
 import type * as lib_importPeople from "../lib/importPeople.js";
@@ -101,6 +102,7 @@ declare const fullApi: ApiFromModules<{
   legacyMigration: typeof legacyMigration;
   legacyOrders: typeof legacyOrders;
   "lib/cash": typeof lib_cash;
+  "lib/credit": typeof lib_credit;
   "lib/dates": typeof lib_dates;
   "lib/importInventory": typeof lib_importInventory;
   "lib/importPeople": typeof lib_importPeople;

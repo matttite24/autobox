@@ -13,6 +13,8 @@ export type TicketData = {
   tax: number;
   total: number;
   paid: number;
+  /** Fecha límite (dd/mm/aaaa) si la orden se cerró a crédito y aún debe. */
+  creditDue?: string;
   balance: number;
 };
 
@@ -86,7 +88,8 @@ export function TicketDocument({ data, width, ref }: { data: TicketData; width: 
       <div>IVA: {money.formatPlain(data.tax)}</div>
       <div style={{ fontSize: "1.25em", fontWeight: 700 }}>TOTAL: {money.formatPlain(data.total)}</div>
       {data.paid > 0 && <div>Pagado: {money.formatPlain(data.paid)}</div>}
-      {data.paid > 0 && <div>Saldo: {money.formatPlain(data.balance)}</div>}
+      {(data.paid > 0 || data.creditDue) && <div>Saldo: {money.formatPlain(data.balance)}</div>}
+      {data.creditDue && <div>Crédito hasta: {data.creditDue}</div>}
 
       <div style={rule} />
       <div style={{ textAlign: "center" }}>Gracias por su compra</div>

@@ -20,6 +20,7 @@ import { DateRange } from "react-day-picker";
 import { FilterChips, type ChipOption } from "@/components/list-toolbar";
 import { ContactActions, MobileCard, MobileList } from "@/components/mobile-list";
 import { ORDER_STATUS_LABELS } from "@/components/ordenes/order-status-badge";
+import { CreditLabel } from "./credit-label";
 import { cn } from "@/lib/utils";
 import { OrdenForm } from "@/components/ordenes/orden-form";
 import { useSearchParams, useRouter } from "next/navigation";
@@ -64,13 +65,21 @@ function StatusLabel({ status, label }: { status: string; label?: string }) {
 
 const HISTORY_STATUSES = new Set(["Completada", "Cancelada"]);
 
-type StatusFilter = "Todas" | "Completada" | "Cancelada";
+type StatusFilter = "Todas" | "Completada" | "Credito" | "Cancelada";
 
 const STATUS_OPTIONS: ChipOption<StatusFilter>[] = [
   { value: "Todas", label: "Todas" },
   { value: "Completada", label: "Completadas", dot: "bg-success" },
+  { value: "Credito", label: "A crédito", dot: "bg-warning" },
   { value: "Cancelada", label: "Canceladas", dot: "bg-destructive" },
 ];
+
+/** Cerrada a crédito y todavía con saldo. */
+const owesOnCredit = (o: WorkOrderDoc, taxRate: number) => {
+  if (o.status !== "Completada" || !o.credit) return false;
+  const total = money.withTax(money.sum((o.items ?? []).map((item) => item.total)), taxRate).total;
+  return money.compare(total, money.sum((o.payments ?? []).map((p) => p.amount))) > 0;
+};
 
 export type HistoryView = "historial" | "cotizaciones";
 
@@ -134,9 +143,9 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
 
   const sortedOrders = useMemo(() => {
     if (!orders) return undefined;
-    const historial = orders.filter((o) => o.kind !== "cotizacion" && HISTORY_STATUSES.has(o.status) && (statusFilter === "Todas" || o.status === statusFilter));
+    const historial = orders.filter((o) => o.kind !== "cotizacion" && HISTORY_STATUSES.has(o.status) && (statusFilter === "Todas" || (statusFilter === "Credito" ? owesOnCredit(o, taxRate) : o.status === statusFilter)));
     return applyFilters(historial);
-  }, [orders, applyFilters, statusFilter]);
+  }, [orders, applyFilters, statusFilter, taxRate]);
 
   const sortedCotizaciones = useMemo(() => {
     if (!orders) return undefined;
@@ -268,6 +277,7 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
                     <span className="font-semibold">{docNum}</span>
                     {isCot ? <StatusLabel status="Pendiente" label="Cotización" /> : <StatusLabel status={order.status} />}
                   </div>
+                  {order.credit && owes && <CreditLabel credit={order.credit} />}
                   <p className="mt-1">{view.clientName || "Sin cliente"}</p>
                   {vehicle && <p className="text-sm text-muted-foreground">{vehicle}</p>}
                   <div className="mt-2 flex items-end justify-between gap-3 text-sm">
@@ -360,6 +370,7 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
                         <TableCell className="hidden text-muted-foreground md:table-cell">{vehicleLabel}</TableCell>
                         <TableCell>
                           {isCot ? <StatusLabel status="Pendiente" label="Cotización" /> : <StatusLabel status={order.status} />}
+                          {order.credit && balance > 0 && order.status === "Completada" && <CreditLabel credit={order.credit} className="block" />}
                         </TableCell>
                         <TableCell className="text-right font-medium tabular-nums">{money.format(total)}</TableCell>
                         {!isCot && (

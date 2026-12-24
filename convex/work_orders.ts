@@ -1,3 +1,6 @@
+import { getAuthUserId } from "@convex-dev/auth/server";
+import { creditDay } from "./lib/credit";
+import { ecuadorDayStart } from "./lib/dates";
 import { v, ConvexError } from "convex/values";
 import { listSymptoms, remapMarks } from "./lib/symptoms";
 import { itemChanges, logOrder, reasonChanges, STATUS_NAMES, type LogEntry } from "./lib/orderLog";
@@ -57,6 +60,14 @@ async function getOrderTotals(
   const { subtotal, tax, total } = money.withTax(money.sum(items.map((item) => item.total)), settings?.taxRate ?? 15);
   const paid = money.sum(payments.map((payment) => payment.amount));
   return { subtotal, tax, total, paid, balance: money.sub(total, paid) };
+}
+
+/** Marca un crédito como pagado al quedar sin saldo, y lo reabre si el saldo vuelve. */
+async function syncCredit(ctx: MutationCtx, order: Doc<"work_orders">, items: { total: number }[], payments: { amount: number }[]) {
+  if (!order.credit) return;
+  const { balance } = await getOrderTotals(ctx, order, items, payments);
+  const paidAt = money.compare(balance, 0) > 0 ? undefined : (order.credit.paidAt ?? Date.now());
+  if (paidAt !== order.credit.paidAt) await ctx.db.patch(order._id, { credit: { ...order.credit, paidAt } });
 }
 
 type VehicleUpdate = {
@@ -382,6 +393,8 @@ export const updateStatus = mutation({
     ),
     assignedWorkerId: v.optional(v.id("clients")),
     estimatedDeliveryDate: v.optional(v.number()),
+    /** Cerrar con saldo pendiente, o cambiar el vencimiento de una orden ya a crédito. */
+    credit: v.optional(v.object({ dueDate: v.number(), note: v.optional(v.string()) })),
   },
   handler: async (ctx, args) => {
     const { doc: order } = await requireDocAccess(ctx, "work_orders", args.id);
@@ -394,10 +407,31 @@ export const updateStatus = mutation({
     }
     const items = (order.items ?? []) as StockItem[];
 
+    let credit: Doc<"work_orders">["credit"];
+    let creditLog: string | undefined;
     if (args.status === "Completada") {
       const { balance } = await getOrderTotals(ctx, order, order.items ?? [], order.payments ?? []);
-      if (money.compare(balance, 0) > 0) {
-        throw new ConvexError(`No se puede cerrar la orden: saldo pendiente de ${money.format(balance)}.`);
+      const owes = money.compare(balance, 0) > 0;
+      const current = order.status === "Completada" ? order.credit : undefined;
+      if (args.credit) {
+        if (!owes) throw new ConvexError("La orden no tiene saldo pendiente: no necesita crédito.");
+        if (!Number.isFinite(args.credit.dueDate) || ecuadorDayStart(args.credit.dueDate) < ecuadorDayStart(Date.now())) {
+          throw new ConvexError("La fecha límite del crédito no puede ser anterior a hoy.");
+        }
+        const dueDate = ecuadorDayStart(args.credit.dueDate);
+        credit = {
+          dueDate,
+          grantedAt: current?.grantedAt ?? Date.now(),
+          grantedBy: current?.grantedBy ?? (await getAuthUserId(ctx)) ?? undefined,
+          note: args.credit.note?.trim() || undefined,
+        };
+        creditLog = current
+          ? `Crédito: nuevo vencimiento ${creditDay(dueDate)}`
+          : `Cerrada a crédito: ${money.format(balance)} hasta el ${creditDay(dueDate)}`;
+      } else if (current) {
+        credit = current;
+      } else if (owes) {
+        throw new ConvexError(`No se puede cerrar la orden: saldo pendiente de ${money.format(balance)}. Cóbralo o ciérrala a crédito.`);
       }
     }
 
@@ -410,12 +444,15 @@ export const updateStatus = mutation({
 
     const patch: Partial<Doc<"work_orders">> = { status: args.status, updatedAt: Date.now() };
     if (args.status !== order.status) patch.statusChangedAt = patch.updatedAt;
+    // Al devolverla al tablero o anularla, el crédito deja de existir
+    if (credit || order.credit) patch.credit = credit;
     if (args.assignedWorkerId !== undefined) patch.assignedWorkerId = args.assignedWorkerId;
     if (args.estimatedDeliveryDate !== undefined) patch.estimatedDeliveryDate = args.estimatedDeliveryDate;
 
     await ctx.db.patch(args.id, patch);
     await logOrder(ctx, order, [
       ...(args.status !== order.status ? [{ kind: "estado" as const, text: `Estado: ${STATUS_NAMES[order.status]} → ${STATUS_NAMES[args.status]}` }] : []),
+      ...(creditLog ? [{ kind: "dato" as const, text: creditLog }] : []),
       ...(await assignmentChanges(ctx, order, args)),
     ]);
   },
@@ -665,6 +702,7 @@ export const updateItems = mutation({
     } else {
       await ctx.db.patch(args.id, { items, updatedAt: Date.now() });
     }
+    await syncCredit(ctx, order, items, order.payments ?? []);
     await logOrder(ctx, order, itemChanges(order.items ?? [], items));
   },
 });
@@ -747,6 +785,7 @@ export const updatePayments = mutation({
       payments: args.payments.map((payment) => ({ ...payment, amount: money.round(payment.amount) })),
       updatedAt: Date.now(),
     });
+    await syncCredit(ctx, order, order.items ?? [], nextPayments);
     // auto finance movements
     for (const payment of addedPayments) {
       await ctx.runMutation(api.finances.recordAutomaticPayment, {

@@ -1,4 +1,6 @@
+import { creditDay, isOverdue } from "./lib/credit";
 import { ecuadorDayStart } from "./lib/dates";
+import * as money from "./lib/money";
 import { query } from "./_generated/server";
 import { v } from "convex/values";
 import { requireOrgAccess } from "./access";
@@ -8,6 +10,7 @@ export type NotificationKind =
   | "orden_lista"
   | "caja_abierta"
   | "compra_vencida"
+  | "credito"
   | "stock_bajo";
 
 export type NotificationSeverity = "error" | "warning" | "info";
@@ -138,6 +141,31 @@ export const get = query({
         description: `${purchase.supplierName} · Factura ${purchase.number ?? "S/N"} — ${daysLabel}.`,
         href: `/compras/${purchase._id}`,
         triggeredAt: purchase.dueDate,
+      });
+    }
+
+    // ── Créditos vencidos o por vencer (≤3 días): solo lee los que siguen sin pagar ──
+    const credits = await ctx.db
+      .query("work_orders")
+      .withIndex("by_org_credit", (q) =>
+        q.eq("orgId", args.orgId).eq("credit.paidAt", undefined).gte("credit.dueDate", 0).lte("credit.dueDate", startOfToday + 3 * 86400000)
+      )
+      .collect();
+
+    for (const order of credits) {
+      if (!order.credit) continue;
+      const total = money.withTax(money.sum((order.items ?? []).map((item) => item.total)), settings?.taxRate ?? 15).total;
+      const balance = money.sub(total, money.sum((order.payments ?? []).map((payment) => payment.amount)));
+      const client = await ctx.db.get(order.clientId);
+      const overdue = isOverdue(order.credit, now);
+      notifications.push({
+        id: `credito-${order._id}`,
+        kind: "credito",
+        severity: overdue ? "error" : "warning",
+        title: overdue ? "Crédito vencido" : "Crédito por vencer",
+        description: `${client?.name ?? "Cliente"} · Orden #${order.number ?? "S/N"} debe ${money.format(balance)} (hasta el ${creditDay(order.credit.dueDate)}).`,
+        href: `/ordenes/historial?orderId=${order._id}`,
+        triggeredAt: order.credit.dueDate,
       });
     }
 

@@ -497,6 +497,14 @@ export default defineSchema({
     assignedWorkerId: v.optional(v.id("clients")), // Técnico asignado (type=Trabajador)
     estimatedDeliveryDate: v.optional(v.number()), // Timestamp de fecha estimada de entrega
     statusChangedAt: v.optional(v.number()), // Cuándo entró al estado actual (para la antigüedad en el tablero)
+    // Cerrada con saldo: el cliente paga hasta `dueDate`. `paidAt` aparece al quedar sin saldo.
+    credit: v.optional(v.object({
+      dueDate: v.number(),
+      grantedAt: v.number(),
+      grantedBy: v.optional(v.id("users")),
+      note: v.optional(v.string()),
+      paidAt: v.optional(v.number()),
+    })),
     issue: v.optional(v.string()), // Legacy field
     symptoms: v.optional(v.string()),
     symptomsChecked: v.optional(v.array(v.number())),
@@ -564,6 +572,7 @@ export default defineSchema({
     .index("by_org_number", ["orgId", "number"])
     .index("by_org_and_kind", ["orgId", "kind"])
     .index("by_org_and_vehicle", ["orgId", "vehicleId"])
+    .index("by_org_credit", ["orgId", "credit.paidAt", "credit.dueDate"])
     .index("by_org_status_updated", ["orgId", "status", "updatedAt"])
     .searchIndex("search_symptoms", { searchField: "symptoms", filterFields: ["orgId"] })
     .searchIndex("search_inspection", { searchField: "inspection", filterFields: ["orgId"] }),
