@@ -93,8 +93,12 @@ export default defineSchema({
     .index("by_org_and_defaultProfitPlanId", ["orgId", "defaultProfitPlanId"]),
 
   // Facturación electrónica del taller (COUNTELSEG). El token no sale del servidor.
+  // Cuentas de COUNTELSEG: un taller puede facturar con varios RUC
   billing_config: defineTable({
     orgId: v.id("organizations"),
+    nombre: v.string(),
+    ruc: v.string(),
+    activa: v.boolean(), // una quitada con facturas se conserva para poder seguirlas
     ambiente: v.union(v.literal("PRUEBAS"), v.literal("PRODUCCION")),
     establecimiento: v.string(),
     puntoEmision: v.string(),
@@ -106,6 +110,8 @@ export default defineSchema({
     orgId: v.id("organizations"),
     sourceType: v.union(v.literal("venta"), v.literal("orden")),
     sourceId: v.string(),
+    cuentaId: v.id("billing_config"),
+    cuentaNombre: v.string(), // «Nombre · RUC» al emitir
     ambiente: v.union(v.literal("PRUEBAS"), v.literal("PRODUCCION")),
     referencia: v.string(),
     estado: v.union(
@@ -544,6 +550,8 @@ export default defineSchema({
       v.literal("error")
     )),
     facturacionLabel: v.optional(v.string()),
+    facturacionCuentaId: v.optional(v.id("billing_config")),
+    facturacionCuenta: v.optional(v.string()),
     facturadaAt: v.optional(v.number()),
     facturacionAttempts: v.optional(v.number()),
     kind: v.optional(v.union(v.literal("orden"), v.literal("cotizacion"))),
@@ -608,6 +616,8 @@ export default defineSchema({
       v.literal("error")
     )),
     facturacionLabel: v.optional(v.string()),
+    facturacionCuentaId: v.optional(v.id("billing_config")),
+    facturacionCuenta: v.optional(v.string()),
     facturadaAt: v.optional(v.number()),
     facturacionAttempts: v.optional(v.number()),
     createdAt: v.number(),

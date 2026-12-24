@@ -29,7 +29,7 @@ export const preparar = internalQuery({
   args: { invoiceId: v.id("countelseg_invoices") },
   handler: async (ctx, { invoiceId }) => {
     const { doc: factura } = await requireDocAccess(ctx, "countelseg_invoices", invoiceId);
-    const config = await ctx.db.query("billing_config").withIndex("by_org", (q) => q.eq("orgId", factura.orgId)).first();
+    const config = await ctx.db.get(factura.cuentaId);
     if (!config?.token || config.ambiente !== factura.ambiente) throw new ConvexError("El token configurado no es del ambiente de esta factura.");
     if (!AUTORIZADOS.includes(factura.estado) || !factura.apiId) throw new ConvexError("La factura todavía no está autorizada.");
     const payload = JSON.parse(factura.payload) as Payload;
@@ -146,7 +146,8 @@ export const reclamar = internalMutation({
   handler: async (ctx, { id }) => {
     const nota = await ctx.db.get(id);
     if (!nota || nota.estado !== "EN_COLA") return null;
-    const config = await ctx.db.query("billing_config").withIndex("by_org", (q) => q.eq("orgId", nota.orgId)).first();
+    const factura = await ctx.db.get(nota.invoiceId);
+    const config = factura && (await ctx.db.get(factura.cuentaId));
     if (!config?.token || config.ambiente !== nota.ambiente) {
       await ctx.db.patch(id, { estado: "RECHAZADA", mensaje: "Cambió la configuración antes de enviarla. Vuelve a emitirla.", proximaAccionEn: undefined });
       return null;
@@ -231,7 +232,9 @@ export const consultar = internalAction({
   handler: async (ctx, { id }) => {
     const nota = await ctx.runQuery(internal.countelseg.notas.porId, { id });
     if (!nota?.apiId) return;
-    const cred = await ctx.runQuery(internal.countelseg.facturas.credenciales, { orgId: nota.orgId });
+    const factura = await ctx.runQuery(internal.countelseg.facturas.porId, { id: nota.invoiceId });
+    if (!factura) return;
+    const cred = await ctx.runQuery(internal.countelseg.facturas.credenciales, { cuentaId: factura.cuentaId });
     if (!cred || cred.ambiente !== nota.ambiente) return;
     const r = await llamar(cred.token, "GET", `/nota-credito/${nota.apiId}`);
     if (r.tipo !== "http" || r.status !== 200 || !r.json) return; // el cron reintenta

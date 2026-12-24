@@ -212,7 +212,7 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
   ) => {
     const className = getButtonClass(isActive);
     const element = href ? (
-      <Link href={href} className={className} aria-current={isActive ? "page" : undefined} onClick={onClick as React.MouseEventHandler<HTMLAnchorElement>}>
+      <Link href={href} prefetch className={className} aria-current={isActive ? "page" : undefined} onClick={onClick as React.MouseEventHandler<HTMLAnchorElement>}>
         {content}
       </Link>
     ) : (
@@ -289,7 +289,7 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
           {items.map((item) => (
             <DropdownMenuItem
               key={item.key}
-              render={<Link href={item.url} aria-current={item.active ? "page" : undefined} />}
+              render={<Link href={item.url} prefetch aria-current={item.active ? "page" : undefined} />}
               className={cn(item.active && "bg-accent text-accent-foreground")}
             >
               <span className="flex-1">{item.title}</span>
@@ -304,7 +304,7 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
         <SidebarMenuSub>
           {items.map((item) => (
             <SidebarMenuSubItem key={item.key}>
-              <SidebarMenuSubButton render={<Link href={item.url} aria-current={item.active ? "page" : undefined} />} isActive={item.active}>
+              <SidebarMenuSubButton render={<Link href={item.url} prefetch aria-current={item.active ? "page" : undefined} />} isActive={item.active}>
                 <span>{item.title}</span>
                 {item.badge && <span className="ml-auto">{item.badge}</span>}
               </SidebarMenuSubButton>

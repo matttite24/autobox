@@ -51,6 +51,7 @@ export function InvoiceCard({ factura, isOwner }: { factura: Invoice; isOwner: b
         <Badge variant={review ? "warning" : "outline"}>{invoiceLabel(factura.estado)}</Badge>
       </div>
       <p className="text-muted-foreground">{money.format(factura.total)}</p>
+      <p className="text-xs text-muted-foreground">{factura.cuenta}</p>
       {factura.ambiente === "PRUEBAS" && <p className="text-xs text-warning-foreground">Ambiente de pruebas: sin validez tributaria.</p>}
       {factura.mensaje && <p className="text-xs text-muted-foreground">{factura.mensaje}</p>}
       {factura.estado === "INCIERTA" && (

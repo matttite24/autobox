@@ -25,7 +25,7 @@ export function MobileNav() {
       {links.map(({ href, label, icon: Icon }) => {
         const active = pathname === href || pathname.startsWith(`${href}/`);
         return (
-          <Link key={href} href={href} aria-current={active ? "page" : undefined} className={cn(itemClass, active ? "text-foreground" : "text-muted-foreground")}>
+          <Link key={href} href={href} prefetch aria-current={active ? "page" : undefined} className={cn(itemClass, active ? "text-foreground" : "text-muted-foreground")}>
             <Icon className="size-5" aria-hidden="true" />
             <span className="max-w-full truncate px-1">{label}</span>
           </Link>

@@ -30,21 +30,22 @@ async function setup(ambiente: "PRUEBAS" | "PRODUCCION" = "PRODUCCION") {
   });
   const owner = t.withIdentity({ subject: `${ids.userId}|s` });
   const worker = t.withIdentity({ subject: `${ids.workerId}|s` });
-  await owner.mutation(api.countelseg.publico.saveConfig, { orgId: ids.orgId, ambiente, establecimiento: "001", puntoEmision: "001", token: "secreto" });
-  const emitir = () => worker.mutation(api.countelseg.publico.emitir, { sourceType: "venta", sourceId: ids.saleId });
+  const datos = { orgId: ids.orgId, ambiente, establecimiento: "001", puntoEmision: "001" };
+  const cuentaId = await owner.mutation(api.countelseg.publico.guardarCuenta, { ...datos, nombre: "Principal", ruc: "1790000000001", token: "secreto" });
+  const emitir = (cuenta = cuentaId) => worker.mutation(api.countelseg.publico.emitir, { sourceType: "venta", sourceId: ids.saleId, cuentaId: cuenta });
   const factura = () => t.run((ctx) => ctx.db.query("countelseg_invoices").collect());
   const venta = () => t.run((ctx) => ctx.db.get(ids.saleId));
-  return { t, owner, worker, emitir, factura, venta, ...ids };
+  return { t, owner, worker, emitir, factura, venta, cuentaId, datos, ...ids };
 }
 
 const respuesta = (status: number, body: unknown) => new Response(typeof body === "string" ? body : JSON.stringify(body), { status });
 
 test("el token no vuelve al navegador y solo el propietario configura", async () => {
-  const { worker, orgId } = await setup();
-  const config = await worker.query(api.countelseg.publico.config, { orgId });
+  const { worker, orgId, datos } = await setup();
+  const config = await worker.query(api.countelseg.publico.cuentas, { orgId });
   expect(JSON.stringify(config)).not.toContain("secreto");
-  expect(config).toMatchObject({ hasToken: true, isOwner: false });
-  await expect(worker.mutation(api.countelseg.publico.saveConfig, { orgId, ambiente: "PRUEBAS", establecimiento: "001", puntoEmision: "001" })).rejects.toThrow("propietario");
+  expect(config).toMatchObject({ cuentas: [{ nombre: "Principal", hasToken: true }], isOwner: false });
+  await expect(worker.mutation(api.countelseg.publico.guardarCuenta, { ...datos, nombre: "Otra", ruc: "0990000000001", token: "x" })).rejects.toThrow("propietario");
 });
 
 test("doble clic y doble ejecución: un solo POST; en producción sin referencia", async () => {
@@ -196,4 +197,24 @@ test("nota dudosa: se reenvía con la misma referencia solo si consta que no est
   await t.action(internal.countelseg.notas.enviar, { id: n._id });
   expect(posts[1].body.referencia).toBe(posts[0].body.referencia);
   expect((await notas())[0]).toMatchObject({ estado: "PENDIENTE", apiId: 91 });
+});
+
+test("con dos RUC se envía con el token elegido, la venta lo guarda y no se factura dos veces", async () => {
+  const { t, owner, emitir, factura, venta, cuentaId, datos, orgId } = await setup();
+  const segunda = await owner.mutation(api.countelseg.publico.guardarCuenta, { ...datos, nombre: "Segunda", ruc: "0990000000001", token: "otro-token" });
+  // La clave trae un RUC distinto al de la cuenta: debe avisar
+  const clave = `24122026011790000000001${"0".repeat(26)}`;
+  const post = vi.fn(async (_url: string, _init: RequestInit) => respuesta(202, { result: "ok", id: 15, total: 23, clave_acceso: clave }));
+  vi.stubGlobal("fetch", post);
+  const id = await emitir(segunda);
+  await t.action(internal.countelseg.facturas.enviar, { id });
+  expect(post.mock.calls[0][1].headers).toMatchObject({ Authorization: "Bearer otro-token" });
+  expect(await venta()).toMatchObject({ facturacionCuentaId: segunda, facturacionCuenta: "Segunda · 0990000000001" });
+  expect((await factura())[0].mensaje).toContain("ALERTA");
+  expect(await emitir(cuentaId)).toBe(id);
+  await expect(owner.mutation(api.countelseg.publico.guardarCuenta, { ...datos, cuentaId: segunda, nombre: "Segunda", ruc: "1790000000001" })).rejects.toThrow("ya tiene facturas");
+  // Quitarla la oculta, pero conserva el token para seguir la factura
+  await owner.mutation(api.countelseg.publico.quitarCuenta, { cuentaId: segunda });
+  expect((await owner.query(api.countelseg.publico.cuentas, { orgId })).cuentas).toHaveLength(1);
+  expect(await t.query(internal.countelseg.facturas.credenciales, { cuentaId: segunda })).toMatchObject({ token: "otro-token" });
 });

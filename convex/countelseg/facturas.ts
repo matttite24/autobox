@@ -22,9 +22,12 @@ export async function marcarDocumento(ctx: MutationCtx, factura: Doc<"countelseg
   if (factura.ambiente !== "PRODUCCION") return;
   const { estado } = factura;
   const facturacionStatus = estado === "RECHAZADA" ? ("error" as const) : ["EN_COLA", "ENVIANDO", "INCIERTA", "ERROR"].includes(estado) ? ("enviando" as const) : ("enviada" as const);
-  const facturacionLabel = AUTORIZADOS.includes(estado) ? "Facturado" : estado === "INCIERTA" || estado === "ERROR" ? "Revisar factura" : "Factura en proceso";
+  const nombre = factura.cuentaNombre.split(" · ")[0];
+  const facturacionLabel = AUTORIZADOS.includes(estado) ? `Facturado · ${nombre}` : estado === "INCIERTA" || estado === "ERROR" ? "Revisar factura" : "Factura en proceso";
+  // Un rechazo no deja el documento atado a ninguna cuenta
+  const cuenta = estado === "RECHAZADA" ? { facturacionCuentaId: undefined, facturacionCuenta: undefined } : { facturacionCuentaId: factura.cuentaId, facturacionCuenta: factura.cuentaNombre };
   const id = factura.sourceType === "venta" ? ctx.db.normalizeId("sales", factura.sourceId) : ctx.db.normalizeId("work_orders", factura.sourceId);
-  if (id && (await ctx.db.get(id))) await ctx.db.patch(id, { facturacionStatus, facturacionLabel, updatedAt: Date.now() });
+  if (id && (await ctx.db.get(id))) await ctx.db.patch(id, { facturacionStatus, facturacionLabel, ...cuenta, updatedAt: Date.now() });
 }
 
 async function cambiar(ctx: MutationCtx, id: Id<"countelseg_invoices">, cambios: Partial<Doc<"countelseg_invoices">>) {
@@ -32,10 +35,11 @@ async function cambiar(ctx: MutationCtx, id: Id<"countelseg_invoices">, cambios:
   await marcarDocumento(ctx, (await ctx.db.get(id))!);
 }
 
+/** Siempre las de la cuenta con la que se emitió, aunque ya esté quitada. */
 export const credenciales = internalQuery({
-  args: { orgId: v.id("organizations") },
-  handler: async (ctx, { orgId }) => {
-    const config = await ctx.db.query("billing_config").withIndex("by_org", (q) => q.eq("orgId", orgId)).first();
+  args: { cuentaId: v.id("billing_config") },
+  handler: async (ctx, { cuentaId }) => {
+    const config = await ctx.db.get(cuentaId);
     return config?.token ? { token: config.token, ambiente: config.ambiente } : null;
   },
 });
@@ -46,7 +50,7 @@ export const reclamar = internalMutation({
   handler: async (ctx, { id }) => {
     const factura = await ctx.db.get(id);
     if (!factura || factura.estado !== "EN_COLA") return null;
-    const config = await ctx.db.query("billing_config").withIndex("by_org", (q) => q.eq("orgId", factura.orgId)).first();
+    const config = await ctx.db.get(factura.cuentaId);
     if (!config?.token || config.ambiente !== factura.ambiente) {
       // Nunca se envió: es seguro rechazarla
       await cambiar(ctx, id, { estado: "RECHAZADA", mensaje: "Cambió la configuración antes de enviarla. Vuelve a emitirla.", proximaAccionEn: undefined });
@@ -98,6 +102,10 @@ export const guardarCreacion = internalMutation({
     if (d.advertencia) avisos.push(String(d.advertencia));
     if (d.total != null && Math.abs(Number(d.total) - factura.totalEstimado) > 0.001) avisos.push(`El total de COUNTELSEG (${d.total}) no coincide con ${factura.totalEstimado}.`);
     if ((d.ambiente === "PRUEBAS") !== (factura.ambiente === "PRUEBAS")) avisos.push("ALERTA: el token no corresponde al ambiente elegido en Ajustes.");
+    // La clave de acceso lleva el RUC emisor (dígitos 11 al 23): delata un token pegado en la cuenta equivocada
+    const emisor = texto(d.clave_acceso)?.slice(10, 23);
+    const cuenta = await ctx.db.get(factura.cuentaId);
+    if (emisor?.length === 13 && cuenta && emisor !== cuenta.ruc) avisos.push(`ALERTA: salió con el RUC ${emisor}, no con el de «${cuenta.nombre}».`);
     await cambiar(ctx, id, {
       estado: "PENDIENTE",
       apiId: Number(d.id),
@@ -147,7 +155,7 @@ export const consultar = internalAction({
   handler: async (ctx, { id }) => {
     const factura = await ctx.runQuery(internal.countelseg.facturas.porId, { id });
     if (!factura?.apiId) return;
-    const cred = await ctx.runQuery(internal.countelseg.facturas.credenciales, { orgId: factura.orgId });
+    const cred = await ctx.runQuery(internal.countelseg.facturas.credenciales, { cuentaId: factura.cuentaId });
     if (!cred || cred.ambiente !== factura.ambiente) return; // un ID de PRUEBAS no existe en PRODUCCION
     const r = await llamar(cred.token, "GET", `/factura/${factura.apiId}/estado`);
     if (r.tipo !== "http" || r.status !== 200 || !r.json) return; // el cron reintenta

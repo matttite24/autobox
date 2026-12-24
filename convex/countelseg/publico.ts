@@ -10,8 +10,8 @@ import { marcarDocumento, MAX_CONSULTAS } from "./facturas";
 
 const sourceType = v.union(v.literal("venta"), v.literal("orden"));
 
-const configDe = (ctx: QueryCtx, orgId: Id<"organizations">) =>
-  ctx.db.query("billing_config").withIndex("by_org", (q) => q.eq("orgId", orgId)).first();
+const cuentasDe = (ctx: QueryCtx, orgId: Id<"organizations">) =>
+  ctx.db.query("billing_config").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect();
 
 async function requireOwner(ctx: QueryCtx, orgId: Id<"organizations">) {
   const access = await requireOrgAccess(ctx, orgId);
@@ -19,48 +19,83 @@ async function requireOwner(ctx: QueryCtx, orgId: Id<"organizations">) {
   return access;
 }
 
-/** Nunca devuelve el token: solo si hay uno guardado. */
-export const config = query({
+/** Nunca devuelve los tokens: solo si hay uno guardado. */
+export const cuentas = query({
   args: { orgId: v.id("organizations") },
   handler: async (ctx, { orgId }) => {
     const { membership } = await requireOrgAccess(ctx, orgId);
-    const row = await configDe(ctx, orgId);
     return {
-      ambiente: row?.ambiente ?? "PRUEBAS",
-      establecimiento: row?.establecimiento ?? "001",
-      puntoEmision: row?.puntoEmision ?? "001",
-      hasToken: Boolean(row?.token),
+      cuentas: (await cuentasDe(ctx, orgId))
+        .filter((c) => c.activa)
+        .map(({ _id, nombre, ruc, ambiente, establecimiento, puntoEmision, token }) => ({ _id, nombre, ruc, ambiente, establecimiento, puntoEmision, hasToken: Boolean(token) })),
       isOwner: membership.role === "owner",
     };
   },
 });
 
-export const saveConfig = mutation({
+export const guardarCuenta = mutation({
   args: {
     orgId: v.id("organizations"),
+    cuentaId: v.optional(v.id("billing_config")), // sin id es una cuenta nueva
+    nombre: v.string(),
+    ruc: v.string(),
     ambiente: v.union(v.literal("PRUEBAS"), v.literal("PRODUCCION")),
     establecimiento: v.string(),
     puntoEmision: v.string(),
     token: v.optional(v.string()), // vacío conserva el guardado
   },
-  handler: async (ctx, { token, ...args }) => {
+  handler: async (ctx, { cuentaId, token, ...args }): Promise<Id<"billing_config">> => {
     await requireOwner(ctx, args.orgId);
+    const nombre = args.nombre.trim();
+    const ruc = args.ruc.trim();
+    if (nombre.length < 2 || nombre.length > 40 || nombre.includes("·")) throw new ConvexError("Ponle a la cuenta un nombre corto (2 a 40 caracteres).");
+    if (!/^\d{13}$/.test(ruc)) throw new ConvexError("El RUC tiene 13 dígitos.");
     if (!/^\d{3}$/.test(args.establecimiento) || !/^\d{3}$/.test(args.puntoEmision)) {
       throw new ConvexError("El establecimiento y el punto de emisión tienen 3 dígitos.");
     }
-    const current = await configDe(ctx, args.orgId);
+    const current = cuentaId ? await ctx.db.get(cuentaId) : null;
+    if (cuentaId && (!current || current.orgId !== args.orgId || !current.activa)) throw new ConvexError("La cuenta no existe.");
+    if ((await cuentasDe(ctx, args.orgId)).some((c) => c.activa && c._id !== cuentaId && c.nombre.toLowerCase() === nombre.toLowerCase())) {
+      throw new ConvexError("Ya hay una cuenta con ese nombre.");
+    }
+    // Sus facturas y notas se siguen consultando con este token: otro RUC es otra cuenta
+    if (current && current.ruc !== ruc && (await tieneFacturas(ctx, current))) {
+      throw new ConvexError("Esta cuenta ya tiene facturas. Para otro RUC añade una cuenta nueva.");
+    }
     // El token define el ambiente: al cambiar de ambiente hay que pegar el que corresponde
     if (current?.token && current.ambiente !== args.ambiente && !token?.trim()) {
       throw new ConvexError("Al cambiar de ambiente pega el token de ese ambiente.");
     }
-    const data = { ...args, ...(token?.trim() ? { token: token.trim() } : {}), updatedAt: Date.now() };
-    if (current) await ctx.db.patch(current._id, data);
-    else await ctx.db.insert("billing_config", data);
+    if (!current?.token && !token?.trim()) throw new ConvexError("Pega el token de esta cuenta.");
+    const data = { ...args, nombre, ruc, activa: true, ...(token?.trim() ? { token: token.trim() } : {}), updatedAt: Date.now() };
+    if (!current) return await ctx.db.insert("billing_config", data);
+    await ctx.db.patch(current._id, data);
+    return current._id;
+  },
+});
+
+const tieneFacturas = async (ctx: QueryCtx, cuenta: Doc<"billing_config">) =>
+  Boolean(
+    await ctx.db
+      .query("countelseg_invoices")
+      .withIndex("by_org", (q) => q.eq("orgId", cuenta.orgId))
+      .filter((q) => q.eq(q.field("cuentaId"), cuenta._id))
+      .first(),
+  );
+
+export const quitarCuenta = mutation({
+  args: { cuentaId: v.id("billing_config") },
+  handler: async (ctx, { cuentaId }) => {
+    const cuenta = await ctx.db.get(cuentaId);
+    if (!cuenta) return;
+    await requireOwner(ctx, cuenta.orgId);
+    if (await tieneFacturas(ctx, cuenta)) await ctx.db.patch(cuentaId, { activa: false, updatedAt: Date.now() });
+    else await ctx.db.delete(cuentaId);
   },
 });
 
 export const emitir = mutation({
-  args: { sourceType, sourceId: v.string() },
+  args: { sourceType, sourceId: v.string(), cuentaId: v.id("billing_config") },
   handler: async (ctx, args): Promise<Id<"countelseg_invoices">> => {
     const venta = args.sourceType === "venta" ? ctx.db.normalizeId("sales", args.sourceId) : null;
     const orden = args.sourceType === "orden" ? ctx.db.normalizeId("work_orders", args.sourceId) : null;
@@ -70,8 +105,8 @@ export const emitir = mutation({
       : (await requireDocAccess(ctx, "work_orders", orden!)).doc;
     if (doc.status === "Cancelada") throw new ConvexError("El documento está anulado.");
 
-    const row = await configDe(ctx, doc.orgId);
-    if (!row?.token) throw new ConvexError("Configura COUNTELSEG en Ajustes → Facturación.");
+    const row = await ctx.db.get(args.cuentaId);
+    if (!row || row.orgId !== doc.orgId || !row.activa || !row.token) throw new ConvexError("Elige una cuenta de Ajustes → Facturación.");
 
     const previas = await ctx.db
       .query("countelseg_invoices")
@@ -115,6 +150,8 @@ export const emitir = mutation({
       orgId: doc.orgId,
       sourceType: args.sourceType,
       sourceId: args.sourceId,
+      cuentaId: row._id,
+      cuentaNombre: `${row.nombre} · ${row.ruc}`,
       ambiente: row.ambiente,
       referencia: `${referencia}-${args.sourceId.slice(-6)}-${previas.length + 1}`,
       estado: "EN_COLA",
@@ -134,6 +171,7 @@ async function paraMostrar(ctx: QueryCtx, f: Doc<"countelseg_invoices">) {
   return {
     _id: f._id,
     sourceType: f.sourceType,
+    cuenta: f.cuentaNombre,
     consumidorFinal: (JSON.parse(f.payload) as Payload).cliente.tipo_identificacion === "07",
     referencia: f.referencia,
     ambiente: f.ambiente,
@@ -150,18 +188,17 @@ async function paraMostrar(ctx: QueryCtx, f: Doc<"countelseg_invoices">) {
   };
 }
 
-/** La factura del documento en el ambiente actual (la más reciente). */
+/** La factura vigente del documento: la real manda sobre una de pruebas. */
 export const deDocumento = query({
   args: { orgId: v.id("organizations"), sourceId: v.string() },
   handler: async (ctx, { orgId, sourceId }) => {
     await requireOrgAccess(ctx, orgId);
-    const row = await configDe(ctx, orgId);
-    const facturas = await ctx.db
-      .query("countelseg_invoices")
-      .withIndex("by_source", (q) => q.eq("sourceId", sourceId).eq("ambiente", row?.ambiente ?? "PRUEBAS"))
-      .collect();
-    const ultima = facturas.filter((f) => f.orgId === orgId).at(-1);
-    return ultima ? await paraMostrar(ctx, ultima) : null;
+    const facturas = (await ctx.db.query("countelseg_invoices").withIndex("by_source", (q) => q.eq("sourceId", sourceId)).collect())
+      .filter((f) => f.orgId === orgId)
+      .sort((a, b) => a._creationTime - b._creationTime);
+    const real = facturas.filter((f) => f.ambiente === "PRODUCCION" && f.estado !== "RECHAZADA").at(-1);
+    const elegida = real ?? facturas.at(-1);
+    return elegida ? await paraMostrar(ctx, elegida) : null;
   },
 });
 
@@ -169,13 +206,14 @@ export const porRevisar = query({
   args: { orgId: v.id("organizations") },
   handler: async (ctx, { orgId }) => {
     await requireOrgAccess(ctx, orgId);
-    const row = await configDe(ctx, orgId);
+    // Una de pruebas deja de interesar cuando su cuenta ya pasó a producción
+    const ambientes = new Map((await cuentasDe(ctx, orgId)).map((c) => [c._id, c.ambiente]));
     const facturas = await ctx.db.query("countelseg_invoices").withIndex("by_org", (q) => q.eq("orgId", orgId)).order("desc").take(200);
     const dudoso = (d: { estado: string; consultas: number; proximaAccionEn?: number; pdfId?: unknown }) =>
       d.estado === "INCIERTA" || d.estado === "ERROR" || (d.consultas >= MAX_CONSULTAS && !d.proximaAccionEn && !d.pdfId);
     const pendientes = [];
     for (const f of facturas) {
-      if (f.ambiente !== (row?.ambiente ?? "PRUEBAS")) continue;
+      if (ambientes.get(f.cuentaId) !== f.ambiente) continue;
       const notas = await ctx.db.query("countelseg_credit_notes").withIndex("by_invoice", (q) => q.eq("invoiceId", f._id)).collect();
       if (dudoso(f) || notas.some(dudoso)) pendientes.push(f);
     }
