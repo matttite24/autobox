@@ -8,6 +8,7 @@ import { es } from "date-fns/locale";
 import { api } from "@convex/_generated/api";
 import type { Doc, Id } from "@convex/_generated/dataModel";
 import * as money from "@convex/lib/money";
+import { LegacyMigrateDialog } from "@/components/ordenes/legacy-migrate-dialog";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -119,6 +120,7 @@ export function LegacyOrderSheet({ id, onClose }: { id: Id<"legacy_orders"> | nu
                     </div>
                   ))}
               </dl>
+              {!order.closed && order.replacedBy === undefined && <LegacyMigrateDialog key={order._id} order={order} />}
               <Replaced order={order} />
               <Note title="Motivo de ingreso" text={order.reason} />
               <Lines title="Servicios" items={order.items.filter((i) => i.kind === "service")} />

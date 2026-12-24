@@ -166,6 +166,14 @@ export default defineSchema({
     .index("by_proxima_accion", ["proximaAccionEn"]),
 
   // Órdenes del sistema anterior: solo consulta. No tocan stock, caja, numeración ni facturación
+  // Cómo se concilió cada nombre antiguo, para proponerlo la próxima vez
+  legacy_matches: defineTable({
+    orgId: v.id("organizations"),
+    kind: v.union(v.literal("service"), v.literal("part")),
+    key: v.string(),
+    inventoryId: v.optional(v.id("inventory")),
+    serviceId: v.optional(v.id("services")),
+  }).index("by_org_kind_key", ["orgId", "kind", "key"]),
   legacy_orders: defineTable({
     orgId: v.id("organizations"),
     number: v.string(), // el del sistema anterior, p. ej. «ODS-3729»
@@ -474,6 +482,7 @@ export default defineSchema({
 
   work_orders: defineTable({
     orgId: v.id("organizations"),
+    legacyNumber: v.optional(v.string()), // número de la orden del sistema anterior de la que proviene
     number: v.optional(v.number()),
     clientId: v.id("clients"),
     vehicleId: v.optional(v.id("vehicles")), // Optional temporarily to avoid breaking old data

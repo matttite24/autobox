@@ -758,5 +758,10 @@ export const remove = mutation({
       await applyStockDelta(ctx, order.items ?? [], [], orderOrigin(order));
     }
     await ctx.db.delete(args.id);
+    // La orden histórica vuelve a quedar sin reemplazo (el número puede reutilizarse)
+    if (order.legacyNumber) {
+      const legacy = await ctx.db.query("legacy_orders").withIndex("by_org_number", (q) => q.eq("orgId", order.orgId).eq("number", order.legacyNumber!)).first();
+      if (legacy) await ctx.db.patch(legacy._id, { replacedBy: undefined });
+    }
   },
 });

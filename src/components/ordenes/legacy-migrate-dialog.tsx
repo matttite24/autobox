@@ -1,0 +1,254 @@
+"use client";
+
+import { useState } from "react";
+import { useMutation } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache";
+import type { FunctionReturnType } from "convex/server";
+import { api } from "@convex/_generated/api";
+import type { Doc, Id } from "@convex/_generated/dataModel";
+import * as money from "@convex/lib/money";
+import { Add01Icon, Cancel01Icon } from "hugeicons-react";
+import { ClienteForm } from "@/components/clientes/cliente-form";
+import { VehiculoForm } from "@/components/vehiculos/vehiculo-form";
+import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { SearchSelect } from "@/components/ui/search-select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { toastManager } from "@/components/ui/toast";
+import { useOrg } from "@/components/providers/org-provider";
+import { useAssetConfig } from "@/hooks/use-asset-config";
+import { useDebounce } from "@/hooks/use-debounce";
+import { useStableQuery } from "@/hooks/use-stable-query";
+
+type Line = FunctionReturnType<typeof api.legacyMigration.prepare>["lines"][number];
+type Option = { id: string; name: string; stock?: number };
+type Choice = { action: "use" | "create" | "free" | "skip"; target?: Option; deduct: boolean };
+
+const STEPS = ["Cliente y vehículo", "Repuestos", "Servicios", "Revisar"];
+
+function initialChoice(line: Line): Choice {
+  return line.match ? { action: "use", target: line.match, deduct: false } : { action: "free", deduct: false };
+}
+
+/** Con qué se enlaza una línea: la propuesta, otro del catálogo, uno nuevo o ninguno. */
+function MatchLine({ line, choice, onChange }: { line: Line; choice: Choice; onChange: (choice: Choice) => void }) {
+  const { orgId } = useOrg();
+  const [searching, setSearching] = useState(false);
+  const [term, setTerm] = useState("");
+  const debounced = useDebounce(term);
+  const active = searching && orgId && debounced.trim();
+  const products = useStableQuery(api.inventory.searchForOrder, active && line.kind === "part" ? { orgId, term: debounced, limit: 8 } : "skip");
+  const services = useStableQuery(api.services.searchActive, active && line.kind === "service" ? { orgId, term: debounced, limit: 8 } : "skip");
+  const found: Option[] = !term.trim()
+    ? line.suggestions
+    : line.kind === "part"
+      ? (products?.items ?? []).map((p) => ({ id: p._id, name: p.name, stock: p.quantity }))
+      : (services?.items ?? []).map((s) => ({ id: s._id, name: s.name }));
+  const skipped = choice.action === "skip";
+  const catalog = line.kind === "part" ? "almacén" : "servicios";
+
+  const pick = (next: Choice) => {
+    onChange(next);
+    setSearching(false);
+    setTerm("");
+  };
+
+  return (
+    <li className="space-y-2 py-3">
+      <div className="flex items-start justify-between gap-3 text-sm">
+        <span className={skipped ? "min-w-0 text-muted-foreground line-through" : "min-w-0 font-medium"}>{line.name}</span>
+        <span className="shrink-0 tabular-nums text-muted-foreground">{line.quantity} {line.unit} · {money.format(line.gross)}</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+        <span className="min-w-0">
+          {choice.action === "use" && <>→ {choice.target?.name}{choice.target?.stock !== undefined && <span className="text-muted-foreground"> · stock {choice.target.stock}</span>}</>}
+          {choice.action === "create" && `→ Se creará en ${catalog}`}
+          {choice.action === "free" && <span className="text-muted-foreground">→ Línea libre, sin enlazar</span>}
+          {skipped && <span className="text-muted-foreground">No se incluye</span>}
+        </span>
+        <Button type="button" variant="outline" size="xs" aria-expanded={searching} onClick={() => setSearching(!searching)}>Cambiar</Button>
+        {line.kind === "part" && choice.action === "use" && (
+          <label className="ml-auto flex cursor-pointer items-center gap-2">
+            <Checkbox checked={choice.deduct} onCheckedChange={(value) => onChange({ ...choice, deduct: value === true })} />
+            Descontar stock
+          </label>
+        )}
+      </div>
+      {searching && (
+        <div className="space-y-2 rounded-lg border p-2">
+          <Input type="search" autoFocus aria-label={`Buscar en ${catalog}`} placeholder={`Buscar en ${catalog}...`} value={term} onChange={(e) => setTerm(e.target.value)} />
+          <ul>
+            {found.map((option) => (
+              <li key={option.id}>
+                <button type="button" className="flex w-full justify-between gap-3 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted" onClick={() => pick({ action: "use", target: option, deduct: choice.deduct })}>
+                  <span className="min-w-0 truncate">{option.name}</span>
+                  {option.stock !== undefined && <span className="shrink-0 text-muted-foreground">stock {option.stock}</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+          {found.length === 0 && <p className="px-2 text-sm text-muted-foreground">{term.trim() ? "Sin coincidencias." : "No hay nada parecido."}</p>}
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="ghost" size="xs" onClick={() => pick({ action: "create", deduct: false })}><Add01Icon className="size-3.5" /> Crear nuevo</Button>
+            <Button type="button" variant="ghost" size="xs" onClick={() => pick({ action: "free", deduct: false })}>Línea libre</Button>
+            <Button type="button" variant="ghost" size="xs" onClick={() => pick({ action: "skip", deduct: false })}><Cancel01Icon className="size-3.5" /> No incluir</Button>
+          </div>
+        </div>
+      )}
+    </li>
+  );
+}
+
+function Wizard({ order, onDone }: { order: Doc<"legacy_orders">; onDone: () => void }) {
+  const { orgId } = useOrg();
+  const asset = useAssetConfig();
+  const data = useQuery(api.legacyMigration.prepare, { id: order._id });
+  const clients = useQuery(api.clients.get, orgId ? { orgId } : "skip");
+  const vehicles = useQuery(api.vehicles.get, orgId ? { orgId } : "skip");
+  const migrate = useMutation(api.legacyMigration.migrate);
+  const [step, setStep] = useState(0);
+  const [clientId, setClientId] = useState<string>(order.clientId ?? "");
+  const [vehicleId, setVehicleId] = useState<string>(order.vehicleId ?? "");
+  const [choices, setChoices] = useState<Record<number, Choice>>({});
+  const [collected, setCollected] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  if (!data || !clients || !vehicles) return <DialogPanel><Skeleton className="h-40 w-full" /></DialogPanel>;
+
+  const choiceFor = (line: Line) => choices[line.index] ?? initialChoice(line);
+  const set = (index: number, choice: Choice) => setChoices((current) => ({ ...current, [index]: choice }));
+  const parts = data.lines.filter((line) => line.kind === "part");
+  const lines = step === 1 ? parts : data.lines.filter((line) => line.kind === "service");
+  const included = data.lines.filter((line) => choiceFor(line).action !== "skip");
+  const total = money.withTax(money.sum(included.map((line) => line.net)), data.taxRate).total;
+  const deducted = parts.filter((line) => choiceFor(line).action === "use" && choiceFor(line).deduct).length;
+  const creating = included.filter((line) => choiceFor(line).action === "create").length;
+  const linkable = parts.filter((line) => choiceFor(line).action === "use");
+  const allDeduct = linkable.length > 0 && linkable.every((line) => choiceFor(line).deduct);
+  const ready = step !== 0 || Boolean(clientId && vehicleId);
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const result = await migrate({
+        id: order._id,
+        clientId: clientId as Id<"clients">,
+        vehicleId: vehicleId as Id<"vehicles">,
+        collected,
+        lines: data.lines.map((line) => {
+          const choice = choiceFor(line);
+          return { index: line.index, action: choice.action, targetId: choice.target?.id, deduct: choice.deduct };
+        }),
+      });
+      toastManager.add({ type: "success", title: `Creada la orden #${result.number}`, description: "Quedó completada. La encuentras en Historial, en «Actuales»." });
+      onDone();
+    } catch (error) {
+      toastManager.add({ type: "error", title: "No se pudo convertir", description: errorMessage(error, "Inténtalo de nuevo.") });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <>
+      <DialogPanel className="space-y-4">
+        <p className="text-sm text-muted-foreground">Paso {step + 1} de {STEPS.length} · <span className="font-medium text-foreground">{STEPS[step]}</span></p>
+
+        {step === 0 && (
+          <div className="space-y-4">
+            <p className="text-sm text-muted-foreground">En la orden antigua: {[order.customerName, order.vehicleName, order.plate].filter(Boolean).join(" · ")}</p>
+            <div className="space-y-1.5">
+              <Label htmlFor="migrar-cliente">Cliente</Label>
+              <div className="flex gap-2">
+                <div className="min-w-0 flex-1">
+                  <SearchSelect id="migrar-cliente" value={clientId} onChange={setClientId} options={clients.map((c) => ({ value: c._id, label: [c.name, c.documentId].filter(Boolean).join(" · ") }))} placeholder="Buscar cliente..." />
+                </div>
+                <ClienteForm fixedType="Cliente" defaults={{ name: order.customerName }} trigger={<Button type="button" variant="outline">Crear</Button>} />
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="migrar-vehiculo">{asset.assetLabel}</Label>
+              <div className="flex gap-2">
+                <div className="min-w-0 flex-1">
+                  <SearchSelect id="migrar-vehiculo" value={vehicleId} onChange={setVehicleId} options={vehicles.map((v) => ({ value: v._id, label: [v.plate || "Sin placa", v.make, v.model].filter(Boolean).join(" · ") }))} placeholder="Buscar por placa o modelo..." />
+                </div>
+                <VehiculoForm trigger={<Button type="button" variant="outline">Crear</Button>} />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {(step === 1 || step === 2) && (
+          <>
+            {step === 1 && linkable.length > 0 && (
+              <label className="flex cursor-pointer items-center gap-2 text-sm">
+                <Checkbox checked={allDeduct} onCheckedChange={(value) => setChoices((current) => ({ ...current, ...Object.fromEntries(linkable.map((line) => [line.index, { ...choiceFor(line), deduct: value === true }])) }))} />
+                Descontar del almacén todos los repuestos enlazados
+              </label>
+            )}
+            {lines.length === 0 ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">Esta orden no tiene {step === 1 ? "repuestos" : "servicios"}.</p>
+            ) : (
+              <ul className="divide-y divide-border/60">
+                {lines.map((line) => <MatchLine key={line.index} line={line} choice={choiceFor(line)} onChange={(choice) => set(line.index, choice)} />)}
+              </ul>
+            )}
+          </>
+        )}
+
+        {step === 3 && (
+          <div className="space-y-4 text-sm">
+            <dl className="space-y-1 rounded-lg border p-3 tabular-nums">
+              {[
+                ["Líneas", `${included.length} de ${data.lines.length}`],
+                ["Se crean en el catálogo", String(creating)],
+                ["Repuestos que descuentan stock", String(deducted)],
+                ["Total anterior", money.format(data.legacyTotal)],
+                ["Total de la orden nueva (con IVA)", money.format(total)],
+              ].map(([label, value]) => (
+                <div key={label} className="flex justify-between gap-4">
+                  <dt className="text-muted-foreground">{label}</dt>
+                  <dd className="font-medium">{value}</dd>
+                </div>
+              ))}
+            </dl>
+            <label className="flex cursor-pointer items-start gap-2">
+              <Checkbox checked={collected} onCheckedChange={(value) => setCollected(value === true)} />
+              <span>Ya está cobrada<span className="block text-muted-foreground">{collected ? "Queda sin saldo y no mueve caja ni bancos." : "Quedará completada con el total como saldo pendiente."}</span></span>
+            </label>
+            <p className="text-muted-foreground">Se creará como <span className="font-medium text-foreground">Completada</span>, con la fecha de la orden antigua.</p>
+          </div>
+        )}
+      </DialogPanel>
+      <DialogFooter>
+        {step > 0 && <Button type="button" variant="outline" onClick={() => setStep(step - 1)}>Atrás</Button>}
+        {step < STEPS.length - 1 ? (
+          <Button type="button" disabled={!ready} onClick={() => setStep(step + 1)}>Continuar</Button>
+        ) : (
+          <Button type="button" disabled={saving || included.length === 0} onClick={save}>{saving ? "Creando..." : "Crear orden completada"}</Button>
+        )}
+      </DialogFooter>
+    </>
+  );
+}
+
+export function LegacyMigrateDialog({ order }: { order: Doc<"legacy_orders"> }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button type="button" className="w-full" onClick={() => setOpen(true)}>Convertir en orden actual</Button>
+      <Dialog open={open} onOpenChange={setOpen} disablePointerDismissal>
+        <DialogPopup className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Convertir {order.number}</DialogTitle>
+          </DialogHeader>
+          {open && <Wizard order={order} onDone={() => setOpen(false)} />}
+        </DialogPopup>
+      </Dialog>
+    </>
+  );
+}

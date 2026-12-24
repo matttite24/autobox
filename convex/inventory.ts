@@ -19,7 +19,7 @@ const roundPrices = <T extends { costPrice?: number; salePrice?: number }>(item:
   ...(item.salePrice !== undefined ? { salePrice: money.round(item.salePrice) } : {}),
 });
 
-const inventorySearchText = (item: {
+export const inventorySearchText = (item: {
   name: string;
   sku?: string;
   code: string;
