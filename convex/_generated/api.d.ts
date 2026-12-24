@@ -35,6 +35,7 @@ import type * as lib_importPeople from "../lib/importPeople.js";
 import type * as lib_importShared from "../lib/importShared.js";
 import type * as lib_importVehicles from "../lib/importVehicles.js";
 import type * as lib_installments from "../lib/installments.js";
+import type * as lib_inventoryCount from "../lib/inventoryCount.js";
 import type * as lib_invitations from "../lib/invitations.js";
 import type * as lib_legacyMigration from "../lib/legacyMigration.js";
 import type * as lib_legacyOrders from "../lib/legacyOrders.js";
@@ -106,6 +107,7 @@ declare const fullApi: ApiFromModules<{
   "lib/importShared": typeof lib_importShared;
   "lib/importVehicles": typeof lib_importVehicles;
   "lib/installments": typeof lib_installments;
+  "lib/inventoryCount": typeof lib_inventoryCount;
   "lib/invitations": typeof lib_invitations;
   "lib/legacyMigration": typeof lib_legacyMigration;
   "lib/legacyOrders": typeof lib_legacyOrders;

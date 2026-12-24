@@ -1,4 +1,4 @@
-import type { LineItem, Payment } from "./types";
+import { docNumber, type LineItem, type Payment } from "./types";
 import * as money from "@convex/lib/money";
 
 export type A4Data = {
@@ -30,15 +30,17 @@ export const A4_CSS = `
   .a4 * { box-sizing: border-box; }
   .a4 h1 { margin: 0; font-size: 20px; font-weight: 700; }
   .a4 h2 { margin: 0 0 4px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; }
-  .a4-head { display: flex; justify-content: space-between; gap: 16px; border-bottom: 2px solid #111; padding-bottom: 10px; }
-  .a4-doc { text-align: right; white-space: nowrap; }
-  .a4-doc strong { display: block; font-size: 22px; }
+  .a4-head { border-bottom: 2px solid #111; padding-bottom: 10px; }
+  .a4-row { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+  .a4-doc, .a4-meta { margin-left: auto; text-align: right; white-space: nowrap; }
+  .a4-doc strong { margin-left: 4px; font-size: 20px; }
   .a4-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
   .a4-box { border: 1px solid #999; border-radius: 4px; padding: 8px 10px; break-inside: avoid; white-space: pre-wrap; overflow-wrap: anywhere; }
   .a4 table { width: 100%; border-collapse: collapse; margin-top: 12px; }
   .a4 th { border-bottom: 1.5px solid #111; padding: 5px 6px; text-align: left; font-size: 10px; text-transform: uppercase; }
   .a4 td { border-bottom: 1px solid #ccc; padding: 6px; vertical-align: top; }
   .a4 tr { break-inside: avoid; }
+  .a4 .a4-group-total td { border-bottom: none; text-align: right; font-weight: 700; }
   .a4 .num { text-align: right; white-space: nowrap; width: 80px; }
   .a4-bottom { display: flex; justify-content: space-between; gap: 24px; margin-top: 12px; break-inside: avoid; }
   .a4-totals { min-width: 220px; margin-left: auto; }
@@ -49,6 +51,16 @@ export const A4_CSS = `
   @media print { .a4 { width: auto; max-width: none; padding: 0; box-shadow: none; } }
 `;
 
+/** Órdenes y cotizaciones separan repuestos de mano de obra, cada grupo con su total; la venta es una sola lista. */
+function groupsOf({ kind, items }: A4Data): { title: string; subtotalLabel?: string; items: LineItem[] }[] {
+  if (kind === "venta" || items.length === 0) return [{ title: "Descripción", items }];
+  const isService = (item: LineItem) => item.type === "service" || item.type === "labor";
+  return [
+    { title: "Repuestos y productos", subtotalLabel: "Total repuestos y productos", items: items.filter((item) => !isService(item)) },
+    { title: "Servicios y mano de obra", subtotalLabel: "Total servicios y mano de obra", items: items.filter(isService) },
+  ].filter((group) => group.items.length > 0);
+}
+
 /** Hoja A4 de una orden, cotización o venta. Solo se imprime lo que tiene dato, salvo las casillas para llenar a mano. */
 export function A4Document({ data }: { data: A4Data }) {
   const { organization, client, asset, kind } = data;
@@ -56,17 +68,15 @@ export function A4Document({ data }: { data: A4Data }) {
   return (
     <article className="a4">
       <header className="a4-head">
-        <div>
+        <div className="a4-row">
           <h1>{organization.name}</h1>
-          {organization.ruc && <div>RUC {organization.ruc}</div>}
-          {organization.address && <div>{organization.address}</div>}
-          {organization.contact && <div>{organization.contact}</div>}
+          <div className="a4-doc">
+            {TITLES[kind]} <strong>{docNumber(data.number)}</strong>
+          </div>
         </div>
-        <div className="a4-doc">
-          {TITLES[kind]}
-          <strong>N° {data.number}</strong>
-          <div>{data.date}</div>
-          {data.status && <div>{data.status}</div>}
+        <div className="a4-row">
+          <div>{[organization.ruc && `RUC ${organization.ruc}`, organization.address, organization.contact].filter(Boolean).join(" · ")}</div>
+          <div className="a4-meta">{[data.date, data.status].filter(Boolean).join(" · ")}</div>
         </div>
       </header>
 
@@ -111,31 +121,39 @@ export function A4Document({ data }: { data: A4Data }) {
         </div>
       )}
 
-      <table>
-        <thead>
-          <tr>
-            <th>Descripción</th>
-            <th className="num">Cant.</th>
-            <th className="num">P. unit.</th>
-            <th className="num">Importe</th>
-          </tr>
-        </thead>
-        <tbody>
-          {data.items.map((item) => (
-            <tr key={item.id}>
-              <td>{item.description}</td>
-              <td className="num">{item.quantity}</td>
-              <td className="num">{money.formatPlain(item.unitPrice)}</td>
-              <td className="num">{money.formatPlain(item.total)}</td>
-            </tr>
-          ))}
-          {data.items.length === 0 && (
+      {groupsOf(data).map((group) => (
+        <table key={group.title}>
+          <thead>
             <tr>
-              <td colSpan={4}>Sin repuestos ni trabajos registrados.</td>
+              <th>{group.title}</th>
+              <th className="num">Cant.</th>
+              <th className="num">P. unit.</th>
+              <th className="num">Importe</th>
             </tr>
-          )}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {group.items.map((item) => (
+              <tr key={item.id}>
+                <td>{item.description}</td>
+                <td className="num">{item.quantity}</td>
+                <td className="num">{money.formatPlain(item.unitPrice)}</td>
+                <td className="num">{money.formatPlain(item.total)}</td>
+              </tr>
+            ))}
+            {group.items.length === 0 && (
+              <tr>
+                <td colSpan={4}>Sin repuestos ni trabajos registrados.</td>
+              </tr>
+            )}
+            {group.subtotalLabel && (
+              <tr className="a4-group-total">
+                <td colSpan={3}>{group.subtotalLabel} (sin IVA)</td>
+                <td className="num">{money.formatPlain(money.sum(group.items.map((item) => item.total)))}</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      ))}
 
       <div className="a4-bottom">
         <div>

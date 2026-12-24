@@ -142,9 +142,10 @@ export const get = query({
     }
 
     // ── 5. Stock bajo ─────────────────────────────────────────────────────────
+    // Solo los que tienen mínimo: sin él no hay aviso, y leer todo el almacén en cada pantalla era carísimo
     const items = await ctx.db
       .query("inventory")
-      .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
+      .withIndex("by_org_minQuantity", (q) => q.eq("orgId", args.orgId).gte("minQuantity", 0))
       .collect();
 
     for (const item of items) {

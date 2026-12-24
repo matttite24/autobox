@@ -1,5 +1,7 @@
 "use client";
 
+import { PrintTemplateButton } from "@/components/documentos/print-template-button";
+import { Dialog, DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "@/components/ui/dialog";
 import { useEffect, useRef, useState } from "react";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
@@ -175,6 +177,8 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
   const [form, setForm] = useState<FormData>(EMPTY);
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [submitting, setSubmitting] = useState(false);
+  // Orden recién creada, para ofrecer su ticket de ingreso
+  const [createdId, setCreatedId] = useState<string | null>(null);
   const [internalOpen, setInternalOpen] = useState(false);
   const [reasonDraft, setReasonDraft] = useState("");
   const [clientSearch, setClientSearch] = useState("");
@@ -357,7 +361,7 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
         toastManager.add({ type: "success", title: "Cotización creada", description: "Puedes agregar ítems y luego imprimir o convertir a ODT." });
       } else {
         if (!vehicleId) throw new Error("Selecciona un vehículo.");
-        await createOrder({
+        const orderId = await createOrder({
           orgId,
           clientId: form.clientId,
           vehicleId,
@@ -367,7 +371,7 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
           assignedWorkerId: form.assignedWorkerId,
           estimatedDeliveryDate: form.estimatedDeliveryDate,
         });
-        toastManager.add({ type: "success", title: "Orden creada", description: `${config.assetLabel} ingresado exitosamente.` });
+        setCreatedId(orderId);
       }
       setOpen(false);
       setTimeout(resetForm, 400);
@@ -399,6 +403,23 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
   };
 
   return (
+    <>
+    <Dialog open={createdId !== null} onOpenChange={(next) => { if (!next) setCreatedId(null); }}>
+      <DialogPopup className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>Orden creada</DialogTitle>
+          <DialogDescription>Imprime el ticket de ingreso para el cliente. También está en la pestaña «Ingreso» de la orden.</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <DialogClose render={<Button type="button" variant="ghost" />}>Cerrar</DialogClose>
+          {createdId && (
+            <div>
+              <PrintTemplateButton kind="ingreso" id={createdId} label="Imprimir ticket" variant="default" />
+            </div>
+          )}
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
     <Drawer position="right" open={open} onOpenChange={(next) => { setOpen(next); if (!next) setTimeout(resetForm, 400); }}>
       {externalOpen === undefined && trigger !== null && (
         <DrawerTrigger render={trigger ?? <Button />}>
@@ -875,5 +896,6 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
         </DrawerFooter>
       </DrawerPopup>
     </Drawer>
+    </>
   );
 }

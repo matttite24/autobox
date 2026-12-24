@@ -1,4 +1,4 @@
-import type { LineItem } from "./types";
+import { docNumber, type LineItem } from "./types";
 import * as money from "@convex/lib/money";
 
 export type TicketData = {
@@ -16,14 +16,13 @@ export type TicketData = {
   balance: number;
 };
 
-const rule: React.CSSProperties = { borderTop: "1px dashed #000", margin: "6px 0" };
+export const rule: React.CSSProperties = { borderTop: "1px dashed #000", margin: "6px 0" };
 
 /**
- * Ticket para impresora térmica: una sola columna, letra monoespaciada y solo negro.
+ * Papel de impresora térmica: una sola columna, letra monoespaciada y solo negro, con los datos del taller.
  * `ref` sirve para medir el largo y pedir una página de ese tamaño.
  */
-export function TicketDocument({ data, width, ref }: { data: TicketData; width: 58 | 80; ref?: React.Ref<HTMLDivElement> }) {
-  const { organization } = data;
+export function TicketPaper({ organization, width, ref, children }: { organization: TicketData["organization"]; width: 58 | 80; ref?: React.Ref<HTMLDivElement>; children: React.ReactNode }) {
   return (
     <div
       ref={ref}
@@ -48,8 +47,18 @@ export function TicketDocument({ data, width, ref }: { data: TicketData; width: 
         {organization.ruc && <div>RUC {organization.ruc}</div>}
         {organization.address && <div>{organization.address}</div>}
         {organization.contact && <div>{organization.contact}</div>}
-        <div style={{ marginTop: 6 }}>
-          {data.title} N° {data.number}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+export function TicketDocument({ data, width, ref }: { data: TicketData; width: 58 | 80; ref?: React.Ref<HTMLDivElement> }) {
+  return (
+    <TicketPaper organization={data.organization} width={width} ref={ref}>
+      <div style={{ textAlign: "center", marginTop: 6 }}>
+        <div>
+          {data.title} {docNumber(data.number)}
         </div>
         <div>{data.date}</div>
       </div>
@@ -81,6 +90,6 @@ export function TicketDocument({ data, width, ref }: { data: TicketData; width: 
 
       <div style={rule} />
       <div style={{ textAlign: "center" }}>Gracias por su compra</div>
-    </div>
+    </TicketPaper>
   );
 }

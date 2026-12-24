@@ -15,6 +15,7 @@ import { FinanzasSettingsSection } from "@/components/ajustes/finanzas-settings-
 import { EquipoSettingsSection } from "@/components/ajustes/equipo-settings-section";
 import { PerfilSettingsSection } from "@/components/ajustes/perfil-settings-section";
 import { ActivoSettingsSection } from "@/components/ajustes/activo-settings-section";
+import { ImpresionSettingsSection } from "@/components/ajustes/impresion-settings-section";
 import { Button } from "@/components/ui/button";
 import { FloppyDiskIcon } from "hugeicons-react";
 import { useAssetConfig } from "@/hooks/use-asset-config";
@@ -248,6 +249,7 @@ function AjustesPage() {
             await createPaymentNetwork({ orgId, ...next });
           }}
         />
+        <ImpresionSettingsSection visible={section === "impresion"} />
         <EquipoSettingsSection visible={section === "equipo"} />
         <PerfilSettingsSection visible={section === "perfil"} />
       </div>

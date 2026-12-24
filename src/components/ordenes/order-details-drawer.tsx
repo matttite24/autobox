@@ -292,26 +292,6 @@ export function OrderDetailsDrawer({
           <div className="flex items-center gap-3">
             <OrderStatusProgress status={order.status} className="flex-1" onStepClick={flow.canRevert ? (step) => flow.revertTo(step as Parameters<typeof flow.revertTo>[0]) : undefined} />
             <div className="flex items-center">
-              {order.status !== "Cancelada" && (
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        aria-label="Editar orden"
-                        className="text-muted-foreground"
-                        onClick={() => { setMainOpen(false); setIsEditing(true); }}
-                      />
-                    }
-                  >
-                    <PencilEdit01Icon className="size-5" />
-                  </TooltipTrigger>
-                  <TooltipPopup>Editar orden</TooltipPopup>
-                </Tooltip>
-              )}
-
               <DrawerClose
                 render={
                   <Button
@@ -337,7 +317,7 @@ export function OrderDetailsDrawer({
                 )}
               </DrawerTitle>
               
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+              <div className="flex grow flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
                 <Button variant="ghost" size="xs"
                   type="button"
                   onClick={() => { if (order.vehicleData) setVehicleSheetOpen(true); }}
@@ -359,6 +339,25 @@ export function OrderDetailsDrawer({
                   <UserIcon className="h-3.5 w-3.5" />
                   <span className="font-medium text-foreground">{order.clientName}</span>
                 </Button>
+                {order.status !== "Cancelada" && (
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-label="Editar orden"
+                          className="-my-1.5 ml-auto text-muted-foreground"
+                          onClick={() => { setMainOpen(false); setIsEditing(true); }}
+                        />
+                      }
+                    >
+                      <PencilEdit01Icon className="size-5" />
+                    </TooltipTrigger>
+                    <TooltipPopup>Editar orden</TooltipPopup>
+                  </Tooltip>
+                )}
               </div>
 
             </div>
@@ -503,6 +502,8 @@ export function OrderDetailsDrawer({
           <TabsPanel value="ingreso" className="flex min-h-0 flex-col">
             <DrawerPanel className="overflow-y-auto space-y-6 !pt-4">
 
+
+              <PrintTemplateButton kind="ingreso" id={String(order._id)} label="Imprimir ticket de ingreso" variant="outline" />
 
               {/* Asignación */}
               <section className="space-y-3">

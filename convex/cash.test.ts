@@ -1,12 +1,11 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import { api } from "./_generated/api";
+import { ecuadorDayStart } from "./lib/dates";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.*s");
-afterEach(() => vi.useRealTimers());
-
 async function setup() {
   const t = convexTest(schema, modules);
   const ids = await t.run(async (ctx) => {
@@ -60,16 +59,18 @@ describe("caja diaria", () => {
     await expect(s.as.mutation(api.finances.reverseTransaction, { transactionId: txId })).rejects.toThrow(/Abre la caja/);
   });
 
-  test("a las 20:00 no avisa que la caja abierta esa mañana quedó sin cerrar", async () => {
+  test("solo avisa de la caja sin cerrar si se abrió un día anterior en Ecuador", async () => {
     const s = await setup();
-    vi.useFakeTimers();
-    vi.setSystemTime(Date.UTC(2026, 11, 23, 14)); // 09:00 en Ecuador
     await s.open();
-    const warned = async () => (await s.as.query(api.notifications.get, { orgId: s.orgId })).some((n) => n.kind === "caja_abierta");
-    vi.setSystemTime(Date.UTC(2026, 11, 24, 1)); // 20:00 del mismo día
-    expect(await warned()).toBe(false);
-    vi.setSystemTime(Date.UTC(2026, 11, 24, 13)); // al día siguiente
-    expect(await warned()).toBe(true);
+    const [session] = await s.sessions();
+    const warned = async (openedAt: number) => {
+      await s.t.run((ctx) => ctx.db.patch(session._id, { openedAt }));
+      return (await s.as.query(api.notifications.get, { orgId: s.orgId })).some((n) => n.kind === "caja_abierta");
+    };
+    // Respecto al reloj real: el día se corta a medianoche de Ecuador, no de UTC
+    const today = ecuadorDayStart(Date.now());
+    expect(await warned(today)).toBe(false);
+    expect(await warned(today - 1000)).toBe(true);
   });
 
   test("el arqueo guarda el faltante, lo registra y la caja queda en cero", async () => {

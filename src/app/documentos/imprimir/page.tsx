@@ -11,28 +11,34 @@ import { CashDocument } from "@/components/documentos/cash-document";
 import { LabelDocument } from "@/components/documentos/label-document";
 import type { LineItem, Payment } from "@/components/documentos/types";
 import { TicketDocument } from "@/components/documentos/ticket-document";
+import { IntakeTicket, type IntakeData } from "@/components/documentos/intake-ticket";
+import { listSymptoms } from "@convex/lib/symptoms";
 import * as money from "@convex/lib/money";
 
-type Kind = "orden" | "cotizacion" | "venta" | "etiqueta" | "caja";
+type Kind = "orden" | "ingreso" | "cotizacion" | "venta" | "etiqueta" | "caja";
 
 function DocumentPrintPage() {
   const params = useSearchParams();
   const kind = params.get("kind") as Kind | null;
   const id = params.get("id");
-  const isTicket = params.get("format") === "ticket";
+  // El ingreso se entrega al cliente en el momento: solo existe como ticket
+  const isTicket = params.get("format") === "ticket" || kind === "ingreso";
   const width = params.get("w") === "58" ? 58 : 80;
   const isLabel = kind === "etiqueta";
   const printedRef = useRef(false);
   const ticketRef = useRef<HTMLDivElement>(null);
 
-  const order = useQuery(api.work_orders.getById, (kind === "orden" || kind === "cotizacion") && id ? { id: id as Id<"work_orders"> } : "skip");
+  const order = useQuery(api.work_orders.getById, (kind === "orden" || kind === "ingreso" || kind === "cotizacion") && id ? { id: id as Id<"work_orders"> } : "skip");
   const sale = useQuery(api.sales.getById, kind === "venta" && id ? { id: id as Id<"sales"> } : "skip");
   const product = useQuery(api.inventory.getById, isLabel && id ? { id: id as Id<"inventory"> } : "skip");
   const cash = useQuery(api.cashSessions.get, kind === "caja" && id ? { id: id as Id<"cash_sessions"> } : "skip");
   const source = kind === "caja" ? cash : isLabel ? product : kind === "venta" ? sale : order;
   const settings = useQuery(api.organizations.settings, source ? { orgId: source.orgId } : "skip");
 
-  const ready = Boolean(kind && source && settings !== undefined);
+  // Un taller sin datos guardados en Ajustes igual encabeza con su nombre
+  const org = useQuery(api.organizations.current, source ? { orgId: source.orgId } : "skip");
+
+  const ready = Boolean(kind && source && settings !== undefined && org !== undefined);
 
   useEffect(() => {
     document.title = "Imprimir documento";
@@ -70,7 +76,7 @@ function DocumentPrintPage() {
   }
 
   const organization = {
-    name: settings?.commercialName ?? "",
+    name: settings?.commercialName || org?.name || "",
     ruc: settings?.ruc,
     address: settings?.address,
     contact: settings?.contact,
@@ -78,6 +84,7 @@ function DocumentPrintPage() {
   let sheet: A4Data | null = null;
   let ticket = null;
   let label = null;
+  let intake: IntakeData | null = null;
 
   if (kind === "etiqueta" && "salePrice" in source) {
     label = {
@@ -87,7 +94,38 @@ function DocumentPrintPage() {
       location: source.location,
       price: money.format(source.salePrice ?? 0),
     };
-  } else if (kind !== "etiqueta" && kind !== "caja" && "clientData" in source) {
+  } else if (kind === "ingreso" && "vehicleData" in source) {
+    const asset = settings?.assetConfig;
+    const vehicle = source.vehicleData;
+    const dateTime = (at: number) => new Date(at).toLocaleString("es-EC", { dateStyle: "short", timeStyle: "short" });
+    intake = {
+      organization,
+      number: String(source.number ?? ""),
+      date: dateTime(source._creationTime),
+      client: [
+        ["Nombre", source.clientData?.name ?? source.clientName],
+        ["CI/RUC", source.clientData?.documentId],
+        ["Teléfono", source.clientData?.phone],
+      ],
+      assetLabel: asset?.assetLabel ?? "Vehículo",
+      asset: vehicle
+        ? [
+            [asset?.identifierLabel ?? "Placa", vehicle.plate],
+            ["Modelo", [vehicle.make, vehicle.model, vehicle.version, vehicle.year].filter(Boolean).join(" ")],
+            ["Color", vehicle.color],
+            ["VIN", vehicle.vin],
+            ["Serie", vehicle.serialNumber],
+            ["Km", source.mileage],
+          ]
+        : [],
+      symptoms: listSymptoms(source).filter((symptom) => !symptom.voided).map((symptom) => symptom.text),
+      inspection: source.inspection,
+      delivery: [
+        ["Técnico", source.assignedWorkerData?.name],
+        ["Entrega estimada", source.estimatedDeliveryDate ? dateTime(source.estimatedDeliveryDate) : undefined],
+      ],
+    };
+  } else if (kind !== "etiqueta" && kind !== "caja" && kind !== "ingreso" && "clientData" in source) {
     const items: LineItem[] = source.items ?? [];
     const payments: Payment[] = kind === "cotizacion" ? [] : (source.payments ?? []);
     const taxRate = settings?.taxRate ?? 15;
@@ -159,7 +197,11 @@ function DocumentPrintPage() {
         ${isTicket || isLabel ? "" : A4_CSS}
       `}</style>
 
-      {isTicket && ticket ? (
+      {intake ? (
+        <div className="h-fit shadow-md print:shadow-none">
+          <IntakeTicket ref={ticketRef} data={intake} width={width} />
+        </div>
+      ) : isTicket && ticket ? (
         <div className="h-fit shadow-md print:shadow-none">
           <TicketDocument ref={ticketRef} data={ticket} width={width} />
         </div>

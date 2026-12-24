@@ -475,6 +475,7 @@ export default defineSchema({
     nextMileage: v.optional(v.number()),
   })
     .index("by_client", ["clientId"])
+    .index("by_org_client", ["orgId", "clientId"])
     .index("by_org", ["orgId"])
     .searchIndex("search_plate", { searchField: "plate", filterFields: ["orgId"] })
     .searchIndex("search_make", { searchField: "make", filterFields: ["orgId"] })
@@ -653,6 +654,7 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_org", ["orgId"])
+    .index("by_org_minQuantity", ["orgId", "minQuantity"])
     .index("by_category", ["orgId", "categoryId"])
     .searchIndex("search_text", {
       searchField: "searchText",
@@ -685,6 +687,8 @@ export default defineSchema({
   }).index("by_doc", ["docId", "inventoryId"]),
 
   // Kardex: cada cambio de existencias de un producto, con su origen. Es un registro inmutable: solo se inserta.
+  inventory_counts: defineTable({ orgId: v.id("organizations"), total: v.number() }).index("by_org", ["orgId"]),
+
   work_order_events: defineTable({
     orgId: v.id("organizations"),
     orderId: v.id("work_orders"),

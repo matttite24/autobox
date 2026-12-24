@@ -42,7 +42,7 @@ export function PrintTemplateButton({
   variant = "secondary",
   iconOnly = false,
 }: {
-  kind: "orden" | "cotizacion" | "venta" | "etiqueta" | "caja";
+  kind: "orden" | "ingreso" | "cotizacion" | "venta" | "etiqueta" | "caja";
   id: string;
   label?: string;
   variant?: "outline" | "ghost" | "default" | "secondary";
@@ -51,7 +51,7 @@ export function PrintTemplateButton({
 }) {
   const [printing, setPrinting] = useState(false);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
-  // Ventas y órdenes se imprimen en hoja o en ticket; cotización y etiqueta tienen un solo formato
+  // Ventas y órdenes se imprimen en hoja o en ticket; el resto tiene un solo formato
   const formats = kind === "venta" || kind === "orden" ? FORMATS : null;
 
   useEffect(() => {

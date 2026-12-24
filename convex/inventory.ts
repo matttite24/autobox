@@ -11,6 +11,7 @@ import { stockLevel } from "./lib/stockLevel";
 import { lotsOf, openLot } from "./lib/lots";
 import { createMatcher } from "./lib/importInventory";
 import { moveStock } from "./lib/stockMovement";
+import { bumpProductCount, productCount } from "./lib/inventoryCount";
 
 /** Precio y costo siempre con 2 decimales exactos. */
 const roundPrices = <T extends { costPrice?: number; salePrice?: number }>(item: T): T => ({
@@ -83,44 +84,44 @@ function rankProducts(products: Doc<"inventory">[], term: string): Doc<"inventor
     .map(({ item }) => item);
 }
 
-/** Productos que cumplen la búsqueda y los filtros (acotado a MAX_LIST); lo comparten `get` y `list`. */
-async function findProducts(ctx: QueryCtx, args: ProductFilters): Promise<Doc<"inventory">[]> {
-    const term = normalizeSearch(args.searchTerm);
+// Coincidencias que se leen del índice de texto antes de decidir si hay que recorrer el catálogo
+const INDEX_SCAN = 1000;
 
-    let items: Doc<"inventory">[];
-    if (term) {
-      // Se revisa el catálogo completo: el índice de texto solo completa el inicio de la última palabra y dejaba productos fuera
-      items = rankProducts(await ctx.db.query("inventory").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).order("desc").take(MAX_LIST), term);
-    } else if (args.categoryId) {
-      const categoryId = args.categoryId;
-      items = await ctx.db
-        .query("inventory")
-        .withIndex("by_category", (q) => q.eq("orgId", args.orgId).eq("categoryId", categoryId))
-        .order("desc")
-        .take(MAX_LIST);
-    } else {
-      items = await ctx.db
-        .query("inventory")
-        .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
-        .order("desc")
-        .take(MAX_LIST);
+/**
+ * Productos que cumplen la búsqueda y los filtros (acotado a MAX_LIST); lo comparten `get` y `list`.
+ * Con `enough`, una búsqueda que ya llena ese número con el índice de texto no lee el resto del catálogo
+ * y lo avisa con `partial` (pueden faltar coincidencias en medio de palabra).
+ */
+async function findProducts(ctx: QueryCtx, args: ProductFilters, enough = Infinity): Promise<{ items: Doc<"inventory">[]; partial: boolean }> {
+  const { orgId, categoryId, supplierId, filter } = args;
+  const term = normalizeSearch(args.searchTerm);
+  const now = Date.now();
+  const passes = (item: Doc<"inventory">) => {
+    if (categoryId && item.categoryId !== categoryId) return false;
+    if (supplierId && !(item.supplierIds ?? []).includes(supplierId)) return false;
+    switch (filter) {
+      case "sin-stock": return stockLevel(item) === "out";
+      case "bajo-stock": return stockLevel(item) === "low";
+      case "inactivos": return item.status === "Inactivo";
+      case "sin-costo": return !item.costPrice;
+      case "sin-proveedor": return !item.supplier && (item.supplierIds ?? []).length === 0;
+      case "nuevos": return now - item.createdAt <= THIRTY_DAYS;
+      default: return true;
     }
+  };
+  const select = (items: Doc<"inventory">[]) => (term ? rankProducts(items, term) : items).filter(passes);
 
-    const { categoryId, supplierId, filter } = args;
-    const now = Date.now();
-    return items.filter((item) => {
-      if (categoryId && item.categoryId !== categoryId) return false;
-      if (supplierId && !(item.supplierIds ?? []).includes(supplierId)) return false;
-      switch (filter) {
-        case "sin-stock": return stockLevel(item) === "out";
-        case "bajo-stock": return stockLevel(item) === "low";
-        case "inactivos": return item.status === "Inactivo";
-        case "sin-costo": return !item.costPrice;
-        case "sin-proveedor": return !item.supplier && (item.supplierIds ?? []).length === 0;
-        case "nuevos": return now - item.createdAt <= THIRTY_DAYS;
-        default: return true;
-      }
-    });
+  // Una categoría se lee sola: es poco y está completa
+  if (categoryId) {
+    const items = await ctx.db.query("inventory").withIndex("by_category", (q) => q.eq("orgId", orgId).eq("categoryId", categoryId)).order("desc").take(MAX_LIST);
+    return { items: select(items), partial: false };
+  }
+  if (term && enough !== Infinity) {
+    const found = select(await ctx.db.query("inventory").withSearchIndex("search_text", (q) => q.search("searchText", term).eq("orgId", orgId)).take(INDEX_SCAN));
+    if (found.length >= enough) return { items: found, partial: true };
+  }
+  // El índice solo completa el inicio de las palabras: para trozos y códigos sin guion se recorre todo
+  return { items: select(await ctx.db.query("inventory").withIndex("by_org", (q) => q.eq("orgId", orgId)).order("desc").take(MAX_LIST)), partial: false };
 }
 
 export const get = query({
@@ -134,7 +135,7 @@ export const get = query({
   },
   handler: async (ctx, args) => {
     await requireOrgAccess(ctx, args.orgId);
-    return (await findProducts(ctx, args)).map(toClient);
+    return (await findProducts(ctx, args)).items.map(toClient);
   },
 });
 
@@ -153,14 +154,36 @@ export const list = query({
     filter: v.optional(SMART_FILTERS),
     limit: v.optional(v.number()),
     offset: v.optional(v.number()),
+    /** Recorrer todo el catálogo aunque el índice ya dé resultados. */
+    deep: v.optional(v.boolean()),
   },
-  handler: async (ctx, args): Promise<{ items: ReturnType<typeof toClient<Doc<"inventory">>>[]; hasMore: boolean; total: number }> => {
+  handler: async (ctx, args): Promise<{ items: ReturnType<typeof toClient<Doc<"inventory">>>[]; hasMore: boolean; total: number; counted: boolean; partial: boolean }> => {
     await requireOrgAccess(ctx, args.orgId);
-    const { limit, offset, ...rest } = args;
-    const all = await findProducts(ctx, rest);
+    const { limit, offset, deep, ...rest } = args;
     const cap = Math.min(Math.max(limit ?? LIST_PAGE, 1), MAX_LIST);
     const start = Math.max(offset ?? 0, 0);
-    return { items: all.slice(start, start + cap).map(toClient), hasMore: all.length > start + cap, total: all.length };
+    const plain = !normalizeSearch(rest.searchTerm) && !rest.categoryId && !rest.supplierId && !rest.filter;
+    if (plain) {
+      const counter = await productCount(ctx, rest.orgId);
+      if (counter) {
+        // Sin filtros se lee hasta la página pedida; el total viene del contador
+        const rows = await ctx.db.query("inventory").withIndex("by_org", (q) => q.eq("orgId", rest.orgId)).order("desc").take(start + cap);
+        return { items: rows.slice(start).map(toClient), hasMore: counter.total > start + cap, total: counter.total, counted: true, partial: false };
+      }
+    }
+    const { items: all, partial } = await findProducts(ctx, rest, deep ? Infinity : cap);
+    return { items: all.slice(start, start + cap).map(toClient), hasMore: all.length > start + cap, total: all.length, counted: !plain, partial };
+  },
+});
+
+/** Cuenta una sola vez los productos del taller; después el contador se mantiene con cada alta y baja. */
+export const ensureCount = mutation({
+  args: { orgId: v.id("organizations") },
+  handler: async (ctx, { orgId }) => {
+    await requireOrgAccess(ctx, orgId);
+    if (await productCount(ctx, orgId)) return;
+    const all = await ctx.db.query("inventory").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect();
+    await ctx.db.insert("inventory_counts", { orgId, total: all.length });
   },
 });
 
@@ -259,8 +282,8 @@ export const committedInPendingOrders = query({
 
 /**
  * Búsqueda para añadir productos a una orden o venta.
- * Nivel 1: índice de texto (nombre, SKU, código, descripción; sin acentos, por palabras y prefijo).
- * Nivel 2: si faltan resultados, recorre el catálogo con un tope buscando la subcadena en medio de palabra.
+ * Nivel 1: índice de texto (sin acentos, por palabras y prefijo): lee solo las coincidencias.
+ * Nivel 2: si no alcanzan, recorre el catálogo (trozos de palabra, códigos sin guion). Es la parte cara.
  * Devuelve activos, con coincidencia exacta de SKU/código primero.
  */
 export const searchForOrder = query({
@@ -268,6 +291,8 @@ export const searchForOrder = query({
     orgId: v.id("organizations"),
     term: v.string(),
     limit: v.optional(v.number()),
+    /** Recorrer todo el catálogo aunque el índice ya dé resultados. */
+    deep: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     await requireOrgAccess(ctx, args.orgId);
@@ -275,10 +300,19 @@ export const searchForOrder = query({
     const limit = Math.min(Math.max(args.limit ?? 20, 1), 200);
     if (!term) return { items: [], hasMore: false, partial: false };
 
-    const products = await ctx.db.query("inventory").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).order("desc").take(MAX_LIST);
-    const ordered = rankProducts(products.filter((item) => item.status === "Activo"), term);
+    const rank = (products: Doc<"inventory">[]) => rankProducts(products.filter((item) => item.status === "Activo"), term);
+    const indexed = await ctx.db
+      .query("inventory")
+      .withSearchIndex("search_text", (q) => q.search("searchText", term).eq("orgId", args.orgId))
+      .take(limit + 80);
+    let ordered = rank(indexed);
+    // Con una o dos letras no se recorre el catálogo: casi todo coincide
+    const scan = args.deep || (ordered.length <= Math.max(limit, 20) && term.length >= 3);
+    if (scan) {
+      ordered = rank(await ctx.db.query("inventory").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).order("desc").take(MAX_LIST));
+    }
 
-    return { items: ordered.slice(0, limit).map(toClient), hasMore: ordered.length > limit, partial: false };
+    return { items: ordered.slice(0, limit).map(toClient), hasMore: ordered.length > limit, partial: !scan };
   },
 });
 
@@ -370,6 +404,7 @@ export const create = mutation({
       createdAt: now,
       updatedAt: now,
     });
+    await bumpProductCount(ctx, args.orgId, 1);
     // El stock inicial es el primer movimiento del kardex
     if (args.quantity > 0) {
       await ctx.db.insert("inventory_movements", {
@@ -475,7 +510,8 @@ export const remove = mutation({
       throw new ConvexError(`No se puede eliminar: está en la orden ORD-${String(inOrder.number ?? 0).padStart(4, "0")} que sigue abierta. Márcalo como inactivo si solo quieres dejar de usarlo.`);
     }
     for (const lot of await lotsOf(ctx, args.id)) await ctx.db.delete(lot._id);
-    return await ctx.db.delete(args.id);
+    await ctx.db.delete(args.id);
+    await bumpProductCount(ctx, doc.orgId, -1);
   },
 });
 
@@ -623,6 +659,7 @@ export const importItems = mutation({
           updatedAt: now,
         };
         inventoryId = await ctx.db.insert("inventory", { ...data, searchText: inventorySearchText(data) });
+        await bumpProductCount(ctx, args.orgId, 1);
         matcher.add((await ctx.db.get(inventoryId))!);
         result.created++;
       }

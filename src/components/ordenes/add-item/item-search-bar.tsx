@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "convex-helpers/react/cache";
+import { useQuery as useLiveQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { ConfirmDeleteButton } from "@/components/ui/confirm-delete-button";
@@ -58,9 +59,12 @@ export function ItemSearchBar({
   const term = useDebounce(search.trim(), 300);
   // La búsqueda va al servidor y se amplía de a poco con "Ver más": nunca se descarga el catálogo completo
   const [limit, setLimit] = useState(PAGE_SIZE);
-  const inventoryResult = useQuery(
+  // Texto para el que se pidió revisar todo el catálogo; al escribir otra cosa se vuelve a la búsqueda rápida
+  const [deepTerm, setDeepTerm] = useState("");
+  const deep = term !== "" && deepTerm === term;
+  const inventoryResult = useLiveQuery(
     api.inventory.searchForOrder,
-    orgId && term ? { orgId, term, limit } : "skip",
+    orgId && term ? { orgId, term, limit, deep } : "skip",
   ) as SearchResult<InventoryItem> | undefined;
   const servicesResult = useQuery(
     api.services.searchActive,
@@ -70,7 +74,7 @@ export function ItemSearchBar({
   const committed = useCommittedStock(target, (inventory ?? []).map((item) => item._id));
   const services = servicesResult?.items;
   const hasMore = Boolean(inventoryResult?.hasMore || servicesResult?.hasMore) && limit < MAX_LIMIT;
-  const partial = Boolean(inventoryResult?.partial || servicesResult?.partial);
+  const partial = Boolean(inventoryResult?.partial);
   const [activeIndex, setActiveIndex] = useState(0);
   const [manualDescription, setManualDescription] = useState<string | null>(null);
   const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
@@ -306,10 +310,10 @@ export function ItemSearchBar({
               Ver más resultados
             </Button>
           )}
-          {partial && (
-            <p className="text-xs text-muted-foreground">
-              El catálogo es muy grande: la búsqueda dentro de palabras fue parcial. Escribe el inicio de la palabra o el código para afinar.
-            </p>
+          {hasText && !pending && partial && (
+            <Button type="button" variant="ghost" size="sm" className="w-full text-muted-foreground" onClick={() => setDeepTerm(term)}>
+              ¿No está? Buscar en todo el catálogo
+            </Button>
           )}
 
           {hasText && <InsetPanel className="overflow-hidden">

@@ -368,7 +368,10 @@ export const unassigned = query({
   args: { orgId: v.id("organizations") },
   handler: async (ctx, args) => {
     await requireOrgAccess(ctx, args.orgId);
-    const vehicles = await ctx.db.query("vehicles").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).order("desc").collect();
-    return vehicles.filter((vehicle) => !vehicle.clientId);
+    return await ctx.db
+      .query("vehicles")
+      .withIndex("by_org_client", (q) => q.eq("orgId", args.orgId).eq("clientId", undefined))
+      .order("desc")
+      .collect();
   },
 });

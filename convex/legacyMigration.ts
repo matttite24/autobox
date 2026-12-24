@@ -1,4 +1,5 @@
 /** Pasa una orden del sistema anterior a una orden actual, conciliando cada línea. */
+import { bumpProductCount } from "./lib/inventoryCount";
 import { itemChanges, logOrder, STATUS_NAMES } from "./lib/orderLog";
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -127,6 +128,7 @@ export const migrate = mutation({
           const code = `INT-${now.toString(36).toUpperCase()}-${position}`;
           const data = { orgId, name: item.name.trim(), code, categoryId: await importCategory(), quantity: 0, salePrice: net[position].unitPrice, status: "Activo" as const };
           targetId = await ctx.db.insert("inventory", { ...data, searchText: inventorySearchText(data), createdAt: now, updatedAt: now });
+          await bumpProductCount(ctx, orgId, 1);
         } else if (!targetId) {
           targetId = await ctx.db.insert("services", {
             orgId, name: item.name.trim(), billingType: "unit", salePrice: net[position].unitPrice, costPrice: 0,

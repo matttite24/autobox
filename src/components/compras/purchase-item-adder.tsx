@@ -1,6 +1,6 @@
 "use client";
 
-import { useStableQuery } from "@/hooks/use-stable-query";
+import { useHeavyQuery } from "@/hooks/use-stable-query";
 import { useDebounce } from "@/hooks/use-debounce";
 import { useState } from "react";
 import { useMutation } from "convex/react";
@@ -27,7 +27,7 @@ export function PurchaseItemAdder({ purchase }: { purchase: Purchase }) {
   const [saving, setSaving] = useState(false);
 
   const term = useDebounce(search.trim());
-  const found = useStableQuery(api.inventory.searchForOrder, term && !picked ? { orgId: purchase.orgId, term, limit: 6 } : "skip");
+  const found = useHeavyQuery(api.inventory.searchForOrder, term && !picked ? { orgId: purchase.orgId, term, limit: 6 } : "skip");
   const matches = term && !picked ? ((found?.items ?? []) as Inventory[]) : [];
 
   const reset = () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useStableQuery } from "@/hooks/use-stable-query";
+import { useStableQuery, useHeavyQuery } from "@/hooks/use-stable-query";
 import { useDebounce } from "@/hooks/use-debounce";
 import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -330,7 +330,7 @@ function ProductPicker({ orgId, product, auto, onPick }: { orgId: Id<"organizati
   const [search, setSearch] = useState("");
   const term = useDebounce(search.trim());
   const recent = useQuery(api.inventory.list, open && !term ? { orgId, limit: 8 } : "skip");
-  const found = useStableQuery(api.inventory.searchForOrder, open && term ? { orgId, term, limit: 8 } : "skip");
+  const found = useHeavyQuery(api.inventory.searchForOrder, open && term ? { orgId, term, limit: 8 } : "skip");
   const matches = (term ? found : recent)?.items ?? [];
   const choose = (id: Id<"inventory"> | null) => { onPick(id); setOpen(false); setSearch(""); };
 

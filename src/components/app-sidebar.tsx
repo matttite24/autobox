@@ -91,6 +91,7 @@ const SETTINGS_SECTIONS = [
   { title: "Inventario",  url: "/ajustes?section=inventario" },
   { title: "Finanzas",    url: "/ajustes?section=finanzas" },
   { title: "Activo",      url: "/ajustes?section=activo" },
+  { title: "Impresión",   url: "/ajustes?section=impresion" },
   { title: "Equipo",      url: "/ajustes?section=equipo" },
   { title: "Perfil",      url: "/ajustes?section=perfil" },
 ];

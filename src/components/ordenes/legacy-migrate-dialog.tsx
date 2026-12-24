@@ -23,7 +23,7 @@ import { toastManager } from "@/components/ui/toast";
 import { useOrg } from "@/components/providers/org-provider";
 import { useAssetConfig } from "@/hooks/use-asset-config";
 import { useDebounce } from "@/hooks/use-debounce";
-import { useStableQuery } from "@/hooks/use-stable-query";
+import { useStableQuery, useHeavyQuery } from "@/hooks/use-stable-query";
 
 const COLUMN = "mx-auto w-full max-w-4xl";
 
@@ -53,7 +53,7 @@ function MatchLine({ line, choice, onChange }: { line: Line; choice: Choice; onC
   const [term, setTerm] = useState("");
   const debounced = useDebounce(term);
   const active = searching && orgId && debounced.trim();
-  const products = useStableQuery(api.inventory.searchForOrder, active && line.kind === "part" ? { orgId, term: debounced, limit: 8 } : "skip");
+  const products = useHeavyQuery(api.inventory.searchForOrder, active && line.kind === "part" ? { orgId, term: debounced, limit: 8 } : "skip");
   const services = useStableQuery(api.services.searchActive, active && line.kind === "service" ? { orgId, term: debounced, limit: 8 } : "skip");
   const found: Option[] = !term.trim()
     ? line.suggestions

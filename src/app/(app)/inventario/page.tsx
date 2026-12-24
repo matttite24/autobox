@@ -48,7 +48,7 @@ import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 import { stockLevel } from "@convex/lib/stockLevel";
 import { useNewShortcut } from "@/hooks/use-new-shortcut";
 import { useDebounce } from "@/hooks/use-debounce";
-import { useStableQuery } from "@/hooks/use-stable-query";
+import { useHeavyQuery } from "@/hooks/use-stable-query";
 import { cn } from "@/lib/utils";
 import * as money from "@convex/lib/money";
 
@@ -100,7 +100,10 @@ export default function InventarioPage() {
   if (pageState.key !== pageKey) setPageState({ key: pageKey, page: 1 });
   const page = pageState.key === pageKey ? pageState.page : 1;
   const setPage = (next: number) => setPageState({ key: pageKey, page: next });
-  const result = useStableQuery(
+  // Texto para el que se pidió revisar todo el catálogo
+  const [deepTerm, setDeepTerm] = useState("");
+  const deep = Boolean(debouncedSearchTerm) && deepTerm === debouncedSearchTerm;
+  const result = useHeavyQuery(
     api.inventory.list,
     orgId
       ? {
@@ -110,10 +113,18 @@ export default function InventarioPage() {
           categoryId: !isSmartFilter && categoryFilter !== "all" ? (categoryFilter as Id<"categories">) : undefined,
           supplierId: supplierFilter !== "all" ? supplierFilter : undefined,
           searchTerm: debouncedSearchTerm,
+          deep,
           filter: isSmartFilter ? (categoryFilter.slice("filter:".length) as SmartFilter) : undefined,
         }
       : "skip",
   );
+
+  // La primera vez se cuentan los productos; desde entonces la lista lee solo la página que se ve
+  const ensureCount = useMutation(api.inventory.ensureCount);
+  const needsCount = result?.counted === false;
+  useEffect(() => {
+    if (needsCount && orgId) void ensureCount({ orgId }).catch(() => {});
+  }, [needsCount, orgId, ensureCount]);
 
   const items = result?.items;
   const total = result?.total ?? 0;
@@ -378,6 +389,11 @@ export default function InventarioPage() {
               Ajustar inventario ({selected.size})
             </Button>
           </div>
+        )}
+        {result?.partial && (
+          <Button type="button" variant="ghost" size="sm" className="shrink-0 text-muted-foreground" onClick={() => setDeepTerm(debouncedSearchTerm)}>
+            ¿No está? Buscar en todo el catálogo
+          </Button>
         )}
         <div className="border-t bg-background px-6 py-4 shrink-0">
           <PaginationBar page={page} totalPages={totalPages} onPageChange={setPage} total={total} pageSize={20} />
