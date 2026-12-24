@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { SidebarTrigger } from "@/components/ui/sidebar";
+import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
 import { Button } from "@/components/ui/button";
 import { Cancel01Icon, Search01Icon } from "hugeicons-react";
 import { HoverIcon } from "@/components/icons/hover-icon";
@@ -20,6 +20,7 @@ export type HeaderSearch = {
 function HeaderSearchField({ value, onChange, placeholder = "Buscar...", fixed = false }: HeaderSearch & { fixed?: boolean }) {
   const [open, setOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const { isMobile } = useSidebar();
   const expanded = fixed || open || value.length > 0;
 
   // «/» enfoca la búsqueda desde cualquier lugar de la pantalla (si no se está escribiendo en otro campo)
@@ -79,7 +80,8 @@ function HeaderSearchField({ value, onChange, placeholder = "Buscar...", fixed =
       <Search01Icon className="pointer-events-none absolute left-3 size-4 text-muted-foreground" aria-hidden="true" />
       <input
         ref={inputRef}
-        autoFocus
+        // En el teléfono, el buscador fijo no debe abrir el teclado al entrar a la pantalla
+        autoFocus={!fixed || !isMobile}
         type="search"
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -215,7 +217,7 @@ function StackedHeader({ title, mobileTitle, filters, filtersActive, onClearFilt
         )}
       {(hasFilters || view) && (
         <header className={cn("sticky top-0 z-10 flex shrink-0 items-center gap-3 border-b bg-background px-4 py-3 sm:px-6", className)}>
-          <div className="flex min-w-0 flex-1 items-center gap-3 overflow-x-auto">
+          <div className="flex min-w-0 flex-1 items-center gap-3 overflow-x-auto max-md:[scrollbar-width:none]">
             {filters}
             {filtersActive && onClearFilters && (
               <Button type="button" variant="ghost" size="xs" className="shrink-0 text-muted-foreground" onClick={onClearFilters}>

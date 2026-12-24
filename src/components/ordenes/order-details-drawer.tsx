@@ -364,7 +364,7 @@ export function OrderDetailsDrawer({
 
         {/* Main Drawer Content */}
         <Tabs value={tab} onValueChange={(value) => setTab(value as string)} className="flex min-h-0 flex-1 flex-col gap-0">
-          <TabsList variant="underline" className="w-full shrink-0 justify-start bg-muted/72 px-4 *:data-active:font-semibold">
+          <TabsList variant="underline" className="w-full shrink-0 justify-start bg-muted/72 px-4 *:data-active:font-semibold max-md:overflow-x-auto max-md:px-1 max-md:[scrollbar-width:none] max-md:*:shrink-0 max-md:*:gap-1 max-md:*:px-1.5">
             <TabsTab value="trabajos" className="grow-0">
               Trabajos
               <Badge variant={shortages.size > 0 ? "warning" : "secondary"} size="sm" className="tabular-nums" title={shortages.size > 0 ? "Hay repuestos que no alcanzan" : undefined}>

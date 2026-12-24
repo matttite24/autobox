@@ -314,6 +314,7 @@ export default function InventarioPage() {
                               {item.name}
                               {item.status === "Inactivo" && <Badge variant="secondary" size="sm">Inactivo</Badge>}
                             </button>
+                            <span className="font-mono text-xs text-muted-foreground sm:hidden">{item.sku ?? item.code}</span>
                             {(item.brand || item.description) && <span className="max-w-xs truncate text-xs text-muted-foreground">{[item.brand, item.description].filter(Boolean).join(" · ")}</span>}
                           </div>
                         </TableCell>
@@ -344,7 +345,7 @@ export default function InventarioPage() {
                         </TableCell>
                         <TableCell className="relative z-10 text-right">
                           <Menu>
-                            <MenuTrigger render={<Button type="button" variant="ghost" size="icon-sm" aria-label={`Más acciones de ${item.name}`} className="text-muted-foreground" />}>
+                            <MenuTrigger render={<Button type="button" variant="ghost" size="icon-sm" aria-label={`Más acciones de ${item.name}`} className="text-muted-foreground max-sm:size-11" />}>
                               <MoreHorizontalIcon className="size-4" />
                             </MenuTrigger>
                             <MenuPopup align="end" side="bottom">

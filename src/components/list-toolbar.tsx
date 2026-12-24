@@ -51,8 +51,8 @@ export function FilterChips<T extends string>(props: ChipsProps<T>) {
   };
 
   return (
-    <div role="group" aria-label={label} className="flex flex-wrap items-center gap-1.5">
-      {caption && <span className="mr-1 shrink-0 text-sm text-muted-foreground">{caption}</span>}
+    <div role="group" aria-label={label} className="flex shrink-0 items-center gap-1.5 md:shrink md:flex-wrap">
+      {caption && <span className="mr-1 shrink-0 text-sm text-muted-foreground max-md:hidden">{caption}</span>}
       {options.map((option) => {
         const on = isOn(option.value);
         return (
@@ -62,7 +62,7 @@ export function FilterChips<T extends string>(props: ChipsProps<T>) {
             aria-pressed={on}
             onClick={() => toggle(option.value)}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50",
+              "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50",
               on ? "border-foreground bg-foreground text-background" : "bg-card text-muted-foreground hover:text-foreground",
             )}
           >

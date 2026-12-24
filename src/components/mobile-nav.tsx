@@ -1,0 +1,40 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { Menu01Icon, PackageIcon, Task01Icon, UserGroupIcon, Car01Icon } from "hugeicons-react";
+import { useSidebar } from "@/components/ui/sidebar";
+import { useAssetConfig } from "@/hooks/use-asset-config";
+import { cn } from "@/lib/utils";
+
+const itemClass = "flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 py-2 text-2xs font-medium outline-none focus-visible:bg-muted";
+
+/** Accesos principales en el teléfono; el resto del menú se abre con «Más». */
+export function MobileNav() {
+  const pathname = usePathname();
+  const { setOpenMobile } = useSidebar();
+  const { assetLabelPlural } = useAssetConfig();
+  const links = [
+    { href: "/ordenes", label: "Órdenes", icon: Task01Icon },
+    { href: "/vehiculos", label: assetLabelPlural, icon: Car01Icon },
+    { href: "/clientes", label: "Personas", icon: UserGroupIcon },
+    { href: "/inventario", label: "Almacén", icon: PackageIcon },
+  ];
+  return (
+    <nav aria-label="Accesos principales" className="fixed inset-x-0 bottom-0 z-30 flex border-t bg-background pb-[env(safe-area-inset-bottom)] md:hidden print:hidden">
+      {links.map(({ href, label, icon: Icon }) => {
+        const active = pathname === href || pathname.startsWith(`${href}/`);
+        return (
+          <Link key={href} href={href} aria-current={active ? "page" : undefined} className={cn(itemClass, active ? "text-foreground" : "text-muted-foreground")}>
+            <Icon className="size-5" aria-hidden="true" />
+            <span className="max-w-full truncate px-1">{label}</span>
+          </Link>
+        );
+      })}
+      <button type="button" onClick={() => setOpenMobile(true)} className={cn(itemClass, "text-muted-foreground")}>
+        <Menu01Icon className="size-5" aria-hidden="true" />
+        Más
+      </button>
+    </nav>
+  );
+}

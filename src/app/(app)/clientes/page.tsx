@@ -27,6 +27,7 @@ import { HoverIcon } from "@/components/icons/hover-icon";
 import { Add01Icon as AnimatedAddIcon } from "@/components/icons/add-0-1";
 import { Badge } from "@/components/ui/badge";
 import { FilterChips, type ChipOption } from "@/components/list-toolbar";
+import { ContactActions, MobileCard, MobileList } from "@/components/mobile-list";
 import { ImportPeopleDialog } from "@/components/clientes/import-people-dialog";
 
 type TypeFilter = "Cliente" | "Proveedor" | "Trabajador" | "Todos";
@@ -103,6 +104,30 @@ export default function ClientesPage() {
       </AppHeader>
       <main className="flex-1 flex flex-col overflow-hidden min-w-0">
         <div className="flex-1 overflow-auto">
+          <MobileList
+            loading={clients === undefined}
+            empty={clients?.length === 0 ? <p>{filtering ? "Sin coincidencias con los filtros actuales." : "Aún no hay personas registradas."}</p> : undefined}
+          >
+            {(pagedClients ?? []).map((client) => (
+              <MobileCard
+                key={client._id}
+                label={client.name}
+                onOpen={() => setSelectedClient(client)}
+                actions={client.phone ? <ContactActions phone={client.phone} name={client.name} /> : undefined}
+              >
+                <p className="font-medium">{client.name}</p>
+                <p className="mt-0.5 text-sm tabular-nums text-muted-foreground">
+                  {[client.documentId && `CI/RUC ${client.documentId}`, client.phone || "Sin teléfono"].filter(Boolean).join(" · ")}
+                </p>
+                <div className="mt-2 flex flex-wrap gap-1">
+                  {(client.roles && client.roles.length > 0 ? client.roles : [client.type || "Cliente"]).map((role) => (
+                    <Badge key={role} variant={role === "Cliente" ? "secondary" : role === "Proveedor" ? "info" : "outline"} size="sm">{role}</Badge>
+                  ))}
+                </div>
+              </MobileCard>
+            ))}
+          </MobileList>
+          <div className="hidden md:block">
           <Table>
           <TableHeader className="[&_th]:bg-muted/72 [&_th]:font-semibold [&_th]:text-foreground/80 [&_th:first-child]:pl-6 [&_th:last-child]:pr-6">
             <TableRow>
@@ -187,6 +212,7 @@ export default function ClientesPage() {
             )}
           </TableBody>
           </Table>
+          </div>
         </div>
         <div className="shrink-0 border-t bg-background px-6 py-4">
           <PaginationBar page={page} totalPages={totalPages} onPageChange={setPage} total={total} pageSize={20} />

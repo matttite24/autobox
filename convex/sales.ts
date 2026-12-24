@@ -54,6 +54,9 @@ export const list = query({
       .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
       .order("desc")
       .take(1000);
+    // Un teléfono por cliente, para llamarlo desde la lista
+    const clientIds = [...new Set(sales.flatMap((sale) => (sale.clientId ? [sale.clientId] : [])))];
+    const phones = new Map(await Promise.all(clientIds.map(async (id) => [id, (await ctx.db.get(id))?.phone] as const)));
     return sales.map((sale) => {
       const { total } = money.withTax(money.sum((sale.items ?? []).map((item) => item.total)), taxRate);
       const paid = money.sum((sale.payments ?? []).map((payment) => payment.amount));
@@ -62,6 +65,7 @@ export const list = query({
         _creationTime: sale._creationTime,
         number: sale.number,
         clientName: sale.clientName,
+        clientPhone: sale.clientId ? phones.get(sale.clientId) : undefined,
         status: sale.status,
         facturacionStatus: sale.facturacionStatus,
         itemCount: (sale.items ?? []).length,

@@ -16,6 +16,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import PresetCalendar from "@/components/p-calendar-21";
 import { DateRange } from "react-day-picker";
 import { FilterChips, type ChipOption } from "@/components/list-toolbar";
+import { ContactActions, MobileCard, MobileList } from "@/components/mobile-list";
 import { usePagination } from "@/hooks/use-pagination";
 import { PaginationBar } from "@/components/pagination-bar";
 import { useDebounce } from "@/hooks/use-debounce";
@@ -176,7 +177,42 @@ export default function VentasPage() {
 
       <main className="flex-1 min-w-0 flex flex-col overflow-hidden">
         <div className="flex-1 overflow-y-auto pb-6">
-          <div className="overflow-auto">
+          <MobileList
+            loading={filteredSales === undefined}
+            empty={pagedSales && pagedSales.length === 0 ? (
+              <>
+                <p>{filtering ? "Sin coincidencias con los filtros actuales." : "Aún no hay ventas."}</p>
+                {filtering && <Button variant="outline" size="sm" onClick={clearFilters}>Limpiar filtros</Button>}
+              </>
+            ) : undefined}
+          >
+            {(pagedSales ?? []).map((sale) => {
+              const number = `VTA-${String(sale.number ?? 0).padStart(4, "0")}`;
+              const owes = sale.balance > 0 && sale.status !== "Cancelada";
+              return (
+                <MobileCard
+                  key={sale._id}
+                  label={`Abrir ${number}`}
+                  onOpen={() => openSale(sale._id)}
+                  actions={sale.clientPhone ? <ContactActions phone={sale.clientPhone} name={sale.clientName || "cliente"} /> : undefined}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="font-semibold">{number}</span>
+                    <span className="text-sm text-muted-foreground">{sale.status === "Cancelada" ? "Anulada" : sale.status}</span>
+                  </div>
+                  <p className="mt-1">{sale.clientName || "Sin cliente"}</p>
+                  <div className="mt-2 flex items-end justify-between gap-3 text-sm">
+                    <span className="text-muted-foreground">{format(new Date(sale._creationTime), "d MMM yyyy", { locale: es })}</span>
+                    <span className="text-right tabular-nums">
+                      <span className="font-semibold">{money.format(sale.total)}</span>
+                      {owes && <span className="block text-xs text-warning-foreground">Saldo {money.format(sale.balance)}</span>}
+                    </span>
+                  </div>
+                </MobileCard>
+              );
+            })}
+          </MobileList>
+          <div className="hidden md:block overflow-auto">
             <Table>
               <TableHeader className="[&_th]:bg-muted/72 [&_th]:font-semibold [&_th]:text-foreground/80 [&_th:first-child]:pl-6 [&_th:last-child]:pr-6">
                 <TableRow>

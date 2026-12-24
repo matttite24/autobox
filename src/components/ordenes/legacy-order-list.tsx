@@ -1,5 +1,6 @@
 "use client";
 
+import { MobileCard, MobileList } from "@/components/mobile-list";
 import { useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "convex-helpers/react/cache";
 import { format } from "date-fns";
@@ -125,6 +126,40 @@ export function LegacyOrderList({ origin }: { origin: ReactNode }) {
 
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <div className="flex-1 overflow-auto">
+          <MobileList
+            loading={visible === undefined}
+            empty={visible?.length === 0 ? (
+              <>
+                <p>{filtering ? "Sin coincidencias con los filtros actuales." : "Aún no hay órdenes del sistema anterior."}</p>
+                {filtering && <Button variant="outline" size="sm" onClick={clear}>Limpiar filtros</Button>}
+              </>
+            ) : undefined}
+          >
+            {(paginatedItems ?? []).map((order) => {
+              const balance = money.sub(order.total, order.paid);
+              return (
+                <MobileCard key={order._id} label={`Abrir ${order.number}`} onOpen={() => setOpenId(order._id)}>
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="font-semibold">{order.number}</span>
+                    <span className="inline-flex items-center gap-2 text-sm">
+                      <span className={`size-1.5 shrink-0 rounded-full ${order.closed ? "bg-success" : "bg-warning"}`} aria-hidden="true" />
+                      {order.replacedBy !== undefined ? `Pasó a #${order.replacedBy}` : order.status}
+                    </span>
+                  </div>
+                  <p className="mt-1">{order.customerName || "Sin cliente"}</p>
+                  <p className="text-sm text-muted-foreground">{[order.vehicleName, order.plate].filter(Boolean).join(" · ")}</p>
+                  <div className="mt-2 flex items-end justify-between gap-3 text-sm">
+                    <span className="text-muted-foreground">{format(order.date, "d MMM yyyy", { locale: es })}</span>
+                    <span className="text-right tabular-nums">
+                      <span className="font-semibold">{money.format(order.total)}</span>
+                      {balance > 0 && <span className="block text-xs text-muted-foreground">Saldo {money.format(balance)}</span>}
+                    </span>
+                  </div>
+                </MobileCard>
+              );
+            })}
+          </MobileList>
+          <div className="hidden md:block">
           <Table>
             <TableHeader className="[&_th]:bg-muted/72 [&_th:first-child]:pl-6 [&_th:last-child]:pr-6">
               <TableRow>
@@ -176,6 +211,7 @@ export function LegacyOrderList({ origin }: { origin: ReactNode }) {
               )}
             </TableBody>
           </Table>
+          </div>
         </div>
         <div className="shrink-0 border-t bg-background px-6 py-4">
           <PaginationBar page={page} totalPages={totalPages} onPageChange={setPage} total={total} pageSize={20} />

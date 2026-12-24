@@ -18,6 +18,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import PresetCalendar from "@/components/p-calendar-21";
 import { DateRange } from "react-day-picker";
 import { FilterChips, type ChipOption } from "@/components/list-toolbar";
+import { ContactActions, MobileCard, MobileList } from "@/components/mobile-list";
 import { ORDER_STATUS_LABELS } from "@/components/ordenes/order-status-badge";
 import { cn } from "@/lib/utils";
 import { OrdenForm } from "@/components/ordenes/orden-form";
@@ -236,7 +237,51 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
       <main className="flex-1 min-w-0 flex flex-col overflow-hidden">
 
         <div className="flex-1 overflow-y-auto">
-          <div className="overflow-auto">
+          <MobileList
+            loading={activeList === undefined}
+            empty={activeList?.length === 0 ? (
+              <>
+                <p>{filtering ? "Sin coincidencias con los filtros actuales." : activeTab === "cotizaciones" ? "No hay cotizaciones." : "No hay órdenes en el historial."}</p>
+                {filtering && <Button variant="outline" size="sm" onClick={clearFilters}>Limpiar filtros</Button>}
+              </>
+            ) : undefined}
+          >
+            {(pagedOrders ?? []).map((order) => {
+              const isCot = order.kind === "cotizacion";
+              const view = order as WorkOrderHistoryView;
+              const total = money.withTax(money.sum((order.items ?? []).map((item: WorkOrderItem) => item.total)), taxRate).total;
+              const balance = money.sub(total, money.sum((order.payments ?? []).map((p) => p.amount)));
+              const docNum = `${isCot ? "COT" : "ORD"}-${order.number?.toString().padStart(4, "0")}`;
+              const vehicle = view.vehicleData
+                ? [view.vehicleData.make, view.vehicleData.model, view.vehicleData.plate].filter(Boolean).join(" ")
+                : order.vehicle;
+              const owes = !isCot && balance > 0 && order.status !== "Cancelada";
+              const phone = view.clientData?.phone;
+              return (
+                <MobileCard
+                  key={order._id}
+                  label={`Abrir ${docNum}`}
+                  onOpen={() => openRow(order._id)}
+                  actions={phone ? <ContactActions phone={phone} name={view.clientName ?? "cliente"} /> : undefined}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="font-semibold">{docNum}</span>
+                    {isCot ? <StatusLabel status="Pendiente" label="Cotización" /> : <StatusLabel status={order.status} />}
+                  </div>
+                  <p className="mt-1">{view.clientName || "Sin cliente"}</p>
+                  {vehicle && <p className="text-sm text-muted-foreground">{vehicle}</p>}
+                  <div className="mt-2 flex items-end justify-between gap-3 text-sm">
+                    <span className="text-muted-foreground">{format(new Date(docDate(order)), "d MMM yyyy", { locale: es })}</span>
+                    <span className="text-right tabular-nums">
+                      <span className="font-semibold">{money.format(total)}</span>
+                      {owes && <span className="block text-xs text-warning-foreground">Saldo {money.format(balance)}</span>}
+                    </span>
+                  </div>
+                </MobileCard>
+              );
+            })}
+          </MobileList>
+          <div className="hidden overflow-auto md:block">
             <Table>
               <TableHeader className="[&_th]:bg-muted/72 [&_th:first-child]:pl-6 [&_th:last-child]:pr-6">
                 <TableRow>
