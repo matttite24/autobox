@@ -60,6 +60,9 @@ export const wipeAll = mutation({
 
     const legacy = await ctx.db.query("legacy_orders").withIndex("by_org_number", (q) => q.eq("orgId", args.orgId)).collect();
     for (const o of legacy) await ctx.db.delete(o._id);
+    for (const s of await ctx.db.query("legacy_summaries").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).collect()) {
+      await ctx.db.delete(s._id);
+    }
 
     const transactions = await ctx.db
       .query("finance_transactions")

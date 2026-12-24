@@ -3,6 +3,7 @@ import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type QueryCtx } from "./_generated/server";
 import { requireDocAccess, requireOrgAccess } from "./access";
+import { applyChanges, updateLegacySummary } from "./lib/legacySummary";
 
 const MAX = 6000;
 
@@ -28,6 +29,53 @@ const row = (o: Doc<"legacy_orders">) => ({
 
 export type LegacyRow = ReturnType<typeof row>;
 
+/** Una página de la lista: lee solo hasta la página pedida. Los totales salen de `summary`. */
+export const page = query({
+  args: {
+    orgId: v.id("organizations"),
+    closed: v.optional(v.boolean()),
+    from: v.optional(v.number()),
+    to: v.optional(v.number()),
+    page: v.number(),
+    size: v.number(),
+  },
+  handler: async (ctx, { orgId, closed, from, to, page, size }) => {
+    await requireOrgAccess(ctx, orgId);
+    const start = from ?? 0;
+    const end = to ?? Number.MAX_SAFE_INTEGER;
+    const pageSize = Math.min(Math.max(Math.floor(size), 1), 100);
+    const skip = (Math.max(Math.floor(page), 1) - 1) * pageSize;
+    const source =
+      closed === undefined
+        ? ctx.db.query("legacy_orders").withIndex("by_org_date", (q) => q.eq("orgId", orgId).gte("date", start).lt("date", end))
+        : ctx.db.query("legacy_orders").withIndex("by_org_closed_date", (q) => q.eq("orgId", orgId).eq("closed", closed).gte("date", start).lt("date", end));
+    const orders = await source.order("desc").take(Math.min(skip + pageSize, MAX));
+    return orders.slice(skip).map(row);
+  },
+});
+
+/** Conteo por día; `null` mientras no se haya armado (ver `buildSummary`). */
+export const summary = query({
+  args: { orgId: v.id("organizations") },
+  handler: async (ctx, { orgId }) => {
+    await requireOrgAccess(ctx, orgId);
+    return (await ctx.db.query("legacy_summaries").withIndex("by_org", (q) => q.eq("orgId", orgId)).first())?.days ?? null;
+  },
+});
+
+/** Lee todo el historial una sola vez para armar el conteo. */
+export const buildSummary = mutation({
+  args: { orgId: v.id("organizations") },
+  handler: async (ctx, { orgId }) => {
+    await requireOrgAccess(ctx, orgId);
+    if (await ctx.db.query("legacy_summaries").withIndex("by_org", (q) => q.eq("orgId", orgId)).first()) return;
+    const orders = await ctx.db.query("legacy_orders").withIndex("by_org_date", (q) => q.eq("orgId", orgId)).take(MAX);
+    const days = applyChanges([], orders.map((o) => ({ date: o.date, closed: o.closed, by: 1 as const })));
+    await ctx.db.insert("legacy_summaries", { orgId, days });
+  },
+});
+
+/** Todo el historial: solo se pide al buscar texto o al importar. */
 export const list = query({
   args: { orgId: v.id("organizations") },
   handler: async (ctx, { orgId }) => {
@@ -88,6 +136,7 @@ export const importBatch = mutation({
     if (orders.length > 200) throw new ConvexError("Envía como máximo 200 órdenes por tanda.");
     let created = 0;
     let updated = 0;
+    const changes: Parameters<typeof updateLegacySummary>[2] = [];
     for (const data of orders) {
       for (const id of [data.clientId, data.vehicleId]) {
         if (id && (await ctx.db.get(id))?.orgId !== orgId) throw new ConvexError(`${data.number}: el cliente o vehículo no es de este taller.`);
@@ -96,12 +145,15 @@ export const importBatch = mutation({
       if (current) {
         const { replacedBy } = current;
         await ctx.db.replace(current._id, { ...data, orgId, replacedBy });
+        changes.push({ date: current.date, closed: current.closed, by: -1 });
         updated += 1;
       } else {
         await ctx.db.insert("legacy_orders", { ...data, orgId });
         created += 1;
       }
+      changes.push({ date: data.date, closed: data.closed, by: 1 });
     }
+    await updateLegacySummary(ctx, orgId, changes);
     return { created, updated };
   },
 });
@@ -126,6 +178,7 @@ export const removeBatch = mutation({
     await requireOwner(ctx, orgId);
     const orders = await ctx.db.query("legacy_orders").withIndex("by_org_number", (q) => q.eq("orgId", orgId)).take(300);
     for (const o of orders) await ctx.db.delete(o._id);
+    await updateLegacySummary(ctx, orgId, orders.map((o) => ({ date: o.date, closed: o.closed, by: -1 as const })));
     return orders.length;
   },
 });

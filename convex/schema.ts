@@ -212,8 +212,12 @@ export default defineSchema({
   })
     .index("by_org_number", ["orgId", "number"])
     .index("by_org_date", ["orgId", "date"])
+    .index("by_org_closed_date", ["orgId", "closed", "date"])
     .index("by_client", ["clientId", "date"])
     .index("by_vehicle", ["vehicleId", "date"]),
+
+  // Conteo por día del historial anterior (ver lib/legacySummary.ts)
+  legacy_summaries: defineTable({ orgId: v.id("organizations"), days: v.array(v.array(v.number())) }).index("by_org", ["orgId"]),
 
   cash_sessions: defineTable({
     orgId: v.id("organizations"),

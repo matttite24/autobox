@@ -40,6 +40,7 @@ import type * as lib_inventoryCount from "../lib/inventoryCount.js";
 import type * as lib_invitations from "../lib/invitations.js";
 import type * as lib_legacyMigration from "../lib/legacyMigration.js";
 import type * as lib_legacyOrders from "../lib/legacyOrders.js";
+import type * as lib_legacySummary from "../lib/legacySummary.js";
 import type * as lib_limits from "../lib/limits.js";
 import type * as lib_lots from "../lib/lots.js";
 import type * as lib_money from "../lib/money.js";
@@ -113,6 +114,7 @@ declare const fullApi: ApiFromModules<{
   "lib/invitations": typeof lib_invitations;
   "lib/legacyMigration": typeof lib_legacyMigration;
   "lib/legacyOrders": typeof lib_legacyOrders;
+  "lib/legacySummary": typeof lib_legacySummary;
   "lib/limits": typeof lib_limits;
   "lib/lots": typeof lib_lots;
   "lib/money": typeof lib_money;

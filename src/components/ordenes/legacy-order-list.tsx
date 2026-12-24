@@ -1,7 +1,8 @@
 "use client";
 
 import { MobileCard, MobileList } from "@/components/mobile-list";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
@@ -24,7 +25,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useAssetConfig } from "@/hooks/use-asset-config";
 import { useDebounce } from "@/hooks/use-debounce";
-import { usePagination } from "@/hooks/use-pagination";
+import { usePageSize } from "@/hooks/use-page-size";
+import { useStableQuery } from "@/hooks/use-stable-query";
 
 type State = "Todas" | "cerradas" | "abiertas";
 
@@ -38,7 +40,6 @@ const STATES: { value: State; label: string }[] = [
 export function LegacyOrderList({ origin }: { origin: ReactNode }) {
   const { orgId } = useOrg();
   const assetConfig = useAssetConfig();
-  const orders = useQuery(api.legacyOrders.list, orgId ? { orgId } : "skip");
   const [search, setSearch] = useState("");
   const [state, setState] = useState<State>("Todas");
   const [year, setYear] = useState(0); // 0 = todos
@@ -46,32 +47,63 @@ export function LegacyOrderList({ origin }: { origin: ReactNode }) {
   const [month, setMonth] = useState(() => new Date());
   const [openId, setOpenId] = useState<Id<"legacy_orders"> | null>(null);
   const term = useDebounce(search).trim();
-  const matches = useMemo(() => searchMatcher(term), [term]);
+  const [pageSize] = usePageSize(20);
+  const [pageState, setPageState] = useState({ key: "", page: 1 });
+  const summary = useQuery(api.legacyOrders.summary, orgId ? { orgId } : "skip");
+  const buildSummary = useMutation(api.legacyOrders.buildSummary);
+  useEffect(() => {
+    if (orgId && summary === null) void buildSummary({ orgId });
+  }, [orgId, summary, buildSummary]);
 
-  const years = useMemo(() => [...new Set(orders?.map((o) => new Date(o.date).getFullYear()))].sort((a, b) => b - a), [orders]);
-  const visible = useMemo(() => {
-    const from = dateRange?.from?.getTime();
-    // El último día entra completo
-    const last = dateRange?.to ?? dateRange?.from;
-    const to = last && new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1).getTime();
-    return orders?.filter(
+  // Rango de fechas pedido: el año elegido recortado por el calendario; el último día entra completo
+  const last = dateRange?.to ?? dateRange?.from;
+  const from = Math.max(dateRange?.from?.getTime() ?? 0, year ? new Date(year, 0, 1).getTime() : 0) || undefined;
+  const ends = [
+    last && new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1).getTime(),
+    year ? new Date(year + 1, 0, 1).getTime() : undefined,
+  ].filter((value): value is number => Boolean(value));
+  const to = ends.length ? Math.min(...ends) : undefined;
+  const closed = state === "Todas" ? undefined : state === "cerradas";
+
+  const years = useMemo(() => [...new Set(summary?.map(([day]) => new Date(day).getFullYear()))], [summary]);
+  const counted = useMemo(
+    () =>
+      summary?.reduce(
+        (sum, [day, closedCount, openCount]) =>
+          (from && day < from) || (to && day >= to) ? sum : sum + (closed === false ? 0 : closedCount) + (closed === true ? 0 : openCount),
+        0,
+      ),
+    [summary, from, to, closed],
+  );
+
+  // Buscar texto es lo único que descarga todo el historial; después se filtra aquí sin volver a leer
+  const all = useQuery(api.legacyOrders.list, orgId && term ? { orgId } : "skip");
+  const found = useMemo(() => {
+    if (!term) return undefined;
+    const matches = searchMatcher(term);
+    return all?.filter(
       (o) =>
-        (state === "Todas" || o.closed === (state === "cerradas")) &&
-        (!year || new Date(o.date).getFullYear() === year) &&
-        (!from || (o.date >= from && o.date < to!)) &&
-        matches(o.search, o.plate),
+        (closed === undefined || o.closed === closed) && (!from || o.date >= from) && (!to || o.date < to) && matches(o.search, o.plate),
     );
-  }, [orders, state, year, dateRange, term]);
-  const { page, setPage, totalPages, paginatedItems, total } = usePagination(visible, 20, [term, state, year, dateRange]);
+  }, [all, term, closed, from, to]);
+
+  const total = (term ? found?.length : counted) ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const key = JSON.stringify([term, state, from, to, pageSize]);
+  const page = Math.min(pageState.key === key ? pageState.page : 1, totalPages);
+  const setPage = (next: number) => setPageState({ key, page: next });
+  const paged = useStableQuery(api.legacyOrders.page, orgId && !term ? { orgId, closed, from, to, page, size: pageSize } : "skip");
+  const visible = term ? found?.slice((page - 1) * pageSize, page * pageSize) : paged;
+
   const filtering = Boolean(term || state !== "Todas" || year || dateRange?.from);
   const clear = () => { setSearch(""); setState("Todas"); setYear(0); setDateRange(undefined); };
   // El calendario salta al año elegido, sin retroceder mes a mes
   const chooseYear = (next: number) => {
     setYear(next);
     setDateRange(undefined);
-    // La lista viene de la más reciente a la más antigua: abre en el último mes con órdenes de ese año
-    const latest = orders?.find((o) => !next || new Date(o.date).getFullYear() === next);
-    setMonth(new Date(latest?.date ?? Date.now()));
+    // El conteo viene del día más reciente al más antiguo: abre en el último mes con órdenes de ese año
+    const latest = summary?.find(([day]) => !next || new Date(day).getFullYear() === next);
+    setMonth(new Date(latest?.[0] ?? Date.now()));
   };
 
   return (
@@ -121,7 +153,7 @@ export function LegacyOrderList({ origin }: { origin: ReactNode }) {
             </div>
           </>
         }
-        view={orgId ? <ImportLegacyDialog orgId={orgId} hasOrders={Boolean(orders?.length)} /> : null}
+        view={orgId ? <ImportLegacyDialog orgId={orgId} hasOrders={Boolean(summary?.length)} /> : null}
       />
 
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -135,7 +167,7 @@ export function LegacyOrderList({ origin }: { origin: ReactNode }) {
               </>
             ) : undefined}
           >
-            {(paginatedItems ?? []).map((order) => {
+            {(visible ?? []).map((order) => {
               const balance = money.sub(order.total, order.paid);
               return (
                 <MobileCard key={order._id} label={`Abrir ${order.number}`} onOpen={() => setOpenId(order._id)}>
@@ -185,7 +217,7 @@ export function LegacyOrderList({ origin }: { origin: ReactNode }) {
                   </TableCell>
                 </TableRow>
               ) : (
-                (paginatedItems ?? []).map((order) => {
+                (visible ?? []).map((order) => {
                   const balance = money.sub(order.total, order.paid);
                   return (
                     <TableRow key={order._id} className="relative cursor-pointer border-border/60 hover:bg-muted/40">

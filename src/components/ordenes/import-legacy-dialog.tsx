@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation } from "convex/react";
+import { useConvex, useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
 import readXlsxFile from "read-excel-file/browser";
 import { Delete02Icon, Upload01Icon } from "hugeicons-react";
@@ -23,7 +23,10 @@ type Parsed = ReturnType<typeof parseLegacyOrders>;
 function ImportLegacy({ orgId, hasOrders, onClose }: { orgId: Id<"organizations">; hasOrders: boolean; onClose: () => void }) {
   const clients = useQuery(api.clients.get, { orgId });
   const vehicles = useQuery(api.vehicles.get, { orgId });
-  const existing = useQuery(api.legacyOrders.list, { orgId });
+  // Se pide una sola vez al elegir el archivo: suscribirse releería todo el historial tras cada tanda
+  const convex = useConvex();
+  const [existing, setExisting] = useState<{ number: string }[]>();
+  const fetchExisting = () => convex.query(api.legacyOrders.list, { orgId }).then(setExisting);
   const importBatch = useMutation(api.legacyOrders.importBatch);
   const removeBatch = useMutation(api.legacyOrders.removeBatch);
   const [parsed, setParsed] = useState<Parsed | null>(null);
@@ -55,6 +58,7 @@ function ImportLegacy({ orgId, hasOrders, onClose }: { orgId: Id<"organizations"
     try {
       if (!file.name.toLowerCase().endsWith(".xlsx")) throw new Error("Usa un archivo .xlsx. Si es .xls, guárdalo primero como .xlsx.");
       if (file.size > 5 * 1024 * 1024) throw new Error("El archivo pesa más de 5 MB.");
+      await fetchExisting();
       const [sheet] = await readXlsxFile(file);
       const next = parseLegacyOrders(sheet.data);
       if (next.orders.length === 0) throw new Error("No se encontraron órdenes en el archivo.");

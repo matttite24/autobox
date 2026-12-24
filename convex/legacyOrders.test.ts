@@ -70,3 +70,37 @@ test("importar dos veces no duplica; solo el propietario; no crea órdenes ni de
   await expect(worker.mutation(api.legacyOrders.markReplaced, { id: saved._id, orderNumber: 9 })).rejects.toThrow("No existe");
   expect(await owner.mutation(api.legacyOrders.removeBatch, { orgId: ids.orgId })).toBe(1);
 });
+
+test("la lista lee por páginas y el conteo por día sigue a las importaciones", async () => {
+  const t = convexTest(schema, modules);
+  const ids = await t.run(async (ctx) => {
+    const userId = await ctx.db.insert("users", {});
+    const orgId = await ctx.db.insert("organizations", { name: "Uno" });
+    await ctx.db.insert("memberships", { userId, orgId, role: "owner" });
+    return { userId, orgId };
+  });
+  const owner = t.withIdentity({ subject: `${ids.userId}|s` });
+  const orgId = ids.orgId;
+  const day = (d: number) => Date.UTC(2025, 0, d, 15);
+  const order = (n: number, closed = true) => ({ number: `ODS-${n}`, date: day(n), status: "Listo", closed, customerName: "", plate: "", vehicleName: "", total: 1, paid: 0, items: [] });
+  const count = async () => (await owner.query(api.legacyOrders.summary, { orgId }))!.reduce((sum, [, closed, open]) => sum + closed + open, 0);
+
+  await owner.mutation(api.legacyOrders.importBatch, { orgId, orders: [order(1), order(2, false), order(3)] });
+  expect(await owner.query(api.legacyOrders.summary, { orgId })).toBeNull();
+  await owner.mutation(api.legacyOrders.buildSummary, { orgId });
+  expect(await count()).toBe(3);
+
+  const numbers = async (args: { page: number; closed?: boolean; from?: number; to?: number }) =>
+    (await owner.query(api.legacyOrders.page, { orgId, size: 2, ...args })).map((o) => o.number);
+  expect(await numbers({ page: 1 })).toEqual(["ODS-3", "ODS-2"]);
+  expect(await numbers({ page: 2 })).toEqual(["ODS-1"]);
+  expect(await numbers({ page: 1, closed: false })).toEqual(["ODS-2"]);
+  expect(await numbers({ page: 1, from: day(2), to: day(3) })).toEqual(["ODS-2"]);
+
+  // Reimportar no duplica el conteo; cambiar de estado lo mueve
+  await owner.mutation(api.legacyOrders.importBatch, { orgId, orders: [order(2), order(4)] });
+  expect(await count()).toBe(4);
+  expect((await owner.query(api.legacyOrders.summary, { orgId }))!.every(([, , open]) => open === 0)).toBe(true);
+  await owner.mutation(api.legacyOrders.removeBatch, { orgId });
+  expect(await count()).toBe(0);
+});
