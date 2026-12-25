@@ -1,6 +1,12 @@
 import { mutation, query } from "./_generated/server";
-import { v } from "convex/values";
-import { requireOrgAccess, requireDocAccess } from "./access";
+import { ConvexError, v } from "convex/values";
+import { requireOrgAccess, requireDocAccess, requireManager } from "./access";
+
+function requireName(name: string) {
+  const clean = name.trim();
+  if (!clean) throw new ConvexError("El nombre es obligatorio.");
+  return clean;
+}
 
 export const get = query({
   args: { orgId: v.id("organizations") },
@@ -23,12 +29,13 @@ export const create = mutation({
     initialBalance: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    await requireOrgAccess(ctx, args.orgId);
+    await requireManager(ctx, args.orgId);
     const now = Date.now();
     const initialBalance = args.initialBalance ?? 0;
+    if (!Number.isFinite(initialBalance)) throw new ConvexError("El saldo inicial no es válido.");
     return await ctx.db.insert("banks", {
       orgId: args.orgId,
-      name: args.name,
+      name: requireName(args.name),
       bankName: args.bankName,
       accountNumber: args.accountNumber,
       initialBalance,
@@ -46,7 +53,8 @@ export const updateStatus = mutation({
     status: v.union(v.literal("Activo"), v.literal("Inactivo")),
   },
   handler: async (ctx, args) => {
-    await requireDocAccess(ctx, "banks", args.id);
+    const { access } = await requireDocAccess(ctx, "banks", args.id);
+    await requireManager(ctx, access.membership.orgId);
     return await ctx.db.patch(args.id, {
       status: args.status,
       updatedAt: Date.now(),
@@ -58,12 +66,15 @@ export const update = mutation({
   args: {
     id: v.id("banks"),
     name: v.string(),
+    bankName: v.optional(v.string()),
     accountNumber: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    await requireDocAccess(ctx, "banks", args.id);
+    const { access } = await requireDocAccess(ctx, "banks", args.id);
+    await requireManager(ctx, access.membership.orgId);
     return await ctx.db.patch(args.id, {
-      name: args.name,
+      name: requireName(args.name),
+      ...(args.bankName !== undefined ? { bankName: args.bankName.trim() || undefined } : {}),
       accountNumber: args.accountNumber,
       updatedAt: Date.now(),
     });

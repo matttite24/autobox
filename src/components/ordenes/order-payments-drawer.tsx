@@ -64,6 +64,11 @@ export function OrderPaymentsPanel({ entityId, entityType = "order", payments, s
 
   const [saving, setSaving] = useState(false);
 
+  // Solo los medios activos en Ajustes → Finanzas
+  const settings = useQuery(api.organizations.settings, orgId ? { orgId } : "skip");
+  const methods: string[] = settings?.enabledPaymentMethods.length ? settings.enabledPaymentMethods : ["Efectivo", "Tarjeta", "Transferencia"];
+  if (!methods.includes(newPayment.method)) setNewPayment({ ...newPayment, method: methods[0] });
+
   const handleAddPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     const amountNum = Number(newPayment.amount) || 0;
@@ -160,7 +165,7 @@ export function OrderPaymentsPanel({ entityId, entityType = "order", payments, s
             <div className="space-y-3">
               <Label>Método de Pago</Label>
               <div className="flex flex-wrap gap-2">
-                {["Efectivo", "Tarjeta", "Transferencia"].map((method) => (
+                {methods.map((method) => (
                   <Button
                     key={method}
                     type="button"

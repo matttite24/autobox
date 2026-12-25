@@ -1,3 +1,4 @@
+import { completionDate } from "./lib/revenue";
 import { mutation, query } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
@@ -206,7 +207,11 @@ export const updateStatus = mutation({
       await checkStock(ctx, sale.orgId, [], items);
       await applyStockDelta(ctx, [], items, saleOrigin(sale));
     }
-    return await ctx.db.patch(args.id, { status: args.status, updatedAt: Date.now() });
+    const now = Date.now();
+    // El día del ingreso se conserva aunque la venta se reabra y se vuelva a completar
+    const completedAt = sale.completedAt
+      ?? (sale.status === "Completada" ? completionDate(sale) : args.status === "Completada" ? now : undefined);
+    return await ctx.db.patch(args.id, { status: args.status, completedAt, updatedAt: now });
   },
 });
 

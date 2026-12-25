@@ -180,6 +180,7 @@ export const migrate = mutation({
         : [],
       // En el tablero la antigüedad cuenta desde hoy; en el historial, la fecha de cierre antigua
       statusChangedAt: args.status === "Completada" ? completedAt : now,
+      completedAt: args.status === "Entregado" || args.status === "Completada" ? completedAt : undefined,
       createdAt: legacy.date,
       updatedAt: now,
     });

@@ -7,6 +7,7 @@ import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { SelectField } from "@/components/ui/select-field";
 import { Button } from "@/components/ui/button";
+import { AlertDialog, AlertDialogClose, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogPopup, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -30,6 +31,7 @@ export function EquipoSettingsSection({ visible }: { visible: boolean }) {
   const resetPassword = useAction(api.passwords.resetMemberPassword);
   const [temporary, setTemporary] = useState<{ who: string; password: string } | null>(null);
   const [resetting, setResetting] = useState<Id<"memberships"> | null>(null);
+  const [asking, setAsking] = useState<{ title: string; description: string; action: string; run: () => void } | null>(null);
 
   const [email, setEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<"admin" | "member">("member");
@@ -60,7 +62,6 @@ export function EquipoSettingsSection({ visible }: { visible: boolean }) {
   };
 
   const reset = async (membershipId: Id<"memberships">, who: string) => {
-    if (!window.confirm(`¿Restablecer la contraseña de ${who}? Se cerrarán sus sesiones.`)) return;
     setResetting(membershipId);
     try {
       const { password } = await resetPassword({ membershipId });
@@ -136,7 +137,10 @@ export function EquipoSettingsSection({ visible }: { visible: boolean }) {
                   size="sm"
                   loading={resetting === m.membershipId}
                   disabled={resetting !== null}
-                  onClick={() => reset(m.membershipId, m.name ?? m.email ?? "esta persona")}
+                  onClick={() => {
+                    const who = m.name ?? m.email ?? "esta persona";
+                    setAsking({ title: "¿Restablecer la contraseña?", description: `Se cerrarán las sesiones de ${who}.`, action: "Restablecer", run: () => reset(m.membershipId, who) });
+                  }}
                 >
                   Restablecer clave
                 </Button>
@@ -145,10 +149,14 @@ export function EquipoSettingsSection({ visible }: { visible: boolean }) {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => {
-                    if (!window.confirm(m.isMe ? "¿Salir de este taller?" : "¿Quitar a esta persona del taller?")) return;
-                    removeMember({ membershipId: m.membershipId }).catch((err) => fail("No se pudo quitar", err));
-                  }}
+                  onClick={() =>
+                    setAsking({
+                      title: m.isMe ? "¿Salir de este taller?" : "¿Quitar a esta persona?",
+                      description: m.isMe ? "Perderás el acceso a sus datos." : `${m.name ?? m.email ?? "Esta persona"} perderá el acceso al taller.`,
+                      action: m.isMe ? "Salir" : "Quitar",
+                      run: () => removeMember({ membershipId: m.membershipId }).catch((err) => fail("No se pudo quitar", err)),
+                    })
+                  }
                 >
                   {m.isMe ? "Salir" : "Quitar"}
                 </Button>
@@ -178,6 +186,18 @@ export function EquipoSettingsSection({ visible }: { visible: boolean }) {
           </div>
         </div>
       )}
+      <AlertDialog open={asking !== null} onOpenChange={(open) => !open && setAsking(null)}>
+        <AlertDialogPopup>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{asking?.title}</AlertDialogTitle>
+            <AlertDialogDescription>{asking?.description}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogClose render={<Button variant="ghost" type="button">Cancelar</Button>} />
+            <AlertDialogClose render={<Button variant="destructive" type="button">{asking?.action}</Button>} onClick={() => asking?.run()} />
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
       <Dialog open={temporary !== null} onOpenChange={(open) => !open && setTemporary(null)}>
         <DialogPopup>
           <DialogHeader>

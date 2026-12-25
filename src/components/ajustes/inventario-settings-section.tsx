@@ -5,6 +5,7 @@ import { SelectField } from "@/components/ui/select-field";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { toastManager } from "@/components/ui/toast";
+import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 import type { ProfitPlan } from "./types";
 
 type Props = {
@@ -48,7 +49,7 @@ export function InventarioSettingsSection({ visible, formId, title, description,
             await onSave({ profitPlans: editablePlans, defaultProfitPlanId: defaultPlanId || undefined, allowNegativeStock: negativeStock });
             toastManager.add({ type: "success", title: "Guardado", description: "Los ajustes de inventario se actualizaron." });
           } catch (err: unknown) {
-            const msg = err instanceof Error ? err.message : "No se pudieron guardar los ajustes.";
+            const msg = errorMessage(err, "No se pudieron guardar los ajustes.");
             toastManager.add({ type: "error", title: "Error al guardar", description: msg });
           }
         }}

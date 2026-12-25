@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { useMutation } from "convex/react";
-import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import { cn } from "@/lib/utils";
 import { AppHeader } from "@/components/app-header";
@@ -49,7 +48,6 @@ const STATUS_OPTIONS: ChipOption<StatusFilter>[] = [
 
 export default function ServiciosPage() {
   const { orgId } = useOrg();
-  const settings = useQuery(api.organizations.settings, orgId ? { orgId } : "skip");
   const removeService = useMutation(api.services.remove);
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebounce(search, 300);
@@ -75,7 +73,6 @@ export default function ServiciosPage() {
       : "skip",
   );
 
-  const currency = settings?.currency ?? "USD";
   const { page, setPage, totalPages, paginatedItems: pagedServices, total } = usePagination(services, view === "cards" ? 12 : 20, [debouncedSearch, billing, status]);
   const filtering = Boolean(debouncedSearch.trim() || billing !== "all" || status !== "all");
   const clearFilters = () => {
@@ -248,7 +245,7 @@ export default function ServiciosPage() {
         </div>
       </main>
 
-      <ServiceForm open={newFormOpen} onOpenChange={setNewFormOpen} currency={currency} />
+      <ServiceForm open={newFormOpen} onOpenChange={setNewFormOpen} />
       {/* Una sola instancia de edición; la clave reinicia el formulario al cambiar de servicio */}
       {editing && (
         <ServiceForm
@@ -256,7 +253,7 @@ export default function ServiciosPage() {
           service={editing}
           open
           onOpenChange={(open) => !open && setEditing(null)}
-          currency={currency}
+         
         />
       )}
 

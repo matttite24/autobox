@@ -1,6 +1,12 @@
 import { mutation, query } from "./_generated/server";
-import { v } from "convex/values";
-import { requireOrgAccess, requireDocAccess } from "./access";
+import { ConvexError, v } from "convex/values";
+import { requireOrgAccess, requireDocAccess, requireManager } from "./access";
+
+function validNetwork(name: string, commissionRate: number) {
+  if (!name.trim()) throw new ConvexError("El nombre es obligatorio.");
+  if (!(commissionRate >= 0 && commissionRate < 100)) throw new ConvexError("La comisión debe estar entre 0 y 100.");
+  return name.trim();
+}
 
 export const get = query({
   args: { orgId: v.id("organizations") },
@@ -22,11 +28,11 @@ export const create = mutation({
     commissionRate: v.number(),
   },
   handler: async (ctx, args) => {
-    await requireOrgAccess(ctx, args.orgId);
+    await requireManager(ctx, args.orgId);
     const now = Date.now();
     return await ctx.db.insert("payment_networks", {
       orgId: args.orgId,
-      name: args.name,
+      name: validNetwork(args.name, args.commissionRate),
       alias: args.alias,
       commissionRate: args.commissionRate,
       status: "Activo",
@@ -45,9 +51,10 @@ export const update = mutation({
     commissionRate: v.number(),
   },
   handler: async (ctx, args) => {
-    await requireDocAccess(ctx, "payment_networks", args.id);
+    const { access } = await requireDocAccess(ctx, "payment_networks", args.id);
+    await requireManager(ctx, access.membership.orgId);
     return await ctx.db.patch(args.id, {
-      name: args.name,
+      name: validNetwork(args.name, args.commissionRate),
       alias: args.alias,
       commissionRate: args.commissionRate,
       updatedAt: Date.now(),
@@ -61,7 +68,10 @@ export const updateStatus = mutation({
     status: v.union(v.literal("Activo"), v.literal("Inactivo")),
   },
   handler: async (ctx, args) => {
-    await requireDocAccess(ctx, "payment_networks", args.id);
+    const { doc, access } = await requireDocAccess(ctx, "payment_networks", args.id);
+    await requireManager(ctx, access.membership.orgId);
+    // Inactiva no se puede liquidar: el saldo quedaría atrapado
+    if (args.status === "Inactivo" && (doc.currentBalance ?? 0) !== 0) throw new ConvexError("Liquida el saldo pendiente antes de desactivarla.");
     return await ctx.db.patch(args.id, {
       status: args.status,
       updatedAt: Date.now(),

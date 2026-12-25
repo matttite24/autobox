@@ -17,11 +17,12 @@ import { PerfilSettingsSection } from "@/components/ajustes/perfil-settings-sect
 import { ActivoSettingsSection } from "@/components/ajustes/activo-settings-section";
 import { ImpresionSettingsSection } from "@/components/ajustes/impresion-settings-section";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { FloppyDiskIcon } from "hugeicons-react";
 import { useAssetConfig } from "@/hooks/use-asset-config";
 
 function AjustesPage() {
-  const { orgId } = useOrg();
+  const { orgId, role } = useOrg();
   const searchParams = useSearchParams();
   const assetConfig = useAssetConfig();
   const org = useQuery(api.organizations.current, orgId ? { orgId } : "skip");
@@ -30,10 +31,14 @@ function AjustesPage() {
   const paymentNetworks = useQuery(api.payment_networks.get, orgId ? { orgId } : "skip");
   const saveOrg = useMutation(api.organizations.updateCurrent);
   const saveSettings = useMutation(api.organizations.upsertSettings);
-  const createBank = useMutation(api.banks.create);
-  const createPaymentNetwork = useMutation(api.payment_networks.create);
 
   const section = searchParams.get("section") ?? "general";
+  // Los formularios copian lo guardado al montarse: antes de tenerlo mostrarían (y guardarían) los valores por defecto
+  const ready = !!orgId && org !== undefined && settings !== undefined && banks !== undefined && paymentNetworks !== undefined;
+  const isManager = role === "owner" || role === "admin";
+  const managed = ["general", "facturacion", "inventario", "activo", "finanzas"].includes(section);
+  const editable = ready && isManager;
+
   const activeFormId =
     section === "general"
       ? "ajustes-general-form"
@@ -66,7 +71,7 @@ function AjustesPage() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <AppHeader title="Ajustes" mobileTitle="Ajustes">
-        {activeFormId ? (
+        {activeFormId && editable ? (
           <Button type="submit" form={activeFormId} size="sm" className="shrink-0 gap-2">
             <FloppyDiskIcon className="size-4" />
             <span className="hidden sm:inline">Guardar</span>
@@ -75,6 +80,12 @@ function AjustesPage() {
       </AppHeader>
 
       <div className="flex flex-1 flex-col gap-6 overflow-auto p-4 sm:p-6">
+        {managed && !ready && <Skeleton className="mx-auto h-64 w-full max-w-3xl rounded-xl" />}
+        {managed && ready && !isManager && (
+          <p className="mx-auto w-full max-w-3xl py-10 text-center text-sm text-muted-foreground">Solo el propietario o un administrador puede cambiar estos ajustes.</p>
+        )}
+        {editable && (
+        <div key={orgId} className="contents">
         <GeneralSettingsSection
           visible={section === "general"}
           formId="ajustes-general-form"
@@ -114,13 +125,11 @@ function AjustesPage() {
           visible={section === "facturacion"}
           formId="ajustes-facturacion-form"
           title="Facturación"
-          description="Configura IVA, redondeo y moneda para toda la organización."
+          description="IVA del taller y facturación electrónica."
           commercialName={bank.commercialName}
           fiscalName={fiscalName}
           taxRate={bank.taxRate}
           zeroTaxRate={bank.zeroTaxRate}
-          currency={bank.currency}
-          roundingMode={bank.roundingMode}
           billing={orgId ? <CountelsegSettings orgId={orgId} /> : null}
           onSave={async (next) => {
             if (!orgId) return;
@@ -135,8 +144,8 @@ function AjustesPage() {
               legalRepresentative: settings?.legalRepresentative,
               taxRate: next.taxRate,
               zeroTaxRate: next.zeroTaxRate,
-              roundingMode: next.roundingMode,
-              currency: next.currency,
+              roundingMode: bank.roundingMode,
+              currency: bank.currency,
               enabledPaymentMethods: bank.enabledPaymentMethods,
               profitPlans: bank.profitPlans,
               defaultProfitPlanId: bank.defaultProfitPlanId,
@@ -215,8 +224,9 @@ function AjustesPage() {
         />
         <FinanzasSettingsSection
           visible={section === "finanzas"}
+          orgId={orgId}
           title="Finanzas"
-          description="Activa medios de pago y registra las cuentas bancarias de la organización."
+          description="Medios de pago, redes de cobro y cuentas bancarias."
           enabledPaymentMethods={bank.enabledPaymentMethods}
           banks={banks ?? []}
           paymentNetworks={paymentNetworks ?? []}
@@ -240,15 +250,9 @@ function AjustesPage() {
               defaultProfitPlanId: bank.defaultProfitPlanId,
             });
           }}
-          onCreateBank={async (next) => {
-            if (!orgId) return;
-            await createBank({ orgId, ...next });
-          }}
-          onCreatePaymentNetwork={async (next) => {
-            if (!orgId) return;
-            await createPaymentNetwork({ orgId, ...next });
-          }}
         />
+        </div>
+        )}
         <ImpresionSettingsSection visible={section === "impresion"} />
         <EquipoSettingsSection visible={section === "equipo"} />
         <PerfilSettingsSection visible={section === "perfil"} />

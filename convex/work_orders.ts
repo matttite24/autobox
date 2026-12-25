@@ -500,6 +500,11 @@ export const updateStatus = mutation({
 
     const patch: Partial<Doc<"work_orders">> = { status: args.status, updatedAt: Date.now() };
     if (args.status !== order.status) patch.statusChangedAt = patch.updatedAt;
+    // El día del ingreso no se mueve al cobrar, editar, cerrar o devolver al tablero después
+    const delivered = (status: string) => status === "Entregado" || status === "Completada";
+    if (!order.completedAt && (delivered(order.status) || delivered(args.status))) {
+      patch.completedAt = delivered(order.status) ? (order.statusChangedAt ?? order.updatedAt) : patch.updatedAt;
+    }
     // Al devolverla al tablero o anularla, el crédito deja de existir
     if (credit || order.credit) patch.credit = credit;
     if (args.assignedWorkerId !== undefined) patch.assignedWorkerId = args.assignedWorkerId;

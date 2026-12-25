@@ -3,6 +3,7 @@ import { query } from "./_generated/server";
 import { v } from "convex/values";
 import { requireOrgAccess } from "./access";
 import * as money from "./lib/money";
+import { completionDate } from "./lib/revenue";
 
 // Returns daily revenue buckets for the given [from, to) range.
 // Each bucket: { date: "YYYY-MM-DD", ventas: number, ordenes: number, total: number }
@@ -18,15 +19,15 @@ export const dailyRevenue = query({
     await requireOrgAccess(ctx, args.orgId);
     const offsetMs = (args.tzOffset ?? 0) * 60_000;
 
-    // Solo lo cerrado dentro del rango, por índice (antes se leían todas las ventas y órdenes de la organización)
+    // Se lee lo modificado desde el inicio del rango: nada puede haberse completado después de su último cambio
     const salesDone = ctx.db
       .query("sales")
-      .withIndex("by_org_status_updated", (q) => q.eq("orgId", args.orgId).eq("status", "Completada").gte("updatedAt", args.from).lt("updatedAt", args.to))
+      .withIndex("by_org_status_updated", (q) => q.eq("orgId", args.orgId).eq("status", "Completada").gte("updatedAt", args.from))
       .collect();
     const ordersDone = ["Completada", "Entregado"].map((status) =>
       ctx.db
         .query("work_orders")
-        .withIndex("by_org_status_updated", (q) => q.eq("orgId", args.orgId).eq("status", status as "Completada" | "Entregado").gte("updatedAt", args.from).lt("updatedAt", args.to))
+        .withIndex("by_org_status_updated", (q) => q.eq("orgId", args.orgId).eq("status", status as "Completada" | "Entregado").gte("updatedAt", args.from))
         .collect(),
     );
     const [rawSales, ...rawOrderGroups] = await Promise.all([salesDone, ...ordersDone]);
@@ -43,12 +44,12 @@ export const dailyRevenue = query({
     for (let ts = args.from; ts < args.to; ts += 86_400_000) buckets.set(dateKey(ts), { ventas: 0, ordenes: 0 });
 
     for (const sale of rawSales as Doc<"sales">[]) {
-      const b = buckets.get(dateKey(sale.updatedAt));
+      const b = buckets.get(dateKey(completionDate(sale)));
       if (!b) continue;
       b.ventas = money.add(b.ventas, money.sum((sale.items ?? []).map((i) => i.total)));
     }
     for (const order of rawOrders) {
-      const b = buckets.get(dateKey(order.updatedAt));
+      const b = buckets.get(dateKey(completionDate(order)));
       if (!b) continue;
       b.ordenes = money.add(b.ordenes, money.sum((order.items ?? []).map((i) => i.total)));
     }

@@ -26,9 +26,8 @@ export const getStatus = query({
         .first(),
       ctx.db
         .query("cash_sessions")
-        .withIndex("by_org_and_status", (q) =>
-          q.eq("orgId", args.orgId).eq("status", "open")
-        )
+        // Cualquier caja, también las cerradas: el paso no vuelve a aparecer cada noche
+        .withIndex("by_org_and_status", (q) => q.eq("orgId", args.orgId))
         .first(),
     ]);
 

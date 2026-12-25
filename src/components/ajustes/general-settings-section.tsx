@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { toastManager } from "@/components/ui/toast";
+import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 
 type Props = {
   visible: boolean;
@@ -30,7 +31,6 @@ type Props = {
 };
 
 export function GeneralSettingsSection({ visible, formId, title, description, orgName, commercialName, fiscalName, ruc = "", address = "", contact = "", website = "", legalRepresentative = "", onSave }: Props) {
-  const [saving, setSaving] = useState(false);
   const [brandName, setBrandName] = useState(orgName);
   const [commercial, setCommercial] = useState(commercialName);
   const [fiscal, setFiscal] = useState(fiscalName);
@@ -39,17 +39,6 @@ export function GeneralSettingsSection({ visible, formId, title, description, or
   const [contactVal, setContactVal] = useState(contact);
   const [websiteVal, setWebsiteVal] = useState(website);
   const [legalRepVal, setLegalRepVal] = useState(legalRepresentative);
-
-  useEffect(() => {
-    setBrandName(orgName);
-    setCommercial(commercialName);
-    setFiscal(fiscalName);
-    setRuaVal(ruc);
-    setAddressVal(address);
-    setContactVal(contact);
-    setWebsiteVal(website);
-    setLegalRepVal(legalRepresentative);
-  }, [orgName, commercialName, fiscalName, ruc, address, contact, website, legalRepresentative]);
 
   if (!visible) return null;
 
@@ -64,7 +53,6 @@ export function GeneralSettingsSection({ visible, formId, title, description, or
         className="space-y-4"
         onSubmit={async (e) => {
           e.preventDefault();
-          setSaving(true);
           try {
             await onSave(brandName.trim() || "Taller Principal", {
               commercialName: commercial,
@@ -76,8 +64,8 @@ export function GeneralSettingsSection({ visible, formId, title, description, or
               legalRepresentative: legalRepVal,
             });
             toastManager.add({ type: "success", title: "Guardado", description: "La configuración general se actualizó." });
-          } finally {
-            setSaving(false);
+          } catch (error) {
+            toastManager.add({ type: "error", title: "No se pudo guardar", description: errorMessage(error, "Inténtalo de nuevo.") });
           }
         }}
       >

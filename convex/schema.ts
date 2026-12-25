@@ -502,6 +502,7 @@ export default defineSchema({
     assignedWorkerId: v.optional(v.id("clients")), // Técnico asignado (type=Trabajador)
     estimatedDeliveryDate: v.optional(v.number()), // Timestamp de fecha estimada de entrega
     statusChangedAt: v.optional(v.number()), // Cuándo entró al estado actual (para la antigüedad en el tablero)
+    completedAt: v.optional(v.number()), // Cuándo se entregó o completó por primera vez (día del ingreso)
     // Cerrada con saldo: el cliente paga hasta `dueDate`. `paidAt` aparece al quedar sin saldo.
     credit: v.optional(v.object({
       dueDate: v.number(),
@@ -585,6 +586,7 @@ export default defineSchema({
   sales: defineTable({
     orgId: v.id("organizations"),
     number: v.optional(v.number()),
+    completedAt: v.optional(v.number()), // Cuándo se completó por primera vez (día del ingreso)
     clientId: v.optional(v.id("clients")),
     clientName: v.string(),
     status: v.union(

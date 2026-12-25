@@ -58,7 +58,7 @@ const STEPS: Step[] = [
     key: "hasBank",
     label: "Configura una cuenta bancaria",
     description: "Necesaria para registrar cobros y transferencias.",
-    href: "/finanzas",
+    href: "/ajustes?section=finanzas",
     icon: BankIcon,
   },
   {

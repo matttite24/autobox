@@ -78,9 +78,12 @@ export const get = query({
       .collect();
 
     for (const order of pendingOrders) {
-      if (now - order.createdAt > FOUR_HOURS) {
+      // Una cotización no está esperando en el taller; convertida, cuenta desde la conversión
+      if (order.kind === "cotizacion") continue;
+      const since = order.statusChangedAt ?? order.createdAt;
+      if (now - since > FOUR_HOURS) {
         const client = await ctx.db.get(order.clientId);
-        const elapsed = Math.floor((now - order.createdAt) / (60 * 60 * 1000));
+        const elapsed = Math.floor((now - since) / (60 * 60 * 1000));
         notifications.push({
           id: `orden-pendiente-${order._id}`,
           kind: "orden_sin_iniciar",
@@ -88,7 +91,7 @@ export const get = query({
           title: "Orden sin iniciar reparación",
           description: `${client?.name ?? "Cliente"} · Orden #${order.number ?? "S/N"} lleva ${elapsed}h en recepción sin iniciar.`,
           href: `/ordenes`,
-          triggeredAt: order.createdAt,
+          triggeredAt: since,
         });
       }
     }

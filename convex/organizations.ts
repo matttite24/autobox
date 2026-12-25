@@ -1,7 +1,7 @@
 import { query, mutation } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { requireOrgAccess } from "./access";
+import { requireManager, requireOrgAccess } from "./access";
 import { normalizeEmail } from "./lib/invitations";
 
 export const get = query({
@@ -244,7 +244,14 @@ export const upsertSettings = mutation({
     })),
   },
   handler: async (ctx, args) => {
-    await requireOrgAccess(ctx, args.orgId);
+    await requireManager(ctx, args.orgId);
+    for (const rate of [args.taxRate, args.zeroTaxRate]) {
+      if (!(rate >= 0 && rate <= 100)) throw new ConvexError("El IVA debe estar entre 0 y 100.");
+    }
+    if (args.profitPlans.some((plan) => !(plan.percentage >= 0 && Number.isFinite(plan.percentage)))) {
+      throw new ConvexError("El porcentaje de ganancia no puede ser negativo.");
+    }
+    if (args.enabledPaymentMethods.length === 0) throw new ConvexError("Deja al menos un medio de pago activo.");
     const now = Date.now();
     const existing = await ctx.db
       .query("organization_settings")

@@ -1,7 +1,7 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { QueryCtx, MutationCtx, internalQuery } from "./_generated/server";
 import { DataModel, Id, TableNames } from "./_generated/dataModel";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 
 /**
  * Valida que el usuario actual tenga acceso a una organización específica.
@@ -26,6 +26,15 @@ export async function requireOrgAccess(
   }
 
   return { userId, membership };
+}
+
+/** Ajustes del taller (IVA, márgenes, cuentas, redes): solo propietario y administradores. */
+export async function requireManager(ctx: QueryCtx | MutationCtx, orgId: Id<"organizations">) {
+  const access = await requireOrgAccess(ctx, orgId);
+  if (access.membership.role === "member") {
+    throw new ConvexError("Solo el propietario o un administrador puede cambiar estos ajustes.");
+  }
+  return access;
 }
 
 /**

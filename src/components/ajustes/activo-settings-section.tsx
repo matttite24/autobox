@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { toastManager } from "@/components/ui/toast";
+import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 import { Car01Icon, Motorbike01Icon, TruckIcon, Bus01Icon, Bicycle01Icon, ComputerIcon, PackageIcon } from "hugeicons-react";
 import type { AssetConfig } from "@/hooks/use-asset-config";
 
@@ -18,10 +19,6 @@ type Props = {
 
 export function ActivoSettingsSection({ visible, formId, title, description, assetConfig, onSave }: Props) {
   const [config, setConfig] = useState<AssetConfig>(assetConfig);
-
-  useEffect(() => {
-    setConfig(assetConfig);
-  }, [assetConfig.assetLabel, assetConfig.assetLabelPlural, assetConfig.assetIcon, assetConfig.identifierLabel]);
 
   if (!visible) return null;
 
@@ -40,7 +37,7 @@ export function ActivoSettingsSection({ visible, formId, title, description, ass
             await onSave(config);
             toastManager.add({ type: "success", title: "Guardado", description: "La configuración del activo se ha actualizado." });
           } catch (err: unknown) {
-            const msg = err instanceof Error ? err.message : "No se pudieron guardar los ajustes.";
+            const msg = errorMessage(err, "No se pudieron guardar los ajustes.");
             toastManager.add({ type: "error", title: "Error al guardar", description: msg });
           }
         }}
