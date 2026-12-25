@@ -25,7 +25,7 @@ import { usePagination } from "@/hooks/use-pagination";
 import { useNewShortcut } from "@/hooks/use-new-shortcut";
 import { useDebounce } from "@/hooks/use-debounce";
 import { documentLabel } from "@/lib/purchase-document";
-import { buildPurchaseRow, daysText, type PurchaseRow } from "@/lib/purchase-view";
+import { buildPurchaseRow, daysText, dueWithinWeek, type PurchaseRow } from "@/lib/purchase-view";
 import { cn } from "@/lib/utils";
 import { Alert01Icon, ArrowDown01Icon, ArrowUp01Icon, Calendar01Icon, Cancel01Icon, Clock01Icon, File01Icon, MoneyBag01Icon, PackageReceiveIcon, PlusSignIcon, ShoppingCart01Icon } from "hugeicons-react";
 import * as money from "@convex/lib/money";
@@ -103,10 +103,11 @@ export default function ComprasPage() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const purchases = useQuery(api.purchases.get, orgId ? { orgId } : "skip");
-  const debt = useQuery(api.purchases.debtBySupplier, orgId ? { orgId } : "skip");
+  const [section, setSection] = useState<Section>("compras");
+  // Las tarjetas salen de la propia lista; la deuda por proveedor solo se pide en su pestaña
+  const debt = useQuery(api.purchases.debtBySupplier, orgId && section === "proveedores" ? { orgId } : "skip");
   const settings = useQuery(api.organizations.settings, orgId ? { orgId } : "skip");
   const [view, setView] = useStoredView("compras-vista", "table");
-  const [section, setSection] = useState<Section>("compras");
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebounce(search);
   const [dateRange, setDateRange] = useState<DateRange | undefined>(undefined);
@@ -135,7 +136,7 @@ export default function ComprasPage() {
     if (!rows) return undefined;
     const term = debouncedSearch.trim().toLowerCase();
     return rows.filter(({ purchase }) => {
-      if (!searchMatcher(term)(purchase.number, purchase.supplierName, ...(purchase.items ?? []).map((item) => item.description))) return false;
+      if (!searchMatcher(term)(purchase.number, purchase.supplierName, ...(purchase.items ?? []).flatMap((item) => [item.description, item.code]))) return false;
       if (dateRange?.from) {
         const issued = new Date(purchase.issueDate);
         if (issued < dateRange.from) return false;
@@ -176,12 +177,18 @@ export default function ComprasPage() {
   if (!orgId) return null;
 
   const drafts = rows?.filter((row) => row.purchase.status === "Borrador").length ?? 0;
-  const totals = debt?.totals;
+  const owed = rows?.filter((row) => row.owes) ?? [];
+  const suppliersOwed = new Set(owed.map((row) => row.purchase.supplierId)).size;
+  const totals = {
+    balance: money.sum(owed.map((row) => row.balance)),
+    overdue: money.sum(owed.map((row) => row.overdueAmount)),
+    dueSoon: money.sum(owed.map((row) => dueWithinWeek(row, now))),
+  };
   const cards: { id: StatusFilter; label: string; value: string; hint?: string; icon: React.ReactNode; tone?: "danger" }[] = [
     { id: "borradores", label: "Por cargar", value: String(drafts), hint: drafts === 1 ? "borrador sin cargar" : "borradores sin cargar", icon: <PackageReceiveIcon className="size-5" /> },
-    { id: "porpagar", label: "Deuda con proveedores", value: money.format(totals?.balance ?? 0), hint: debt ? `${debt.suppliers.length} ${debt.suppliers.length === 1 ? "proveedor" : "proveedores"}` : undefined, icon: <MoneyBag01Icon className="size-5" /> },
-    { id: "porvencer", label: "Vence en 7 días", value: money.format(totals?.dueSoon ?? 0), icon: <Clock01Icon className="size-5 text-warning-foreground" /> },
-    { id: "vencidas", label: "Deuda vencida", value: money.format(totals?.overdue ?? 0), icon: <Alert01Icon className="size-5" />, tone: "danger" },
+    { id: "porpagar", label: "Deuda con proveedores", value: money.format(totals.balance), hint: rows ? `${suppliersOwed} ${suppliersOwed === 1 ? "proveedor" : "proveedores"}` : undefined, icon: <MoneyBag01Icon className="size-5" /> },
+    { id: "porvencer", label: "Vence en 7 días", value: money.format(totals.dueSoon), icon: <Clock01Icon className="size-5 text-warning-foreground" /> },
+    { id: "vencidas", label: "Deuda vencida", value: money.format(totals.overdue), icon: <Alert01Icon className="size-5" />, tone: "danger" },
   ];
 
   return (

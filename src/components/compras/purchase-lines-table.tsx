@@ -78,6 +78,7 @@ export function PurchaseLinesTable({ purchase, editable, onChange }: { purchase:
                         )}
                       </div>
                     )}
+                    {editable && line.inventoryId && products && !product && <span className="mt-1 block text-xs font-medium text-warning-foreground">Su producto ya no existe: cámbialo o quítalo.</span>}
                     {!editable && !line.inventoryId && <span className="block text-xs text-muted-foreground">No entra al inventario</span>}
                   </TableCell>
                   <TableCell className="text-right align-top tabular-nums">

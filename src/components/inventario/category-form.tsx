@@ -22,6 +22,7 @@ import {
 import { toastManager } from "@/components/ui/toast";
 import { useOrg } from "@/components/providers/org-provider";
 import React from "react";
+import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 
 export type CategoryDoc = {
   _id: Id<"categories">;
@@ -52,21 +53,15 @@ export function CategoryForm({
   
   const [name, setName] = useState(category?.name || "");
   const [selectedParentId, setSelectedParentId] = useState<Id<"categories"> | "">((category?.parentId || parentId) || "");
-  const isSubcategory = !!category?.parentId || !!parentId;
-
-  const getDeleteErrorMessage = (error: unknown) => {
-    const message = error instanceof Error ? error.message : "";
-
-    if (message.includes("No puedes eliminar una categoría en uso por el inventario")) {
-      return "No puedes eliminarla porque tiene productos asociados.";
+  // Cada vez que se abre parte de lo guardado: lo escrito y cancelado no se conserva
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setName(category?.name || "");
+      setSelectedParentId((category?.parentId || parentId) || "");
     }
-
-    if (message.includes("Category not found")) {
-      return "La categoría ya no existe.";
-    }
-
-    return message || "No se pudo eliminar la categoría.";
-  };
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -79,7 +74,7 @@ export function CategoryForm({
         await updateCategory({ 
           id: category._id, 
           name, 
-          parentId: selectedParentId === "" ? undefined : (selectedParentId as Id<"categories">) 
+          parentId: selectedParentId === "" ? null : (selectedParentId as Id<"categories">) 
         });
         toastManager.add({ type: "success", title: "Actualizado", description: "La categoría ha sido modificada." });
       } else {
@@ -93,8 +88,8 @@ export function CategoryForm({
         setName("");
       }
       setOpen(false);
-    } catch {
-      toastManager.add({ type: "error", title: "Error", description: `No se pudo ${isEditing ? "actualizar" : "crear"} la categoría.` });
+    } catch (error) {
+      toastManager.add({ type: "error", title: `No se pudo ${isEditing ? "actualizar" : "crear"} la categoría`, description: errorMessage(error, "Inténtalo de nuevo.") });
     }
   };
 
@@ -113,8 +108,7 @@ export function CategoryForm({
       toastManager.add({ type: "success", title: "Eliminada", description: "La categoría fue eliminada." });
       setOpen(false);
     } catch (error) {
-      const message = getDeleteErrorMessage(error);
-      toastManager.add({ type: "error", title: "Error", description: message });
+      toastManager.add({ type: "error", title: "No se pudo eliminar", description: errorMessage(error, "Inténtalo de nuevo.") });
     }
   };
 
@@ -122,9 +116,7 @@ export function CategoryForm({
   // Filter out the current category and its children to prevent cyclic dependencies if editing
   const availableParents = (allCategories || []).filter(c => {
     if (isEditing && c._id === category._id) return false;
-    if (isEditing && c.parentId) return false;
-    if (isSubcategory && c.parentId) return false;
-    return true;
+    return !c.parentId;
   });
 
   return (
@@ -165,23 +157,18 @@ export function CategoryForm({
               />
             </div>
             
-            {!isSubcategory && (
+            {!parentId && (
               <div className="space-y-2">
                 <Label htmlFor="parentCat">Categoría Padre (Opcional)</Label>
                 <SearchSelect
                   id="parentCat"
                   value={selectedParentId}
-                  options={[{ value: "", label: "(Ninguna - Categoría Principal)" }, ...availableParents.filter((c) => !c.parentId).map((c) => ({ value: c._id as string, label: c.name }))]}
+                  options={[{ value: "", label: "(Ninguna - Categoría Principal)" }, ...availableParents.map((c) => ({ value: c._id as string, label: c.name }))]}
                   onChange={(next) => setSelectedParentId(next as Id<"categories"> | "")}
                 />
                 <p className="text-xs text-muted-foreground">
                   Si seleccionas un padre, esta será una subcategoría.
                 </p>
-              </div>
-            )}
-            {isSubcategory && (
-              <div className="rounded-md border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
-                Esta categoría ya es una subcategoría. No puede tener otra subcategoría debajo.
               </div>
             )}
           </div>

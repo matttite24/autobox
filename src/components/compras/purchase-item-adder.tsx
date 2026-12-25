@@ -57,7 +57,7 @@ export function PurchaseItemAdder({ purchase }: { purchase: Purchase }) {
     const same = picked ? current.find((item) => item.inventoryId === picked._id && item.unitCost === cost) : undefined;
     const items = same
       ? current.map((item) => (item.id === same.id ? { ...item, quantity: item.quantity + qty, total: money.mul(cost, item.quantity + qty) } : item))
-      : [...current, { id: crypto.randomUUID(), inventoryId: picked?._id, description: label, quantity: qty, unitCost: cost, total: money.mul(cost, qty) }];
+      : [...current, { id: crypto.randomUUID(), inventoryId: picked?._id, code: picked ? picked.sku || picked.code : undefined, description: label, quantity: qty, unitCost: cost, total: money.mul(cost, qty) }];
     setSaving(true);
     try {
       await updateItems({ id: purchase._id, items });
@@ -102,7 +102,7 @@ export function PurchaseItemAdder({ purchase }: { purchase: Purchase }) {
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">
-        {picked ? `Se suma al inventario de «${picked.name}» al recibir la compra.` : "Una línea manual no mueve inventario."}
+        {picked ? `Se suma al inventario de «${picked.name}» al recibir la compra.` : "Una línea manual puede crearse como producto al cargar la compra."}
       </p>
     </form>
   );

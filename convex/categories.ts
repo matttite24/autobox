@@ -46,7 +46,8 @@ export const update = mutation({
   args: {
     id: v.id("categories"),
     name: v.string(),
-    parentId: v.optional(v.id("categories")),
+    // `null` la convierte en categoría principal
+    parentId: v.optional(v.union(v.id("categories"), v.null())),
   },
   handler: async (ctx, args) => {
     const { doc: current } = await requireDocAccess(ctx, "categories", args.id);
@@ -61,8 +62,8 @@ export const update = mutation({
       const child = await ctx.db.query("categories").withIndex("by_parent", (q) => q.eq("orgId", current.orgId).eq("parentId", args.id)).first();
       if (child) throw new ConvexError("Esta categoría tiene subcategorías: no puede ser subcategoría de otra.");
     }
-    const { id, ...updates } = args;
-    return await ctx.db.patch(id, { ...updates, name });
+    const { id, parentId } = args;
+    return await ctx.db.patch(id, { name, ...(parentId !== undefined ? { parentId: parentId ?? undefined } : {}) });
   },
 });
 

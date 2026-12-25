@@ -229,11 +229,20 @@ export const movements = query({
   args: { inventoryId: v.id("inventory"), limit: v.optional(v.number()) },
   handler: async (ctx, args) => {
     const { doc } = await requireDocAccess(ctx, "inventory", args.inventoryId);
-    return await ctx.db
+    const rows = await ctx.db
       .query("inventory_movements")
       .withIndex("by_inventory", (q) => q.eq("inventoryId", doc._id))
       .order("desc")
       .take(Math.min(Math.max(args.limit ?? 20, 1), 100));
+    // `linked`: el documento de origen todavía existe y se puede abrir
+    const tables = { orden: "work_orders", venta: "sales", compra: "purchases", ajuste: "inventory_adjustments" } as const;
+    return await Promise.all(
+      rows.map(async (row) => {
+        const table = row.source in tables ? tables[row.source as keyof typeof tables] : null;
+        const id = table && row.sourceId ? ctx.db.normalizeId(table, row.sourceId) : null;
+        return { ...row, linked: id !== null && (await ctx.db.get(id)) !== null };
+      }),
+    );
   },
 });
 
@@ -439,9 +448,24 @@ async function assertUniqueCodes(
   const sku = normalizeSearch(data.sku);
   const code = normalizeSearch(data.code);
   if (!sku && !code) return;
-  let scanned = 0;
-  for await (const other of ctx.db.query("inventory").withIndex("by_org", (q) => q.eq("orgId", orgId))) {
-    if (++scanned > 5000) break;
+  // Solo se leen los posibles repetidos: el texto igual (por índice) y lo que el buscador da como parecido
+  const candidates = new Map<Id<"inventory">, Doc<"inventory">>();
+  for (const [field, raw] of [["sku", data.sku], ["code", data.code]] as const) {
+    const value = raw?.trim();
+    if (!value) continue;
+    for (const text of new Set([value, value.toUpperCase(), value.toLowerCase()])) {
+      const exact = field === "sku"
+        ? ctx.db.query("inventory").withIndex("by_org_sku", (q) => q.eq("orgId", orgId).eq("sku", text))
+        : ctx.db.query("inventory").withIndex("by_org_code", (q) => q.eq("orgId", orgId).eq("code", text));
+      for (const item of await exact.take(2)) candidates.set(item._id, item);
+    }
+    const similar = await ctx.db
+      .query("inventory")
+      .withSearchIndex("search_text", (q) => q.search("searchText", normalizeSearch(value)).eq("orgId", orgId))
+      .take(100);
+    for (const item of similar) candidates.set(item._id, item);
+  }
+  for (const other of candidates.values()) {
     if (other._id === selfId) continue;
     if (sku && normalizeSearch(other.sku) === sku) throw new ConvexError(`El SKU «${data.sku?.trim()}» ya lo usa «${other.name}».`);
     if (code && normalizeSearch(other.code) === code) throw new ConvexError(`El código «${data.code?.trim()}» ya lo usa «${other.name}».`);
@@ -472,10 +496,14 @@ export const update = mutation({
   handler: async (ctx, args) => {
     const { doc: current } = await requireDocAccess(ctx, "inventory", args.id);
     if (args.name !== undefined && !args.name.trim()) throw new ConvexError("El nombre es obligatorio.");
-    await assertUniqueCodes(ctx, current.orgId, { sku: args.sku, code: args.code }, current._id);
+    // Solo se comprueba lo que cambia: un repetido antiguo no impide editar el resto
+    const changed = (next: string | undefined, prev: string | undefined) => (normalizeSearch(next) === normalizeSearch(prev) ? undefined : next);
+    await assertUniqueCodes(ctx, current.orgId, { sku: changed(args.sku, current.sku), code: changed(args.code, current.code) }, current._id);
     if (args.salePrice !== undefined && args.salePrice < 0) throw new ConvexError("El precio de venta no puede ser negativo.");
     if (args.costPrice !== undefined && args.costPrice < 0) throw new ConvexError("El costo no puede ser negativo.");
     const { id, ...updates } = args;
+    // Un SKU vacío lo borra
+    if (updates.sku !== undefined) updates.sku = updates.sku.trim() || undefined;
     return await ctx.db.patch(id, {
       ...roundPrices(updates),
       searchText: inventorySearchText({ ...current, ...updates }),
@@ -508,7 +536,14 @@ export const remove = mutation({
       throw new ConvexError(`No se puede eliminar: está en la venta ${docLabel("VTA", inSale.number)} que sigue pendiente. Márcalo como inactivo si solo quieres dejar de usarlo.`);
     }
     if (inOrder) {
-      throw new ConvexError(`No se puede eliminar: está en la orden ORD-${String(inOrder.number ?? 0).padStart(4, "0")} que sigue abierta. Márcalo como inactivo si solo quieres dejar de usarlo.`);
+      const label = inOrder.kind === "cotizacion" ? `la cotización ${docLabel("COT", inOrder.number)}` : `la orden #${inOrder.number ?? 0} que sigue abierta`;
+      throw new ConvexError(`No se puede eliminar: está en ${label}. Márcalo como inactivo si solo quieres dejar de usarlo.`);
+    }
+    // Una compra en borrador con esta línea la cargaría sin sumar stock
+    const purchases = await ctx.db.query("purchases").withIndex("by_org", (q) => q.eq("orgId", doc.orgId)).collect();
+    const draft = purchases.find((purchase) => purchase.status === "Borrador" && (purchase.items ?? []).some((item) => item.inventoryId === args.id));
+    if (draft) {
+      throw new ConvexError(`No se puede eliminar: está en la compra ${draft.number ?? "sin número"} que sigue en borrador. Quítalo de la compra o cárgala primero.`);
     }
     for (const lot of await lotsOf(ctx, args.id)) await ctx.db.delete(lot._id);
     await ctx.db.delete(args.id);

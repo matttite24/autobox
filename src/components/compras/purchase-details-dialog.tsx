@@ -9,6 +9,8 @@ import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import type { Doc, Id } from "@convex/_generated/dataModel";
 import { useOrg } from "@/components/providers/org-provider";
+import { ClienteForm } from "@/components/clientes/cliente-form";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Input } from "@/components/ui/input";
@@ -19,7 +21,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { toastManager } from "@/components/ui/toast";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 import { DOCUMENT_TYPES, type DocumentType } from "@/lib/purchase-document";
-import { Search01Icon, Tick02Icon } from "hugeicons-react";
+import { PlusSignIcon, Search01Icon, Tick02Icon } from "hugeicons-react";
 
 const TYPE_ITEMS = DOCUMENT_TYPES.map((type) => ({ value: type, label: type }));
 
@@ -41,6 +43,7 @@ export function PurchaseDetailsDialog({ open, onOpenChange, purchase }: { open: 
   const [docType, setDocType] = useState<DocumentType>("Factura");
   const [issueDate, setIssueDate] = useState(() => format(new Date(), "yyyy-MM-dd"));
   const [saving, setSaving] = useState(false);
+  const [creatingSupplier, setCreatingSupplier] = useState(false);
 
   const resetForm = () => {
     setSupplierSearch("");
@@ -115,7 +118,7 @@ export function PurchaseDetailsDialog({ open, onOpenChange, purchase }: { open: 
 
   return (
     <Dialog open={open} onOpenChange={(next) => { onOpenChange(next); if (!next) resetForm(); }}>
-      <DialogPopup className="max-w-lg">
+      <DialogPopup className={cn("max-w-lg", creatingSupplier && "pointer-events-none !opacity-0")}>
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-col">
           <DialogHeader>
             <DialogTitle>{isEdit ? "Editar datos de la compra" : "Nueva compra"}</DialogTitle>
@@ -173,11 +176,13 @@ export function PurchaseDetailsDialog({ open, onOpenChange, purchase }: { open: 
                 </button>
               ))}
               {suppliers !== undefined && matches.length === 0 && (
-                <p className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">
-                  No se encontró al proveedor. Créalo en la sección Clientes con el rol Proveedor.
-                </p>
+                <p className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">No se encontró al proveedor.</p>
               )}
             </div>
+            <Button type="button" variant="outline" size="sm" onClick={() => setCreatingSupplier(true)}>
+              <PlusSignIcon className="size-4" />
+              Crear proveedor
+            </Button>
           </div>
         )}
       </section>
@@ -220,6 +225,13 @@ export function PurchaseDetailsDialog({ open, onOpenChange, purchase }: { open: 
           </DialogFooter>
         </form>
       </DialogPopup>
+      <ClienteForm
+        fixedType="Proveedor"
+        defaults={{ name: supplierSearch.trim() }}
+        open={creatingSupplier}
+        onOpenChange={setCreatingSupplier}
+        onCreated={(id) => setSupplierId(id as Id<"clients">)}
+      />
     </Dialog>
   );
 }

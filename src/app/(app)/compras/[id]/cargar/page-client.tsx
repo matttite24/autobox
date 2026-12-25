@@ -7,7 +7,7 @@ import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import type { Doc, Id } from "@convex/_generated/dataModel";
-import { useStableQuery } from "@/hooks/use-stable-query";
+import { useHeavyQuery, useStableQuery } from "@/hooks/use-stable-query";
 import { AppHeader } from "@/components/app-header";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -69,6 +69,7 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
   const ids = items.flatMap((line) => (line.inventoryId ? [line.inventoryId] : []));
   const products = useStableQuery(api.inventory.byIds, ids.length ? { orgId: purchase.orgId, ids } : "skip");
   const categories = useQuery(api.categories.list, { orgId: purchase.orgId });
+  const matches = useHeavyQuery(api.purchases.loadMatches, purchase.status === "Borrador" ? { id: purchase._id } : "skip");
   const settings = useQuery(api.organizations.settings, { orgId: purchase.orgId });
 
   const [plan, setPlan] = useState<Plan>(() => Object.fromEntries(items.map((line) => [line.id, line.load ?? {}])));
@@ -143,7 +144,8 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
 
   const added = new Map<string, number>();
   const byId = new Map((products ?? []).map((p) => [p._id, p]));
-  const cannotLoad = loading || !isDraft || items.length === 0 || Boolean(problem) || incomplete;
+  const missing = products ? items.filter((line) => line.inventoryId && !byId.has(line.inventoryId)) : [];
+  const cannotLoad = loading || !isDraft || items.length === 0 || Boolean(problem) || incomplete || missing.length > 0;
 
   return (
     <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
@@ -165,6 +167,11 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
 
       <main className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
         {problem && <p className="rounded-lg border border-destructive/30 bg-destructive/8 px-3 py-2 text-sm font-medium text-destructive-foreground">Plan de crédito incompleto: {problem}</p>}
+        {isDraft && missing.length > 0 && (
+          <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/8 px-3 py-2 text-sm font-medium text-destructive-foreground">
+            El producto de «{missing.map((line) => line.description).join("», «")}» ya no existe. Cámbialo o quítalo en la compra.
+          </p>
+        )}
         {!isDraft && !pay && <p className="text-sm text-muted-foreground">Esta compra ya no está en borrador.</p>}
 
         {isDraft && (
@@ -214,9 +221,11 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
                     const product = line.inventoryId ? byId.get(line.inventoryId) : undefined;
                     const skipped = skippedOf(line);
                     // Dos líneas del mismo producto se suman: el stock "antes" de la segunda ya incluye la primera
-                    const before = product ? product.quantity + (added.get(product._id) ?? 0) : 0;
+                    // Línea «nueva» que en realidad se suma a un producto que ya existe
+                    const match = !line.inventoryId && !skipped ? matches?.[line.id] : undefined;
+                    const before = product ? product.quantity + (added.get(product._id) ?? 0) : (match?.quantity ?? 0);
                     if (product) added.set(product._id, (added.get(product._id) ?? 0) + line.quantity);
-                    const previous = product?.costPrice ?? 0;
+                    const previous = (product ?? match)?.costPrice ?? 0;
                     const pct = previous > 0 ? (line.unitCost - previous) / previous : 0;
                     return (
                       <TableRow key={line.id}>
@@ -247,13 +256,14 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
                           ) : (
                             <span className="inline-block py-1.5 font-medium">{product?.name ?? line.description}</span>
                           )}
-                          {!line.inventoryId && <span className="mt-1 block text-xs text-muted-foreground">{skipped ? "Gasto: no entra al inventario" : "Producto nuevo"}</span>}
+                          {!line.inventoryId && !match && <span className="mt-1 block text-xs text-muted-foreground">{skipped ? "Gasto: no entra al inventario" : "Producto nuevo"}</span>}
+                          {match && <span className="mt-1 block text-xs font-medium text-warning-foreground">Se sumará a «{match.name}» ({match.code}), que ya existe.</span>}
                           {line.unitCost === 0 && <span className="mt-1 block text-xs font-medium text-warning-foreground">El costo es $0.</span>}
                           {Math.abs(pct) >= COST_JUMP && <span className="mt-1 block text-xs font-medium text-warning-foreground">El costo {pct > 0 ? "subió" : "bajó"} {Math.round(Math.abs(pct) * 100)}% frente al último.</span>}
                           {product?.status === "Inactivo" && <span className="mt-1 block text-xs font-medium text-warning-foreground">El producto está inactivo.</span>}
                         </TableCell>
                         <TableCell className="align-top">
-                          {!line.inventoryId && !skipped ? (
+                          {!line.inventoryId && !skipped && !match ? (
                             <SearchSelect
                               label={`Categoría de ${nameOf(line)}`}
                               value={plan[line.id]?.categoryId ?? DEFAULT_CATEGORY}
@@ -262,22 +272,22 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
                             />
                           ) : (
                             // Un producto que ya existe conserva su categoría
-                            <span className="inline-block py-1.5 text-muted-foreground">{categories?.find((c) => c._id === product?.categoryId)?.name ?? "—"}</span>
+                            <span className="inline-block py-1.5 text-muted-foreground">{categories?.find((c) => c._id === (product ?? match)?.categoryId)?.name ?? "—"}</span>
                           )}
                         </TableCell>
                         <TableCell className="text-right align-top tabular-nums"><span className="inline-block py-1.5">{line.quantity}</span></TableCell>
                         <TableCell className="text-right align-top tabular-nums">
                           <span className="inline-block py-1.5">{money.format(line.unitCost)}</span>
-                          {product && previous > 0 && !money.eq(previous, line.unitCost) && <span className="block text-xs text-muted-foreground">antes {money.format(previous)}</span>}
+                          {previous > 0 && !money.eq(previous, line.unitCost) && <span className="block text-xs text-muted-foreground">antes {money.format(previous)}</span>}
                         </TableCell>
                         <TableCell className="text-right align-top tabular-nums">
                           <span className="inline-block py-1.5">{skipped ? "—" : `${before} → ${before + line.quantity}`}</span>
                         </TableCell>
                         <TableCell className="text-right align-top tabular-nums">
-                          {!line.inventoryId && !skipped ? (
+                          {!line.inventoryId && !skipped && !match ? (
                             <Input size="sm" type="number" min="0" step="0.01" aria-label="Precio de venta sin IVA" className="text-right" value={priceOf(line)} onChange={(e) => change(line.id, { salePrice: e.target.value === "" ? undefined : Number(e.target.value) })} onBlur={() => save({})} />
                           ) : (
-                            <span className="inline-block py-1.5 text-muted-foreground">{product ? money.format(product.salePrice) : "—"}</span>
+                            <span className="inline-block py-1.5 text-muted-foreground">{product || match ? money.format((product ?? match)!.salePrice) : "—"}</span>
                           )}
                         </TableCell>
                       </TableRow>

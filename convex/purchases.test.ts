@@ -34,6 +34,29 @@ async function setup() {
 }
 
 describe("compras", () => {
+  test("la carga avisa a qué producto se sumará una línea nueva y no ignora uno borrado", async () => {
+    const s = await setup();
+    const productId = await s.t.run(async (ctx) => {
+      const categoryId = await ctx.db.insert("categories", { orgId: s.orgId, name: "Filtros" });
+      return ctx.db.insert("inventory", { orgId: s.orgId, name: "Filtro", code: "A-1", categoryId, quantity: 3, salePrice: 5, status: "Activo", ...stamp });
+    });
+    const id = await s.purchase(2);
+    expect(await s.as.query(api.purchases.loadMatches, { id })).toMatchObject({ l1: { name: "Filtro", quantity: 3 } });
+
+    const items = (await s.read(id)).items.map((item) => ({ ...item, inventoryId: productId }));
+    await s.as.mutation(api.purchases.updateItems, { id, items });
+    await s.t.run((ctx) => ctx.db.delete(productId));
+    await expect(s.as.mutation(api.purchases.closePurchase, { id })).rejects.toThrow("ya no existe");
+    await s.as.mutation(api.purchases.updateItems, { id, items });
+  });
+
+  test("marcar como proveedor conserva el resto de la ficha", async () => {
+    const s = await setup();
+    const id = await s.t.run((ctx) => ctx.db.insert("clients", { orgId: s.orgId, name: "Ana", type: "Cliente", baseSalary: 500 }));
+    await s.as.mutation(api.clients.addSupplierRole, { id });
+    expect(await s.t.run((ctx) => ctx.db.get(id))).toMatchObject({ roles: ["Cliente", "Proveedor"], baseSalary: 500 });
+  });
+
   test("el avance de la carga se guarda sin tocar la línea y se conserva al editarla", async () => {
     const s = await setup();
     const id = await s.purchase(2);

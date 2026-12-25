@@ -8,7 +8,7 @@ import * as money from "./lib/money";
 import { purchaseTotals } from "./lib/purchaseTax";
 import { allocateInstallments, isOverdue, planDueDate, planIssue } from "./lib/installments";
 import { checkStock } from "./lib/stock";
-import { createLineProducts } from "./lib/purchaseProducts";
+import { createLineProducts, productFinder } from "./lib/purchaseProducts";
 import { inventorySearchText } from "./inventory";
 import { moveStock } from "./lib/stockMovement";
 import { openLot, removePurchaseLots, syncPurchaseLots, trimLots } from "./lib/lots";
@@ -26,7 +26,12 @@ type PurchaseItemInput = {
 };
 
 /** Valida las líneas y recalcula cada total en el servidor (nunca se confía en el total que manda el navegador). */
-async function normalizeItems(ctx: Pick<QueryCtx, "db">, orgId: Id<"organizations">, items: PurchaseItemInput[]) {
+async function normalizeItems(
+  ctx: Pick<QueryCtx, "db">,
+  orgId: Id<"organizations">,
+  items: PurchaseItemInput[],
+  previous: { id: string; inventoryId?: Id<"inventory"> }[] = [],
+) {
   for (const item of items) {
     if (!Number.isFinite(item.quantity) || item.quantity <= 0) {
       throw new ConvexError(`Cantidad inválida en "${item.description}".`);
@@ -36,7 +41,9 @@ async function normalizeItems(ctx: Pick<QueryCtx, "db">, orgId: Id<"organization
     }
     if (item.inventoryId) {
       const inv = await ctx.db.get(item.inventoryId);
-      if (!inv || inv.orgId !== orgId) throw new ConvexError(`El producto "${item.description}" no existe en este taller.`);
+      // Un enlace antiguo a un producto ya borrado no impide arreglar las demás líneas; la carga sí lo exige
+      const kept = !inv && previous.some((line) => line.id === item.id && line.inventoryId === item.inventoryId);
+      if (!kept && (!inv || inv.orgId !== orgId)) throw new ConvexError(`El producto "${item.description}" no existe en este taller.`);
     }
   }
   return items.map((item) => ({
@@ -56,17 +63,18 @@ function lineTotal({ unitCost, quantity, total }: PurchaseItemInput) {
   return Math.abs(money.toCents(total) - money.toCents(computed)) <= slack ? money.round(total) : computed;
 }
 
+const taxSettings = (ctx: Pick<QueryCtx, "db">, orgId: Id<"organizations">) =>
+  ctx.db.query("organization_settings").withIndex("by_org", (q) => q.eq("orgId", orgId)).first();
+
 /** Subtotal, IVA, total, pagado y saldo de una compra. El IVA sale de la configuración de la organización. */
 async function getPurchaseTotals(
   ctx: Pick<QueryCtx, "db">,
   purchase: Pick<Doc<"purchases">, "orgId">,
   items: { total: number; vat?: "iva" | "cero" }[],
   payments: { amount: number }[],
+  taxes?: Doc<"organization_settings"> | null,
 ) {
-  const settings = await ctx.db
-    .query("organization_settings")
-    .withIndex("by_org", (q) => q.eq("orgId", purchase.orgId))
-    .first();
+  const settings = taxes === undefined ? await taxSettings(ctx, purchase.orgId) : taxes;
   const { subtotal, tax, total } = purchaseTotals(items, settings?.taxRate ?? 15, settings?.zeroTaxRate ?? 0);
   const paid = money.sum(payments.map((payment) => payment.amount));
   return { subtotal, tax, total, paid, balance: money.sub(total, paid) };
@@ -81,9 +89,10 @@ export const bySupplier = query({
     const purchases = (await ctx.db.query("purchases").withIndex("by_supplier", (q) => q.eq("supplierId", supplierId)).collect())
       .filter((p) => p.orgId === supplier.orgId)
       .sort((a, b) => b.issueDate - a.issueDate);
+    const taxes = await taxSettings(ctx, supplier.orgId);
     const rows = await Promise.all(
       purchases.map(async (p) => {
-        const { total, balance } = await getPurchaseTotals(ctx, p, p.items, p.payments ?? []);
+        const { total, balance } = await getPurchaseTotals(ctx, p, p.items, p.payments ?? [], taxes);
         return { _id: p._id, number: p.number, issueDate: p.issueDate, status: p.status, total, balance };
       }),
     );
@@ -468,9 +477,10 @@ async function openInvoices(ctx: Pick<QueryCtx, "db">, orgId: Id<"organizations"
     .withIndex("by_supplier", (q) => q.eq("supplierId", supplierId))
     .collect();
   const out = [];
+  const taxes = await taxSettings(ctx, orgId);
   for (const purchase of purchases) {
     if (purchase.orgId !== orgId || purchase.status !== "Recibida" || purchase.paymentStatus === "Pagado") continue;
-    const totals = await getPurchaseTotals(ctx, purchase, purchase.items ?? [], purchase.payments ?? []);
+    const totals = await getPurchaseTotals(ctx, purchase, purchase.items ?? [], purchase.payments ?? [], taxes);
     if (money.compare(totals.balance, 0) <= 0) continue;
     out.push({ purchase, total: totals.total, paid: totals.paid, balance: totals.balance });
   }
@@ -504,9 +514,10 @@ export const debtBySupplier = query({
         invoices: { _id: Id<"purchases">; number?: string; documentType?: string; issueDate: number; dueDate?: number; total: number; paid: number; balance: number }[];
       }
     >();
+    const taxes = await taxSettings(ctx, args.orgId);
     for (const purchase of purchases) {
       if (purchase.status !== "Recibida" || purchase.paymentStatus === "Pagado") continue;
-      const totals = await getPurchaseTotals(ctx, purchase, purchase.items ?? [], purchase.payments ?? []);
+      const totals = await getPurchaseTotals(ctx, purchase, purchase.items ?? [], purchase.payments ?? [], taxes);
       if (money.compare(totals.balance, 0) <= 0) continue;
       const entry = bySupplier.get(purchase.supplierId) ?? {
         supplierId: purchase.supplierId,
@@ -614,6 +625,12 @@ export const closePurchase = mutation({
       if (issue) throw new ConvexError(`Plan de crédito incompleto: ${issue}`);
     }
 
+    for (const item of purchase.items) {
+      if (item.inventoryId && !(await ctx.db.get(item.inventoryId))) {
+        throw new ConvexError(`El producto de «${item.description}» ya no existe. Cámbialo o quítalo en la compra antes de cargarla.`);
+      }
+    }
+
     const now = Date.now();
 
     const linked = await createLineProducts(ctx, purchase.orgId, purchase.supplierId, purchase.items, args.newProducts ?? [], inventorySearchText);
@@ -646,6 +663,25 @@ export const closePurchase = mutation({
       receivedAt: now,
       updatedAt: now,
     });
+  },
+});
+
+/** Líneas sin producto que al cargar se sumarían a uno que ya existe, por código o nombre. */
+export const loadMatches = query({
+  args: { id: v.id("purchases") },
+  handler: async (ctx, args) => {
+    if (!(await ctx.db.get(args.id))) return {};
+    const { doc: purchase } = await requireDocAccess(ctx, "purchases", args.id);
+    const open = purchase.items.filter((item) => !item.inventoryId);
+    if (purchase.status !== "Borrador" || open.length === 0) return {};
+    const { find } = await productFinder(ctx, purchase.orgId);
+    const out: Record<string, { name: string; quantity: number; salePrice: number; costPrice?: number; categoryId: Id<"categories">; code: string }> = {};
+    for (const line of open) {
+      const id = find(line.code, line.load?.name?.trim() || line.description);
+      const product = id ? await ctx.db.get(id) : null;
+      if (product) out[line.id] = { name: product.name, quantity: product.quantity, salePrice: product.salePrice, costPrice: product.costPrice, categoryId: product.categoryId, code: product.sku || product.code };
+    }
+    return out;
   },
 });
 
@@ -699,7 +735,7 @@ export const updateItems = mutation({
       throw new ConvexError("No se pueden editar compras canceladas.");
     }
 
-    const items = await normalizeItems(ctx, purchase.orgId, args.items);
+    const items = await normalizeItems(ctx, purchase.orgId, args.items, purchase.items);
     // Al cambiar los ítems cambia el total, y con él el estado de pago
     const { total, paid, balance } = await getPurchaseTotals(ctx, purchase, items, purchase.payments ?? []);
     if (money.compare(paid, total) > 0) {

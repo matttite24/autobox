@@ -45,6 +45,15 @@ export function buildPurchaseRow(purchase: Doc<"purchases">, taxRate: number, ze
   return { purchase, total, paid, balance, owes, schedule, next, dueDate, overdue, overdueAmount, dueSoon, payState, rank };
 }
 
+/** Lo que vence en los próximos 7 días y todavía no está vencido: cuota por cuota si hay plan. */
+export function dueWithinWeek(row: PurchaseRow, now: number) {
+  const limit = now + 7 * DAY;
+  if (row.schedule.length) {
+    return money.sum(row.schedule.filter((i) => money.compare(i.balance, 0) > 0 && !isOverdue(i.dueDate, now) && i.dueDate <= limit).map((i) => i.balance));
+  }
+  return !row.overdue && row.dueDate !== undefined && row.dueDate <= limit ? row.balance : 0;
+}
+
 /** «en 5 días», «hoy», «hace 3 días». */
 export function daysText(timestamp: number, now: number) {
   const days = Math.ceil((timestamp - now) / DAY);

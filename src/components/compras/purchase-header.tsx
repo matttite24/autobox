@@ -79,6 +79,8 @@ export function PurchaseHeader({ purchase, actions, taxRate, zeroTaxRate }: { pu
           <Inline label="Fecha de compra" value={date(purchase.issueDate)} />
           {purchase.receivedAt && <Inline label="Cargada" value={date(purchase.receivedAt)} />}
           <Inline label="Ítems" value={purchase.items.length} />
+          {/* A qué RUC salió la factura: importa cuando el taller factura con más de uno */}
+          {purchase.xmlInfo?.buyerRuc && <Inline label="Facturado a" value={`${purchase.xmlInfo.buyerName} · ${purchase.xmlInfo.buyerRuc}`} />}
         </dl>
       </section>
     </>

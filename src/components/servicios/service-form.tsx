@@ -2,6 +2,8 @@
 
 import { useState, useId } from "react";
 import { useMutation } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache";
+import { NetPriceField } from "@/components/ordenes/edit-item/editor-parts";
 import { api } from "@convex/_generated/api";
 import { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
@@ -60,14 +62,24 @@ export function ServiceForm({ service, trigger, open: openProp, onOpenChange, cu
     onOpenChange?.(next);
   };
 
-  const [formData, setFormData] = useState(() => ({
+  const fromService = () => ({
     name: service?.name || "",
     description: service?.description || "",
     billingType: service?.billingType || ("unit" as const),
     salePrice: service?.salePrice ?? (0 as number | string),
     costPrice: service?.costPrice ?? (0 as number | string),
     status: service?.status || ("Activo" as const),
-  }));
+  });
+  const [formData, setFormData] = useState(fromService);
+  const [saving, setSaving] = useState(false);
+  // Cada apertura parte de lo guardado: lo escrito y cancelado no se conserva
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setFormData(fromService());
+  }
+  const settings = useQuery(api.organizations.settings, open && orgId ? { orgId } : "skip");
+  const taxRate = settings?.taxRate ?? 15;
 
   const formatMoneyLabel = `${currency}`;
   const costValue = money.parse(formData.costPrice);
@@ -79,10 +91,13 @@ export function ServiceForm({ service, trigger, open: openProp, onOpenChange, cu
       return toastManager.add({ type: "error", title: "Error", description: "El nombre es obligatorio." });
     }
 
+    if (saving) return;
+    setSaving(true);
     try {
       const payload = {
         name: formData.name.trim(),
-        description: formData.description.trim() || undefined,
+        // Al editar, vacía borra la descripción guardada
+        description: formData.description.trim() || (isEditing ? "" : undefined),
         billingType: formData.billingType,
         salePrice: Number(formData.salePrice) || 0,
         costPrice: Number(formData.costPrice) || 0,
@@ -96,18 +111,12 @@ export function ServiceForm({ service, trigger, open: openProp, onOpenChange, cu
         if (!orgId) throw new Error("No organization selected");
         await createService({ orgId, ...payload });
         toastManager.add({ type: "success", title: "Creado", description: "El servicio fue registrado." });
-        setFormData({
-          name: "",
-          description: "",
-          billingType: "unit",
-          salePrice: 0,
-          costPrice: 0,
-          status: "Activo",
-        });
       }
       setOpen(false);
     } catch (error) {
       toastManager.add({ type: "error", title: `No se pudo ${isEditing ? "actualizar" : "crear"}`, description: errorMessage(error, "Inténtalo de nuevo.") });
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -189,10 +198,7 @@ export function ServiceForm({ service, trigger, open: openProp, onOpenChange, cu
             </div>
 
             <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor={`salePrice-${formId}`}>Precio de venta ({formatMoneyLabel}) *</Label>
-                <NumberInput controls={false} min={0} step={0.01} value={formData.salePrice} onValueChange={(next) => setFormData({ ...formData, salePrice: next })} />
-              </div>
+              <NetPriceField value={formData.salePrice} onChange={(next) => setFormData((f) => ({ ...f, salePrice: next }))} taxRate={taxRate} />
               <div className="space-y-2">
                 <Label htmlFor={`costPrice-${formId}`}>Costo ({formatMoneyLabel}) *</Label>
                 <NumberInput controls={false} min={0} step={0.01} value={formData.costPrice} onValueChange={(next) => setFormData({ ...formData, costPrice: next })} />
@@ -200,6 +206,7 @@ export function ServiceForm({ service, trigger, open: openProp, onOpenChange, cu
             </div>
 
             <div className="rounded-lg border bg-muted/30 p-4">
+              <p className="mb-2 text-xs tabular-nums text-muted-foreground">Con IVA {taxRate}%: {money.formatPlain(money.withTax(money.parse(formData.salePrice), taxRate).total)} {formatMoneyLabel}</p>
               <p className="text-xs text-muted-foreground">Margen estimado</p>
               <p className="mt-1 flex items-baseline gap-2 text-lg font-semibold tabular-nums">
                 {money.formatPlain(margin)} {formatMoneyLabel}
@@ -212,7 +219,7 @@ export function ServiceForm({ service, trigger, open: openProp, onOpenChange, cu
 
         <DrawerFooter className="shrink-0 flex-row justify-end gap-2 border-t px-6 py-3">
           <DrawerClose render={<Button variant="ghost">Cancelar</Button>} />
-          <Button type="submit" form={formId}>
+          <Button type="submit" form={formId} disabled={saving}>
             {isEditing ? "Guardar Cambios" : "Crear Servicio"}
           </Button>
         </DrawerFooter>

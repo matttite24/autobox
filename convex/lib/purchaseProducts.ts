@@ -1,5 +1,5 @@
 import { ConvexError } from "convex/values";
-import type { MutationCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
 import { bumpProductCount } from "./inventoryCount";
 import * as money from "./money";
@@ -9,6 +9,27 @@ import { normalizeSearch } from "./searchText";
 export type NewProduct = { lineId: string; name: string; salePrice: number; categoryId?: Id<"categories"> };
 
 const DEFAULT_CATEGORY = "Importados";
+
+/**
+ * El producto del taller al que se sumaría una línea nueva: mismo SKU o código y, si no, mismo nombre.
+ * Lo usan la carga y su pantalla, para que lo que se anuncia sea lo que ocurre.
+ */
+export async function productFinder(ctx: Pick<QueryCtx, "db">, orgId: Id<"organizations">) {
+  // Una sola pasada por el catálogo para todas las líneas
+  const byCode = new Map<string, Id<"inventory">>();
+  const byName = new Map<string, Id<"inventory">>();
+  const remember = (id: Id<"inventory">, item: { name: string; sku?: string; code: string }) => {
+    for (const key of [normalizeSearch(item.sku), normalizeSearch(item.code)]) if (key) byCode.set(key, id);
+    byName.set(normalizeSearch(item.name), id);
+  };
+  let scanned = 0;
+  for await (const item of ctx.db.query("inventory").withIndex("by_org", (q) => q.eq("orgId", orgId))) {
+    if (++scanned > 8000) break;
+    remember(item._id, item);
+  }
+  const find = (code: string | undefined, name: string) => (code?.trim() ? byCode.get(normalizeSearch(code)) : undefined) ?? byName.get(normalizeSearch(name));
+  return { find, remember };
+}
 
 /**
  * Crea (sin stock: lo suma la carga) los productos de las líneas indicadas y devuelve cuál quedó en cada una.
@@ -25,18 +46,7 @@ export async function createLineProducts(
   const linked = new Map<string, Id<"inventory">>();
   if (requested.length === 0) return linked;
 
-  // Una sola pasada por el catálogo para todas las líneas
-  const byCode = new Map<string, Id<"inventory">>();
-  const byName = new Map<string, Id<"inventory">>();
-  const remember = (id: Id<"inventory">, item: { name: string; sku?: string; code: string }) => {
-    for (const key of [normalizeSearch(item.sku), normalizeSearch(item.code)]) if (key) byCode.set(key, id);
-    byName.set(normalizeSearch(item.name), id);
-  };
-  let scanned = 0;
-  for await (const item of ctx.db.query("inventory").withIndex("by_org", (q) => q.eq("orgId", orgId))) {
-    if (++scanned > 8000) break;
-    remember(item._id, item);
-  }
+  const { find, remember } = await productFinder(ctx, orgId);
 
   let fallback: Id<"categories"> | undefined;
   const defaultCategory = async () => {
@@ -55,7 +65,7 @@ export async function createLineProducts(
     if (!Number.isFinite(request.salePrice) || request.salePrice < 0) throw new ConvexError(`Precio de venta inválido en «${name}».`);
 
     const supplierCode = line.code?.trim();
-    const existing = (supplierCode ? byCode.get(normalizeSearch(supplierCode)) : undefined) ?? byName.get(normalizeSearch(name));
+    const existing = find(supplierCode, name);
     if (existing) {
       linked.set(line.id, existing);
       continue;

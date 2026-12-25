@@ -120,7 +120,7 @@ export default function DiagnosticoPage() {
                     {result?.relatedOrders.map((order) => (
                       <div key={order._id} className="flex items-center justify-between rounded-lg border px-3 py-2">
                         <div>
-                          <p className="font-medium">ORD-{order.number ?? "S/N"}</p>
+                          <p className="font-medium">#{order.number ?? "S/N"}</p>
                           <p className="text-xs text-muted-foreground">{order.status}</p>
                         </div>
                         <Badge variant="secondary">Orden</Badge>

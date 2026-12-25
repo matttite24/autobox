@@ -59,7 +59,9 @@ const QUICK_FILTERS = [
   { value: "filter:sin-stock", label: "Sin stock", dot: "bg-destructive" },
   { value: "filter:bajo-stock", label: "Bajo stock", dot: "bg-warning" },
   { value: "filter:sin-proveedor", label: "Sin proveedor" },
+  { value: "filter:sin-costo", label: "Sin costo" },
   { value: "filter:nuevos", label: "Recientes" },
+  { value: "filter:inactivos", label: "Inactivos" },
 ];
 
 const snapshot = (i: Pick<InventoryDoc, "_id" | "name" | "sku" | "code" | "quantity">): AdjustableItem => ({
@@ -135,7 +137,11 @@ export default function InventarioPage() {
   const categoryMap = new Map(categories?.map((c) => [c._id, c.name]) ?? []);
 
   const itemIdParam = searchParams.get("itemId") as Id<"inventory"> | null;
-  const itemFromUrl = useQuery(api.inventory.getById, itemIdParam ? { id: itemIdParam } : "skip");
+  const fromUrl = useQuery(api.inventory.byIds, orgId && itemIdParam ? { orgId, ids: [itemIdParam] } : "skip");
+  const itemFromUrl = fromUrl?.[0];
+  // La ficha sigue los cambios de stock y precio mientras está abierta
+  const liveSelected = useQuery(api.inventory.byIds, orgId && selectedItem ? { orgId, ids: [selectedItem._id] } : "skip");
+  const openItem = selectedItem ? ((liveSelected?.[0] as InventoryDoc | undefined) ?? selectedItem) : null;
 
   useEffect(() => {
     if (searchParams.get("new") === "1") {
@@ -241,12 +247,18 @@ export default function InventarioPage() {
 
           <div className="flex min-w-0 flex-1 flex-col overflow-y-auto pb-6">
             {/* En pantallas estrechas el panel lateral no cabe: los filtros pasan a un selector */}
-            <div className="p-4 md:hidden">
+            <div className="grid gap-2 p-4 md:hidden">
               <SearchSelect
                 label="Filtrar productos"
                 value={categoryFilter}
                 onChange={setCategoryFilter}
                 options={[...QUICK_FILTERS, ...(categories ?? []).map((c) => ({ value: c._id as string, label: c.name }))]}
+              />
+              <SearchSelect
+                label="Filtrar por proveedor"
+                value={supplierFilter}
+                onChange={(next) => setSupplierFilter(next as Id<"clients"> | "all")}
+                options={[{ value: "all", label: "Todos los proveedores" }, ...(suppliers ?? []).map((s) => ({ value: s._id as string, label: s.name }))]}
               />
             </div>
 
@@ -401,7 +413,7 @@ export default function InventarioPage() {
       </main>
 
       <InventoryDetails
-        item={selectedItem}
+        item={openItem}
         open={!!selectedItem}
         onOpenChange={(open) => !open && setSelectedItem(null)}
         onEdit={(item) => { setSelectedItem(null); setEditing(item); }}

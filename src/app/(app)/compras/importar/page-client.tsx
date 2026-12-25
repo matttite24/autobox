@@ -31,6 +31,8 @@ export default function PurchaseXmlImportPage() {
   const router = useRouter();
   const createPurchase = useMutation(api.purchases.create);
   const suppliers = useQuery(api.clients.get, orgId ? { orgId, type: "Proveedor" } : "skip");
+  const people = useQuery(api.clients.get, orgId ? { orgId } : "skip");
+  const addSupplierRole = useMutation(api.clients.addSupplierRole);
   const settings = useQuery(api.organizations.settings, orgId ? { orgId } : "skip");
   const fileInput = useRef<HTMLInputElement>(null);
   const created = useRef<Parsed | null>(null);
@@ -52,7 +54,6 @@ export default function PurchaseXmlImportPage() {
     const result = parseSriXml(await file.text());
     if (!result.ok) return setError(result.error);
     setParsed({ fileName: file.name.slice(0, 120), invoice: result.invoice });
-    setSupplierOpen(true);
   };
 
   // Del catálogo solo bajan los productos con los códigos de la factura
@@ -64,6 +65,14 @@ export default function PurchaseXmlImportPage() {
 
   const ruc = parsed?.invoice.supplier.ruc;
   const supplier = ruc ? suppliers?.find((s) => s.documentId?.trim() === ruc) : undefined;
+  // Con ese RUC pero sin el rol: no se puede crear otra ficha, se le añade el rol
+  const person = ruc && !supplier ? people?.find((p) => p.documentId?.trim() === ruc) : undefined;
+
+  const [asked, setAsked] = useState<Parsed | null>(null);
+  if (parsed && suppliers && people && !supplier && !person && asked !== parsed) {
+    setAsked(parsed);
+    setSupplierOpen(true);
+  }
 
   // Con el proveedor y el catálogo listos, el borrador se crea solo (una vez por archivo)
   useEffect(() => {
@@ -161,8 +170,23 @@ export default function PurchaseXmlImportPage() {
               <span className="text-sm font-medium">Arrastra el XML del SRI o haz clic para elegirlo</span>
               <span className="text-xs text-muted-foreground">Se crea la compra en borrador.</span>
             </button>
-          ) : supplier || !suppliers ? (
+          ) : supplier || !suppliers || !people ? (
             <p className="text-center text-sm text-muted-foreground">Creando el borrador…</p>
+          ) : person ? (
+            <section className="space-y-3 rounded-xl border bg-card p-5 text-sm">
+              <h2 className="text-base font-semibold">Aún no es proveedor</h2>
+              <p><span className="font-medium">{person.name}</span> · RUC {ruc} ya está en Personas.</p>
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  onClick={() => addSupplierRole({ id: person._id }).catch((e: unknown) => setError(errorMessage(e, "No se pudo marcar como proveedor.")))}
+                >
+                  <UserAdd01Icon className="size-4" />
+                  Marcar como proveedor
+                </Button>
+                <Button size="sm" variant="ghost" onClick={reset}>Elegir otro archivo</Button>
+              </div>
+            </section>
           ) : (
             <section className="space-y-3 rounded-xl border bg-card p-5 text-sm">
               <h2 className="text-base font-semibold">Proveedor nuevo</h2>
@@ -185,7 +209,7 @@ export default function PurchaseXmlImportPage() {
         </div>
       </main>
 
-      {parsed && suppliers && !supplier && (
+      {parsed && suppliers && people && !supplier && !person && (
         <ClienteForm
           key={parsed.invoice.accessKey || parsed.fileName}
           fixedType="Proveedor"

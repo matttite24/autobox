@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+import Link from "next/link";
 import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import { Button } from "@/components/ui/button";
@@ -33,6 +35,20 @@ const SOURCE_LABELS: Record<string, string> = {
   ajuste: "Ajuste de inventario",
 };
 
+/** «ORD-0012» (como se guardó) se muestra como el resto de la app: «Orden #12». */
+function movementLabel(m: { source: string; sourceLabel?: string }) {
+  const order = m.sourceLabel?.match(/^ORD-0*(\d+)$/);
+  return order ? `Orden #${order[1]}` : (m.sourceLabel ?? SOURCE_LABELS[m.source]);
+}
+
+function sourceHref(m: { source: string; sourceId?: string }) {
+  const id = encodeURIComponent(m.sourceId ?? "");
+  if (m.source === "orden") return `/ordenes?orderId=${id}`;
+  if (m.source === "venta") return `/ventas?saleId=${id}`;
+  if (m.source === "compra") return `/compras/${id}`;
+  return "/inventario/ajustes";
+}
+
 /**
  * Ficha de un producto: lo que se consulta de un vistazo (stock, precio, margen, quién lo surte, dónde está) y las
  * acciones que siguen (editar, ajustar el stock, imprimir la etiqueta). El formulario queda solo para crear y editar.
@@ -60,7 +76,10 @@ export function InventoryDetails({
     open && orgId && item ? { orgId, inventoryIds: [item._id] } : "skip",
   );
 
-  const movements = useQuery(api.inventory.movements, open && item ? { inventoryId: item._id, limit: 10 } : "skip");
+  // Cuántos movimientos se piden; al cambiar de producto vuelve a los últimos 10
+  const [more, setMore] = useState<string | null>(null);
+  const limit = item && more === item._id ? 100 : 10;
+  const movements = useQuery(api.inventory.movements, open && item ? { inventoryId: item._id, limit } : "skip");
 
   if (!item) {
     return (
@@ -203,7 +222,11 @@ export function InventoryDetails({
                   <li key={m._id} className="flex items-center gap-3 py-2 text-sm">
                     <div className="min-w-0 flex-1">
                       <p className="truncate">
-                        {m.sourceLabel ?? SOURCE_LABELS[m.source]}
+                        {m.linked ? (
+                          <Link href={sourceHref(m)} className="font-medium underline-offset-4 hover:underline">{movementLabel(m)}</Link>
+                        ) : (
+                          movementLabel(m)
+                        )}
                         {m.note && <span className="text-muted-foreground"> · {m.note}</span>}
                       </p>
                       <p className="text-xs text-muted-foreground">{format(m.createdAt, "d MMM yyyy, HH:mm", { locale: es })}</p>
@@ -215,6 +238,9 @@ export function InventoryDetails({
                   </li>
                 ))}
               </ul>
+            )}
+            {limit === 10 && movements?.length === 10 && (
+              <Button type="button" variant="ghost" size="sm" className="w-full text-muted-foreground" onClick={() => setMore(item._id)}>Ver más</Button>
             )}
           </section>
         </DrawerPanel>

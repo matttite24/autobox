@@ -1,11 +1,11 @@
 "use client";
 
 import { searchMatcher } from "@convex/lib/searchText";
+import { Combobox, ComboboxChip, ComboboxChips, ComboboxChipsInput, ComboboxEmpty, ComboboxItem, ComboboxList, ComboboxPopup } from "@/components/ui/combobox";
 import { SearchSelect } from "@/components/ui/search-select";
-import { useState, useRef, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
-import { Building04Icon, Cancel01Icon, Search01Icon } from "hugeicons-react";
 import { api } from "@convex/_generated/api";
 import { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
@@ -59,32 +59,17 @@ export type InventoryDoc = {
 type InventoryFormMode = "create" | "edit";
 
 type Supplier = { _id: Id<"clients">; name: string };
+type Option = { value: string; label: string };
 
 function SupplierMultiSelect({
   suppliers,
   selected,
   onChange,
-  disabled,
 }: {
   suppliers: Supplier[];
   selected: Id<"clients">[];
   onChange: (ids: Id<"clients">[]) => void;
-  disabled?: boolean;
 }) {
-  const [search, setSearch] = useState("");
-  const [open, setOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  const selectedSet = new Set(selected);
-  const selectedSuppliers = suppliers.filter((s) => selectedSet.has(s._id));
-  const filtered = suppliers.filter(
-    (s) => !selectedSet.has(s._id) && searchMatcher(search)(s.name),
-  );
-
-  const toggle = (id: Id<"clients">) => {
-    onChange(selectedSet.has(id) ? selected.filter((x) => x !== id) : [...selected, id]);
-  };
-
   if (!suppliers.length) {
     return (
       <div className="space-y-1">
@@ -96,72 +81,36 @@ function SupplierMultiSelect({
     );
   }
 
+  const options = suppliers.map((s) => ({ value: s._id as string, label: s.name }));
+  const value = options.filter((option) => selected.includes(option.value as Id<"clients">));
+
   return (
-    <div className="space-y-1" ref={containerRef}>
+    <div className="space-y-1">
       <Label>Proveedores</Label>
-
-      {/* Selected chips */}
-      {selectedSuppliers.length > 0 && (
-        <div className="flex flex-wrap gap-1.5 mb-1">
-          {selectedSuppliers.map((s) => (
-            <span
-              key={s._id}
-              className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full text-xs font-medium bg-muted text-foreground border"
-            >
-              <Building04Icon className="size-3 shrink-0" />
-              {s.name}
-              {!disabled && (
-                <button
-                  type="button"
-                  onClick={() => toggle(s._id)}
-                  className="ml-0.5 rounded-full hover:bg-foreground/10 p-0.5"
-                  aria-label={`Quitar ${s.name}`}
-                >
-                  <Cancel01Icon className="size-3" />
-                </button>
-              )}
-            </span>
+      <Combobox
+        multiple
+        items={options}
+        value={value}
+        onValueChange={(next) => onChange((next as Option[]).map((o) => o.value as Id<"clients">))}
+        isItemEqualToValue={(a, b) => (a as Option).value === (b as Option).value}
+        filter={(option, query) => searchMatcher(query)((option as Option).label)}
+        limit={100}
+      >
+        <ComboboxChips>
+          {value.map((option) => (
+            <ComboboxChip key={option.value} removeProps={{ "aria-label": `Quitar ${option.label}` }}>{option.label}</ComboboxChip>
           ))}
-        </div>
-      )}
-
-      {/* Search input + dropdown */}
-      {!disabled && (
-        <div className="relative">
-          <div className="flex items-center gap-2 h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-sm focus-within:ring-1 focus-within:ring-ring">
-            <Search01Icon className="size-4 shrink-0 text-muted-foreground" />
-            <input
-              type="text"
-              placeholder={selectedSuppliers.length ? "Agregar otro proveedor…" : "Buscar proveedor…"}
-              value={search}
-              onChange={(e) => { setSearch(e.target.value); setOpen(true); }}
-              onFocus={() => setOpen(true)}
-              onBlur={() => setTimeout(() => setOpen(false), 150)}
-              className="flex-1 bg-transparent outline-none placeholder:text-muted-foreground"
-            />
-          </div>
-
-          {open && (filtered.length > 0 || search) && (
-            <div className="absolute z-50 mt-1 w-full max-h-48 overflow-y-auto rounded-md border bg-popover shadow-md">
-              {filtered.length === 0 ? (
-                <p className="px-3 py-2 text-xs text-muted-foreground">Sin resultados.</p>
-              ) : (
-                filtered.map((s) => (
-                  <button
-                    key={s._id}
-                    type="button"
-                    onMouseDown={(e) => { e.preventDefault(); toggle(s._id); setSearch(""); }}
-                    className="flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-accent text-left"
-                  >
-                    <Building04Icon className="size-3.5 shrink-0 text-muted-foreground" />
-                    {s.name}
-                  </button>
-                ))
-              )}
-            </div>
-          )}
-        </div>
-      )}
+          <ComboboxChipsInput aria-label="Proveedores" placeholder={value.length ? "Agregar otro…" : "Buscar proveedor…"} />
+        </ComboboxChips>
+        <ComboboxPopup>
+          <ComboboxEmpty>Sin coincidencias.</ComboboxEmpty>
+          <ComboboxList>
+            {(option: Option) => (
+              <ComboboxItem key={option.value} value={option}>{option.label}</ComboboxItem>
+            )}
+          </ComboboxList>
+        </ComboboxPopup>
+      </Combobox>
     </div>
   );
 }
@@ -220,7 +169,7 @@ export function InventoryForm({
     code: src?.code || "",
     description: src?.description || "",
     categoryId: src?.categoryId || "",
-    quantity: src?.quantity ?? defaults?.quantity ?? (1 as number | string),
+    quantity: src?.quantity ?? defaults?.quantity ?? (0 as number | string),
     minQuantity: src?.minQuantity ?? (0 as number | string),
     costPrice: src?.costPrice ?? defaults?.costPrice ?? (0 as number | string),
     salePrice: src?.salePrice ?? (0 as number | string),
@@ -257,7 +206,8 @@ export function InventoryForm({
         ...formData,
         name: formData.name.trim(),
         brand: formData.brand.trim(),
-        sku: formData.sku.trim() || undefined,
+        // Al editar, vacío borra el SKU guardado
+        sku: formData.sku.trim() || (isEditing ? "" : undefined),
         // Siempre se envían: vacío borra lo guardado
         partNumber: formData.partNumber.trim(),
         altPartNumbers: formData.altPartNumbers.trim(),

@@ -4,9 +4,10 @@ import { useMutation } from "convex/react";
 import { api } from "@convex/_generated/api";
 import type { Doc } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
+import { ConfirmDeleteButton } from "@/components/ui/confirm-delete-button";
 import { toastManager } from "@/components/ui/toast";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
-import { Calendar01Icon, Delete02Icon, PlusSignIcon, Tag01Icon } from "hugeicons-react";
+import { Calendar01Icon, PlusSignIcon, Tag01Icon } from "hugeicons-react";
 import * as money from "@convex/lib/money";
 
 /** Lista de pagos de la factura; «Añadir pago» pide al padre abrir el modal de pago. */
@@ -43,9 +44,7 @@ export function PurchasePaymentsPanel({ purchase, balance, disabledReason, onAdd
                   {payment.reference && <span className="flex max-w-[120px] items-center gap-1 truncate" title={payment.reference}><Tag01Icon className="size-3" /> {payment.reference}</span>}
                 </div>
               </div>
-              <Button type="button" variant="ghost" size="icon-sm" aria-label="Eliminar pago" className="shrink-0 text-destructive-foreground hover:bg-destructive/10" onClick={() => remove(payment.id)}>
-                <Delete02Icon className="size-4" />
-              </Button>
+              <ConfirmDeleteButton label={`Eliminar pago de ${money.format(payment.amount)}`} className="shrink-0" onConfirm={() => remove(payment.id)} />
             </div>
           ))}
         </div>

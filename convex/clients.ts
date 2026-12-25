@@ -254,6 +254,16 @@ export const update = mutation({
   },
 });
 
+/** Marca como proveedor a alguien ya registrado, sin tocar el resto de su ficha. */
+export const addSupplierRole = mutation({
+  args: { id: v.id("clients") },
+  handler: async (ctx, { id }) => {
+    const { doc } = await requireDocAccess(ctx, "clients", id);
+    const roles = doc.roles?.length ? doc.roles : [doc.type ?? ("Cliente" as const)];
+    if (!roles.includes("Proveedor")) await ctx.db.patch(id, { roles: [...roles, "Proveedor"] });
+  },
+});
+
 /** Importación: crea las personas nuevas y omite o actualiza las que ya tienen ese RUC/CI. */
 export const bulkCreate = mutation({
   args: {

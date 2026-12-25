@@ -1,6 +1,6 @@
-import { internalMutation, mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query, type QueryCtx } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { requireOrgAccess, requireDocAccess } from "./access";
 import { internal } from "./_generated/api";
 import { buildSearchText, searchMatcher, normalizeSearch } from "./lib/searchText";
@@ -51,6 +51,15 @@ export const get = query({
   },
 });
 
+/** Dos servicios con el mismo nombre no se distinguen al añadirlos a una orden. */
+async function assertUniqueName(ctx: Pick<QueryCtx, "db">, orgId: Id<"organizations">, name: string, selfId?: Id<"services">) {
+  const wanted = normalizeSearch(name);
+  const all = await ctx.db.query("services").withIndex("by_org", (q) => q.eq("orgId", orgId)).take(MAX_SERVICES);
+  if (all.some((service) => service._id !== selfId && normalizeSearch(service.name) === wanted)) {
+    throw new ConvexError(`Ya existe un servicio llamado «${name.trim()}».`);
+  }
+}
+
 /** Búsqueda de servicios activos: índice de texto y, si faltan resultados, subcadena en medio de palabra. */
 export const searchActive = query({
   args: {
@@ -65,8 +74,11 @@ export const searchActive = query({
     if (!term) return { items: [], hasMore: false, partial: false };
 
     const matches = searchMatcher(term);
+    // Primero los que empiezan por lo escrito, luego los que lo llevan en el nombre y al final en la descripción
+    const rank = (name: string) => (normalizeSearch(name).startsWith(term) ? 0 : matches(name) ? 1 : 2);
     const found = (await ctx.db.query("services").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).order("desc").take(MAX_SERVICES))
-      .filter((service) => service.status === "Activo" && matches(serviceSearchText(service)));
+      .filter((service) => service.status === "Activo" && matches(serviceSearchText(service)))
+      .sort((a, b) => rank(a.name) - rank(b.name));
 
     return { items: found.slice(0, limit), hasMore: found.length > limit, partial: false };
   },
@@ -105,10 +117,12 @@ export const create = mutation({
   handler: async (ctx, args) => {
     await requireOrgAccess(ctx, args.orgId);
     assertValidService(args);
+    await assertUniqueName(ctx, args.orgId, args.name);
     const now = Date.now();
     return await ctx.db.insert("services", {
       ...args,
       name: args.name.trim(),
+      description: args.description?.trim() || undefined,
       salePrice: money.round(args.salePrice),
       costPrice: money.round(args.costPrice),
       searchText: serviceSearchText(args),
@@ -132,6 +146,12 @@ export const update = mutation({
     const { doc: current } = await requireDocAccess(ctx, "services", args.id);
     const { id, ...updates } = args;
     assertValidService(updates);
+    // Solo si cambia: un repetido antiguo se puede seguir editando
+    if (updates.name !== undefined && normalizeSearch(updates.name) !== normalizeSearch(current.name)) {
+      await assertUniqueName(ctx, current.orgId, updates.name, id);
+    }
+    // Una descripción vacía la borra
+    if (updates.description !== undefined) updates.description = updates.description.trim() || undefined;
     return await ctx.db.patch(id, {
       ...updates,
       ...(updates.name !== undefined ? { name: updates.name.trim() } : {}),

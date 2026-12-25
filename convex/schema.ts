@@ -679,6 +679,8 @@ export default defineSchema({
   })
     .index("by_org", ["orgId"])
     .index("by_org_minQuantity", ["orgId", "minQuantity"])
+    .index("by_org_sku", ["orgId", "sku"])
+    .index("by_org_code", ["orgId", "code"])
     .index("by_category", ["orgId", "categoryId"])
     .searchIndex("search_text", {
       searchField: "searchText",
