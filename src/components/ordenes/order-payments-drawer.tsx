@@ -46,8 +46,10 @@ interface OrderPaymentsPanelProps {
 
 export function OrderPaymentsPanel({ entityId, entityType = "order", payments, saldo, readOnly = false }: OrderPaymentsPanelProps) {
   const { orgId } = useOrg();
-  const updateOrderPayments = useMutation(api.work_orders.updatePayments);
-  const updateSalePayments = useMutation(api.sales.updatePayments);
+  const addOrderPayment = useMutation(api.work_orders.addPayment);
+  const addSalePayment = useMutation(api.sales.addPayment);
+  const removeOrderPayment = useMutation(api.work_orders.removePayment);
+  const removeSalePayment = useMutation(api.sales.removePayment);
   const banks = useQuery(api.banks.get, orgId ? { orgId } : "skip");
   const paymentNetworks = useQuery(api.payment_networks.get, orgId ? { orgId } : "skip");
   const openCashSession = useQuery(api.finances.getOpenCashSession, orgId ? { orgId } : "skip");
@@ -101,20 +103,12 @@ export function OrderPaymentsPanel({ entityId, entityType = "order", payments, s
       reference: newPayment.reference?.trim() || undefined
     };
     
-    const newPayments = [...paymentList, payment];
-
     setSaving(true);
     try {
       if (isSale) {
-        await updateSalePayments({
-          id: entityId as Id<"sales">,
-          payments: newPayments,
-        });
+        await addSalePayment({ id: entityId as Id<"sales">, payment });
       } else {
-        await updateOrderPayments({
-          id: entityId as Id<"work_orders">,
-          payments: newPayments,
-        });
+        await addOrderPayment({ id: entityId as Id<"work_orders">, payment });
       }
       toastManager.add({ type: "success", title: "Pago registrado", description: "El pago ha sido registrado." });
       setNewPayment({ amount: "", method: "Efectivo", bankId: "", networkId: "", reference: "" });
@@ -130,17 +124,10 @@ export function OrderPaymentsPanel({ entityId, entityType = "order", payments, s
 
   const handleRemovePayment = async (paymentId: string) => {
     try {
-      const newPayments = paymentList.filter((p) => p.id !== paymentId);
       if (isSale) {
-        await updateSalePayments({
-          id: entityId as Id<"sales">,
-          payments: newPayments
-        });
+        await removeSalePayment({ id: entityId as Id<"sales">, paymentId });
       } else {
-        await updateOrderPayments({
-          id: entityId as Id<"work_orders">,
-          payments: newPayments
-        });
+        await removeOrderPayment({ id: entityId as Id<"work_orders">, paymentId });
       }
       toastManager.add({ type: "success", title: "Pago eliminado", description: "El pago fue removido exitosamente." });
     } catch (error) {

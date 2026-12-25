@@ -73,7 +73,7 @@ const snapshot = (i: Pick<InventoryDoc, "_id" | "name" | "sku" | "code" | "quant
 });
 
 export default function InventarioPage() {
-  const { orgId } = useOrg();
+  const { orgId, isManager } = useOrg();
   const searchParams = useSearchParams();
   const router = useRouter();
   const [searchTerm, setSearchTerm] = useState("");
@@ -374,7 +374,7 @@ export default function InventarioPage() {
                             <MenuPopup align="end" side="bottom">
                               <MenuItem onClick={() => setEditing(item)}><PencilEdit01Icon /> Editar</MenuItem>
                               <MenuItem onClick={() => setAdjustTarget([snapshot(item)])}><SlidersHorizontalIcon /> Ajustar stock</MenuItem>
-                              <MenuItem variant="destructive" onClick={() => setToDelete(item)}><Delete02Icon /> Eliminar</MenuItem>
+                              {isManager && <MenuItem variant="destructive" onClick={() => setToDelete(item)}><Delete02Icon /> Eliminar</MenuItem>}
                             </MenuPopup>
                           </Menu>
                         </TableCell>

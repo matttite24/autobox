@@ -1,5 +1,9 @@
 "use client";
 
+import { DocumentActivity } from "@/components/activity/document-activity";
+import { purchaseTotals } from "@convex/lib/purchaseTax";
+import { docTaxRate } from "@convex/lib/taxes";
+import { useOrg } from "@/components/providers/org-provider";
 import { useEffect, useRef, useState } from "react";
 import { format } from "date-fns";
 import { useMutation } from "convex/react";
@@ -69,8 +73,9 @@ interface SaleDetailsDrawerProps {
 }
 
 export function SaleDetailsDrawer({ sale, open, onOpenChange }: SaleDetailsDrawerProps) {
+  const { isManager } = useOrg();
   const updateStatus  = useMutation(api.sales.updateStatus);
-  const updateItems   = useMutation(api.sales.updateItems);
+  const changeItems = useMutation(api.sales.changeItems);
   const removeSale    = useMutation(api.sales.remove);
   const settings = useQuery(api.organizations.settings, sale?.orgId ? { orgId: sale.orgId } : "skip");
 
@@ -107,8 +112,8 @@ export function SaleDetailsDrawer({ sale, open, onOpenChange }: SaleDetailsDrawe
 
   const items    = sale?.items    || [];
   const payments = sale?.payments || [];
-  const taxRate  = settings?.taxRate ?? 15;
-  const { subtotal, tax: iva, total } = money.withTax(money.sum(items.map((item) => item.total)), taxRate);
+  const taxRate  = docTaxRate(sale, settings);
+  const { subtotal, tax: iva, total } = purchaseTotals(items, taxRate);
   const pagado   = money.sum(payments.map((pay) => pay.amount));
   const balance  = money.sub(total, pagado);
   const createdAtLabel = sale ? format(new Date(sale._creationTime), "dd/MM/yyyy") : "";
@@ -117,10 +122,11 @@ export function SaleDetailsDrawer({ sale, open, onOpenChange }: SaleDetailsDrawe
   const isFacturada = sale?.facturacionStatus === "enviada" || sale?.facturacionStatus === "enviando";
   const isCancelled = sale?.status === "Cancelada";
   const editable = sale?.status === "Pendiente" && !isFacturada;
-  const canDelete = !isFacturada && !(isCancelled && payments.length > 0);
+  // Solo se borra lo que no movió nada; lo demás se anula y queda como constancia
+  const canDelete = !isFacturada && items.length === 0 && payments.length === 0;
   const canChangeClient = !isCancelled && !isFacturada;
   const editingItem = items.find((i) => i.id === editingItemId) ?? null;
-  const target = sale ? { entityId: sale._id, entityType: "sale" as const, orgId: sale.orgId, items } : null;
+  const target = sale ? { entityId: sale._id, entityType: "sale" as const, orgId: sale.orgId, items, taxRate: sale.taxRate } : null;
 
   const handleStatusChange = async (newStatus: "Pendiente" | "Completada" | "Cancelada") => {
     if (!sale) return;
@@ -132,20 +138,18 @@ export function SaleDetailsDrawer({ sale, open, onOpenChange }: SaleDetailsDrawe
     }
   };
 
-  const saveItems = async (nextItems: typeof items) => {
+  const saveChange = async (change: Parameters<typeof changeItems>[0]["change"]) => {
     if (!sale) return;
     try {
-      await updateItems({ id: sale._id, items: nextItems });
+      await changeItems({ id: sale._id, change });
     } catch (error) {
       toastManager.add({ type: "error", title: "No se pudo guardar el cambio", description: errorMessage(error, "Inténtalo de nuevo.") });
     }
   };
 
-  const handleRemoveItem = (itemId: string) => saveItems(items.filter((i) => i.id !== itemId));
-  const handleQuantitySubmit = (itemId: string, quantity: number) =>
-    saveItems(items.map((item) => (item.id === itemId ? { ...item, quantity, total: quantity * item.unitPrice } : item)));
-  const handleUnitPriceSubmit = (itemId: string, unitPrice: number) =>
-    saveItems(items.map((item) => (item.id === itemId ? { ...item, unitPrice, total: item.quantity * unitPrice } : item)));
+  const handleRemoveItem = (itemId: string) => saveChange({ op: "remove", id: itemId });
+  const handleQuantitySubmit = (itemId: string, quantity: number) => saveChange({ op: "update", id: itemId, quantity });
+  const handleUnitPriceSubmit = (itemId: string, unitPrice: number) => saveChange({ op: "update", id: itemId, unitPrice });
 
   const handleClientChange = async (choice: ClientChoice) => {
     if (!sale) return;
@@ -228,6 +232,7 @@ export function SaleDetailsDrawer({ sale, open, onOpenChange }: SaleDetailsDrawe
                   {payments.length}
                 </Badge>
               </TabsTab>
+              <TabsTab value="historial" className="grow-0">Historial</TabsTab>
             </TabsList>
 
             <TabsPanel value="productos" className="flex min-h-0 flex-col">
@@ -265,11 +270,38 @@ export function SaleDetailsDrawer({ sale, open, onOpenChange }: SaleDetailsDrawe
                       onQuantitySubmit={editable ? handleQuantitySubmit : undefined}
                       onUnitPriceSubmit={editable ? handleUnitPriceSubmit : undefined}
                       getPricePrefix={(item) => <ItemKindIcon kind={itemKind(item)} />}
+                      getDescriptionBadge={(item) => {
+                        const zero = item.vat === "cero";
+                        const label = `IVA ${zero ? 0 : taxRate}%`;
+                        if (!editable) return zero ? <Badge variant="outline" size="sm">{label}</Badge> : null;
+                        return (
+                          <Badge
+                            size="sm"
+                            variant={zero ? "warning" : "outline"}
+                            className="cursor-pointer"
+                            render={<button type="button" />}
+                            title={zero ? `Cambiar a IVA ${taxRate}%` : "Cambiar a IVA 0%"}
+                            onClick={(event) => {
+                              // La fila abre el editor: este toque solo cambia el IVA
+                              event.stopPropagation();
+                              void saveChange({ op: "update", id: item.id, vat: zero ? "iva" : "cero" });
+                            }}
+                          >
+                            {label}
+                          </Badge>
+                        );
+                      }}
                       getUnitPrice={(item) => item.unitPrice}
                       getTotal={(item) => item.total}
                     />
                   )}
                 </ItemSearchBar>
+              </DrawerPanel>
+            </TabsPanel>
+
+            <TabsPanel value="historial" className="flex min-h-0 flex-col">
+              <DrawerPanel className="overflow-y-auto !pt-4">
+                <DocumentActivity orgId={sale.orgId} refId={sale._id} />
               </DrawerPanel>
             </TabsPanel>
 
@@ -297,7 +329,7 @@ export function SaleDetailsDrawer({ sale, open, onOpenChange }: SaleDetailsDrawe
                         <Cancel01Icon /> Anular venta
                       </MenuItem>
                     )}
-                    {canDelete && (
+                    {canDelete && isManager && (
                       <MenuItem variant="destructive" onClick={() => setConfirm("delete")}>
                         <Delete02Icon /> Eliminar venta
                       </MenuItem>

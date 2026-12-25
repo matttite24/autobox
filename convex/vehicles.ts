@@ -1,8 +1,10 @@
+import { docTaxRate } from "./lib/taxes";
 import { mutation, query, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { searchMatcher } from "./lib/searchText";
 import { v, ConvexError } from "convex/values";
-import { requireOrgAccess, requireDocAccess } from "./access";
+import { requireOrgAccess, requireDocAccess, isManager } from "./access";
+import { publicPerson } from "./lib/people";
 import * as money from "./lib/money";
 import { createOwnerIndex, plateKey, unplatedKey } from "./lib/importVehicles";
 
@@ -10,8 +12,11 @@ import { createOwnerIndex, plateKey, unplatedKey } from "./lib/importVehicles";
 async function assertPlateFree(ctx: QueryCtx, orgId: Id<"organizations">, plate: string, selfId?: Id<"vehicles">) {
   const key = plateKey(plate);
   if (!key) return;
-  const vehicles = await ctx.db.query("vehicles").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect();
-  const other = vehicles.find((v) => v._id !== selfId && plateKey(v.plate) === key);
+  const withKey = (value: string | undefined) =>
+    ctx.db.query("vehicles").withIndex("by_org_and_plateKey", (q) => q.eq("orgId", orgId).eq("plateKey", value)).collect();
+  // Los guardados antes de existir `plateKey` se revisan aparte, hasta que `maintenance` los complete
+  const [same, unstamped] = await Promise.all([withKey(key), withKey(undefined)]);
+  const other = [...same, ...unstamped].find((v) => v._id !== selfId && plateKey(v.plate) === key);
   if (other) throw new ConvexError(`La placa ${plate} ya está registrada (${other.make} ${other.model}).`);
 }
 
@@ -32,7 +37,7 @@ function cleanVehicle<T extends { plate: string; make: string; model: string }>(
   for (const key of ["version", "notes", "pin"] as const) {
     if (key in data) optional[key] = (data as typeof optional)[key]?.trim() || undefined;
   }
-  return { ...data, ...optional, plate, make, model };
+  return { ...data, ...optional, plate, plateKey: plateKey(plate), make, model };
 }
 
 export const getByClient = query({
@@ -83,7 +88,7 @@ export const get = query({
     orgId: v.id("organizations"),
   },
   handler: async (ctx, args) => {
-    await requireOrgAccess(ctx, args.orgId);
+    const access = await requireOrgAccess(ctx, args.orgId);
     const vehicles = await ctx.db
       .query("vehicles")
       .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
@@ -97,7 +102,7 @@ export const get = query({
         return {
           ...v,
           clientName: client?.name || (v.clientId ? "Cliente Desconocido" : "Propietario pendiente"),
-          clientData: client,
+          clientData: client && publicPerson(client, isManager(access)),
         };
       })
     );
@@ -132,7 +137,6 @@ export const page = query({
       .query("organization_settings")
       .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
       .first();
-    const taxRate = settings?.taxRate ?? 15;
 
     const vehicles = await ctx.db.query("vehicles").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).order("desc").take(MAX_VEHICLES);
     const orders = await ctx.db
@@ -156,7 +160,7 @@ export const page = query({
       }
       const at = order.statusChangedAt ?? order.updatedAt ?? order._creationTime;
       if (entry.lastVisit === null || at > entry.lastVisit) entry.lastVisit = at;
-      const total = money.withTax(money.sum((order.items ?? []).map((i) => i.total)), taxRate).total;
+      const total = money.withTax(money.sum((order.items ?? []).map((i) => i.total)), docTaxRate(order, settings)).total;
       const paid = money.sum((order.payments ?? []).map((p) => p.amount));
       if (total > paid) entry.balance = money.add(entry.balance, money.sub(total, paid));
       byVehicle.set(order.vehicleId, entry);
@@ -293,7 +297,6 @@ export const getHistoryByVehicle = query({
       .query("organization_settings")
       .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
       .first();
-    const taxRate = settings?.taxRate ?? 15;
 
     const enriched = await Promise.all(
       orders.map(async (order) => {
@@ -304,7 +307,7 @@ export const getHistoryByVehicle = query({
         }
 
         // Total con IVA, igual que en la orden; así "pagada" compara montos del mismo tipo
-        const itemsTotal = money.withTax(money.sum((order.items ?? []).map((i) => i.total)), taxRate).total;
+        const itemsTotal = money.withTax(money.sum((order.items ?? []).map((i) => i.total)), docTaxRate(order, settings)).total;
         const paymentsTotal = money.sum((order.payments ?? []).map((p) => p.amount));
         const partsCount = (order.items ?? []).filter(
           (i) => i.type === "part"
@@ -329,10 +332,16 @@ export const getHistoryByVehicle = query({
   },
 });
 
+const UNDO_WINDOW = 5 * 60 * 1000;
+
 export const remove = mutation({
   args: { id: v.id("vehicles") },
   handler: async (ctx, args) => {
-    const { doc: vehicle } = await requireDocAccess(ctx, "vehicles", args.id);
+    const { doc: vehicle, access } = await requireDocAccess(ctx, "vehicles", args.id);
+    // Excepción: un vehículo recién creado, para deshacerlo si la orden no llegó a guardarse
+    if (!isManager(access) && Date.now() - vehicle._creationTime > UNDO_WINDOW) {
+      throw new ConvexError("Solo el propietario o un administrador puede eliminar vehículos.");
+    }
     // Con el índice basta mirar si existe una orden, sin recorrer la tabla
     const order = await ctx.db
       .query("work_orders")
@@ -429,11 +438,11 @@ export const bulkCreate = mutation({
       ) as Partial<typeof item>;
 
       if (currentId) {
-        await ctx.db.patch(currentId, { ...fields, ...(clientId ? { clientId, pendingOwner: undefined } : {}) });
+        await ctx.db.patch(currentId, { ...fields, ...(fields.plate ? { plateKey: plateKey(fields.plate) } : {}), ...(clientId ? { clientId, pendingOwner: undefined } : {}) });
         result.updated++;
       } else {
         const pendingOwner = clientId ? undefined : name || (documentId ? `CI/RUC ${documentId}` : undefined);
-        const id = await ctx.db.insert("vehicles", { ...fields, orgId: args.orgId, clientId, pendingOwner, plate: item.plate.trim().toUpperCase(), make, model });
+        const id = await ctx.db.insert("vehicles", { ...fields, orgId: args.orgId, clientId, pendingOwner, plate: item.plate.trim().toUpperCase(), plateKey: plateKey(item.plate), make, model });
         if (key) byPlate.set(key, id);
         if (!clientId) result.pendingOwner++;
         if (!key) result.noPlate++;

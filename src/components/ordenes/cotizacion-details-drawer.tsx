@@ -1,5 +1,7 @@
 "use client";
 
+import { docTaxRate } from "@convex/lib/taxes";
+import { useOrg } from "@/components/providers/org-provider";
 import { useEffect, useRef, useState } from "react";
 import { useDeferredOpen } from "@/hooks/use-deferred-open";
 import { useMutation } from "convex/react";
@@ -59,6 +61,7 @@ interface CotizacionDetailsDrawerProps {
 }
 
 export function CotizacionDetailsDrawer({ order, trigger, onConverted, open: controlledOpen, onOpenChange }: CotizacionDetailsDrawerProps) {
+  const { isManager } = useOrg();
   const [internalOpen, setInternalOpen] = useState(false);
   const deferredOpen = useDeferredOpen(controlledOpen);
   const mainOpen = deferredOpen ?? internalOpen;
@@ -74,14 +77,14 @@ export function CotizacionDetailsDrawer({ order, trigger, onConverted, open: con
   // El panel se cierra mientras se edita y vuelve al terminar
   const edit = () => { setMainOpen(false); setIsEditing(true); };
 
-  const updateItems = useMutation(api.work_orders.updateItems);
+  const changeItems = useMutation(api.work_orders.changeItems);
   const convertToOrden = useMutation(api.work_orders.convertToOrden);
   const removeOrder = useMutation(api.work_orders.remove);
   const settings = useQuery(api.organizations.settings, order?.orgId ? { orgId: order.orgId } : "skip");
   const config = useAssetConfig();
 
   const items = (order.items ?? []) as OrderItem[];
-  const taxRate = settings?.taxRate ?? 15;
+  const taxRate = docTaxRate(order, settings);
   const { subtotal, tax: iva, total } = money.withTax(money.sum(items.map((i) => i.total)), taxRate);
 
   // Atajo "A": enfoca el buscador de ítems
@@ -97,7 +100,7 @@ export function CotizacionDetailsDrawer({ order, trigger, onConverted, open: con
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [mainOpen]);
 
-  const target = { entityId: order._id, entityType: "order" as const, orgId: order.orgId, items };
+  const target = { entityId: order._id, entityType: "order" as const, orgId: order.orgId, items, taxRate: order.taxRate };
   const editingItem = items.find((i) => i.id === editingItemId) ?? null;
   const itemGroups = [
     { key: "parts", title: "Repuestos", list: items.filter((item) => item.type === "part") },
@@ -105,31 +108,24 @@ export function CotizacionDetailsDrawer({ order, trigger, onConverted, open: con
   ];
 
   const handleRemoveItem = async (itemId: string) => {
-    const updatedItems = items.filter((i) => i.id !== itemId);
     try {
-      await updateItems({ id: order._id, items: updatedItems });
+      await changeItems({ id: order._id, change: { op: "remove", id: itemId } });
     } catch (error) {
       toastManager.add({ type: "error", title: "No se pudo eliminar el ítem", description: errorMessage(error, "Inténtalo de nuevo.") });
     }
   };
 
   const handleQuantitySubmit = async (itemId: string, quantity: number) => {
-    const updatedItems = items.map((item) =>
-      item.id === itemId ? { ...item, quantity, total: quantity * item.unitPrice } : item
-    );
     try {
-      await updateItems({ id: order._id, items: updatedItems });
+      await changeItems({ id: order._id, change: { op: "update", id: itemId, quantity } });
     } catch (error) {
       toastManager.add({ type: "error", title: "No se pudo actualizar la cantidad", description: errorMessage(error, "Inténtalo de nuevo.") });
     }
   };
 
   const handleUnitPriceSubmit = async (itemId: string, unitPrice: number) => {
-    const updatedItems = items.map((item) =>
-      item.id === itemId ? { ...item, unitPrice, total: item.quantity * unitPrice } : item
-    );
     try {
-      await updateItems({ id: order._id, items: updatedItems });
+      await changeItems({ id: order._id, change: { op: "update", id: itemId, unitPrice } });
     } catch (error) {
       toastManager.add({ type: "error", title: "No se pudo actualizar el precio", description: errorMessage(error, "Inténtalo de nuevo.") });
     }
@@ -273,7 +269,7 @@ export function CotizacionDetailsDrawer({ order, trigger, onConverted, open: con
           {/* Footer */}
           <DrawerFooter className="border-t py-3">
             <FinancialSummaryFooter layout="inline" totalOnly showTax subtotal={subtotal} iva={iva} balance={total} taxRate={taxRate}>
-              <Menu>
+              {isManager && <Menu>
                 <MenuTrigger render={<Button type="button" variant="ghost" size="icon" aria-label="Más acciones" className="text-muted-foreground" />}>
                   <MoreHorizontalIcon className="size-5" />
                 </MenuTrigger>
@@ -282,7 +278,7 @@ export function CotizacionDetailsDrawer({ order, trigger, onConverted, open: con
                     <Delete02Icon /> Eliminar cotización
                   </MenuItem>
                 </MenuPopup>
-              </Menu>
+              </Menu>}
               <div className="w-28">
                 <PrintTemplateButton kind="cotizacion" id={String(order._id)} label="Imprimir" variant="outline" />
               </div>

@@ -66,7 +66,7 @@ const ALL_ROLES: ClientRole[] = ["Cliente", "Proveedor", "Trabajador"];
 export type ClientDefaults = Partial<Pick<ClientDoc, "name" | "documentId" | "company" | "address" | "email" | "phone">>;
 
 export function ClienteForm({ client, trigger, fixedType, defaults, open: openProp, onOpenChange, onCreated }: { client?: ClientDoc, trigger?: React.ReactElement, fixedType?: ClientRole, defaults?: ClientDefaults, open?: boolean, onOpenChange?: (open: boolean) => void, onCreated?: (id: string) => void }) {
-  const { orgId } = useOrg();
+  const { orgId, isManager } = useOrg();
   const isEditing = !!client;
   const createClient = useMutation(api.clients.create);
   const updateClient = useMutation(api.clients.update);
@@ -288,7 +288,7 @@ export function ClienteForm({ client, trigger, fixedType, defaults, open: openPr
             {isTrabajador && (
               <div className="grid gap-4 rounded-md border bg-muted/20 p-3">
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div className="space-y-2">
+                  {isManager && <div className="space-y-2">
                     <Label htmlFor={`${formId}-baseSalary`}>Sueldo base</Label>
                     <Input
                       id={`${formId}-baseSalary`}
@@ -298,7 +298,7 @@ export function ClienteForm({ client, trigger, fixedType, defaults, open: openPr
                       value={formData.baseSalary}
                       onChange={(e) => setFormData({ ...formData, baseSalary: e.target.value })}
                     />
-                  </div>
+                  </div>}
                   <div className="space-y-2">
                     <Label htmlFor={`${formId}-employmentStatus`}>Estado laboral</Label>
                     <SelectField
@@ -328,21 +328,21 @@ export function ClienteForm({ client, trigger, fixedType, defaults, open: openPr
                     />
                   </div>
                 </div>
-                <div className="space-y-2">
+                {isManager && <div className="space-y-2">
                   <Label htmlFor={`${formId}-employmentNotes`}>Notas laborales</Label>
                   <Textarea
                     id={`${formId}-employmentNotes`}
                     value={formData.employmentNotes}
                     onChange={(e) => setFormData({ ...formData, employmentNotes: e.target.value })}
                   />
-                </div>
+                </div>}
               </div>
             )}
           </form>
         </div>
 
         <DrawerFooter className="shrink-0 flex-row justify-between gap-2 border-t px-6 py-3">
-          {isEditing ? (
+          {isEditing && isManager ? (
             <AlertDialog>
               <AlertDialogTrigger render={<Button variant="destructive" type="button">Eliminar</Button>} />
               <AlertDialogContent>

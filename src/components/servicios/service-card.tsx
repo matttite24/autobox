@@ -27,7 +27,7 @@ export function ServiceCard({
 }: {
   service: ServiceDoc;
   onEdit: (service: ServiceDoc) => void;
-  onDelete: (service: ServiceDoc) => void;
+  onDelete?: (service: ServiceDoc) => void;
 }) {
   const margin = money.sub(service.salePrice, service.costPrice);
   const marginPct = service.costPrice > 0 ? Math.round((margin / service.costPrice) * 100) : null;
@@ -70,9 +70,11 @@ export function ServiceCard({
             </MenuTrigger>
             <MenuPopup align="end" side="bottom">
               <MenuItem onClick={() => onEdit(service)}>Editar</MenuItem>
-              <MenuItem variant="destructive" onClick={() => onDelete(service)}>
-                <Delete02Icon /> Eliminar
-              </MenuItem>
+              {onDelete && (
+                <MenuItem variant="destructive" onClick={() => onDelete(service)}>
+                  <Delete02Icon /> Eliminar
+                </MenuItem>
+              )}
             </MenuPopup>
           </Menu>
         </div>

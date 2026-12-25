@@ -8,6 +8,8 @@ export type OrderItem = {
   unitPrice: number;
   total: number;
   inventoryId?: Id<"inventory">;
+  /** Solo ventas: «cero» = IVA 0 %. */
+  vat?: "iva" | "cero";
   /** Lote elegido; sin valor sale del más antiguo. */
   lotId?: Id<"inventory_lots">;
 };
@@ -51,6 +53,8 @@ export type ItemsTarget = {
   orgId: Id<"organizations">;
   items: OrderItem[];
   orderStatus?: string;
+  /** IVA con el que se creó el documento. */
+  taxRate?: number;
 };
 
 /** Borrador numérico: acepta "" mientras el usuario edita el campo. */

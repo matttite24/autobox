@@ -1,9 +1,13 @@
+import { logActivity } from "./lib/activity";
+import { buildPurchaseRow, matchesPurchaseStatus, sortPurchaseRows } from "./lib/purchaseView";
+import { searchMatcher } from "./lib/searchText";
+import { docTaxRate, docZeroTaxRate, taxStamp } from "./lib/taxes";
 import { mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { requireOrgAccess, requireDocAccess } from "./access";
+import { requireOrgAccess, requireDocAccess, requireManagerDoc } from "./access";
 import * as money from "./lib/money";
 import { purchaseTotals } from "./lib/purchaseTax";
 import { allocateInstallments, isOverdue, planDueDate, planIssue } from "./lib/installments";
@@ -69,13 +73,13 @@ const taxSettings = (ctx: Pick<QueryCtx, "db">, orgId: Id<"organizations">) =>
 /** Subtotal, IVA, total, pagado y saldo de una compra. El IVA sale de la configuración de la organización. */
 async function getPurchaseTotals(
   ctx: Pick<QueryCtx, "db">,
-  purchase: Pick<Doc<"purchases">, "orgId">,
+  purchase: Pick<Doc<"purchases">, "orgId" | "taxRate" | "zeroTaxRate">,
   items: { total: number; vat?: "iva" | "cero" }[],
   payments: { amount: number }[],
   taxes?: Doc<"organization_settings"> | null,
 ) {
   const settings = taxes === undefined ? await taxSettings(ctx, purchase.orgId) : taxes;
-  const { subtotal, tax, total } = purchaseTotals(items, settings?.taxRate ?? 15, settings?.zeroTaxRate ?? 0);
+  const { subtotal, tax, total } = purchaseTotals(items, docTaxRate(purchase, settings), docZeroTaxRate(purchase, settings));
   const paid = money.sum(payments.map((payment) => payment.amount));
   return { subtotal, tax, total, paid, balance: money.sub(total, paid) };
 }
@@ -107,15 +111,84 @@ export const bySupplier = query({
   },
 });
 
-export const get = query({
+/** Compras recibidas que aún se deben. */
+async function unpaidPurchases(ctx: Pick<QueryCtx, "db">, orgId: Id<"organizations">) {
+  const lists = await Promise.all(
+    (["Pendiente", "Parcial"] as const).map((paymentStatus) =>
+      ctx.db
+        .query("purchases")
+        .withIndex("by_org_and_status_and_paymentStatus_and_dueDate", (q) => q.eq("orgId", orgId).eq("status", "Recibida").eq("paymentStatus", paymentStatus))
+        .collect(),
+    ),
+  );
+  return lists.flat();
+}
+
+/** Lo que sigue pendiente (borradores y compras con saldo): alimenta las tarjetas y la agenda de pagos. */
+async function openPurchases(ctx: Pick<QueryCtx, "db">, orgId: Id<"organizations">) {
+  const drafts = await ctx.db
+    .query("purchases")
+    .withIndex("by_org_and_status_and_paymentStatus_and_dueDate", (q) => q.eq("orgId", orgId).eq("status", "Borrador"))
+    .collect();
+  return [...drafts, ...(await unpaidPurchases(ctx, orgId))];
+}
+
+export const open = query({
   args: { orgId: v.id("organizations") },
   handler: async (ctx, args) => {
     await requireOrgAccess(ctx, args.orgId);
-    return await ctx.db
-      .query("purchases")
-      .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
-      .order("desc")
-      .collect();
+    return await openPurchases(ctx, args.orgId);
+  },
+});
+
+const PURCHASE_SCAN = 4000;
+
+/** La lista de compras, por páginas: filtra y ordena en el servidor y envía solo las que se ven. */
+export const page = query({
+  args: {
+    orgId: v.id("organizations"),
+    status: v.union(v.literal("todas"), v.literal("borradores"), v.literal("porpagar"), v.literal("porvencer"), v.literal("vencidas"), v.literal("pagadas")),
+    search: v.string(),
+    from: v.optional(v.number()),
+    to: v.optional(v.number()),
+    sort: v.union(v.literal("fecha"), v.literal("vence"), v.literal("total"), v.literal("saldo")),
+    dir: v.union(v.literal("asc"), v.literal("desc")),
+    page: v.number(),
+    size: v.number(),
+  },
+  handler: async (ctx, args) => {
+    await requireOrgAccess(ctx, args.orgId);
+    const { from, to } = args;
+    // Los estados con algo pendiente salen solo de lo abierto; el resto recorre las compras del rango de fechas
+    const onlyOpen = args.status !== "todas" && args.status !== "pagadas";
+    const purchases = onlyOpen
+      ? await openPurchases(ctx, args.orgId)
+      : await ctx.db
+          .query("purchases")
+          .withIndex("by_org_and_issueDate", (q) =>
+            q.eq("orgId", args.orgId).gte("issueDate", from ?? 0).lt("issueDate", to ?? Number.MAX_SAFE_INTEGER),
+          )
+          .order("desc")
+          .take(PURCHASE_SCAN);
+
+    const taxes = await taxSettings(ctx, args.orgId);
+    const now = Date.now();
+    const matches = searchMatcher(args.search);
+    const rows = purchases
+      .filter((p) => (from === undefined || p.issueDate >= from) && (to === undefined || p.issueDate < to))
+      .filter((p) => matches(p.number, p.supplierName, ...(p.items ?? []).flatMap((item) => [item.description, item.code])))
+      .map((p) => buildPurchaseRow(p, docTaxRate(p, taxes), docZeroTaxRate(p, taxes), now))
+      .filter((row) => matchesPurchaseStatus(row, args.status));
+
+    const sorted = sortPurchaseRows(rows, args.sort, args.dir);
+    const size = Math.min(Math.max(1, Math.floor(args.size)), 200);
+    const page = Math.min(Math.max(1, Math.floor(args.page)), Math.max(1, Math.ceil(sorted.length / size)));
+    return {
+      rows: sorted.slice((page - 1) * size, page * size).map((row) => row.purchase),
+      total: sorted.length,
+      page,
+      capped: !onlyOpen && purchases.length === PURCHASE_SCAN,
+    };
   },
 });
 
@@ -210,6 +283,7 @@ export const create = mutation({
     const items = await normalizeItems(ctx, args.orgId, args.items);
 
     const purchaseId = await ctx.db.insert("purchases", {
+      ...(await taxStamp(ctx, args.orgId)),
       orgId: args.orgId,
       number,
       documentType: args.documentType,
@@ -226,6 +300,7 @@ export const create = mutation({
       createdAt: now,
       updatedAt: now,
     });
+    await logPurchase(ctx, { _id: purchaseId, orgId: args.orgId, number: args.number, supplierName: args.supplierName }, "Compra registrada");
 
     return purchaseId;
   },
@@ -276,7 +351,14 @@ function validatePayment(payment: Pick<PurchasePayment, "amount" | "method" | "b
 }
 
 /** Egreso en finanzas por un pago a proveedor. */
+const purchaseLabel = (purchase: { number?: string; supplierName: string }) =>
+  [purchase.number || "Sin número", purchase.supplierName].join(" · ");
+
+const logPurchase = (ctx: MutationCtx, purchase: Pick<Doc<"purchases">, "_id" | "orgId" | "number" | "supplierName">, text: string) =>
+  logActivity(ctx, { orgId: purchase.orgId, area: "compras", refId: String(purchase._id), label: purchaseLabel(purchase), text });
+
 async function recordPurchasePayment(ctx: MutationCtx, purchase: Doc<"purchases">, payment: PurchasePayment) {
+  await logPurchase(ctx, purchase, `Pago de ${money.format(payment.amount)} (${payment.method})`);
   await ctx.runMutation(internal.finances.recordAutomaticPayment, {
     orgId: purchase.orgId,
     kind: "Egreso",
@@ -321,16 +403,12 @@ async function applyPayment(ctx: MutationCtx, purchase: Doc<"purchases">, input:
 async function confirmedTransactions(ctx: Pick<MutationCtx, "db">, purchase: Doc<"purchases">, paymentId?: string) {
   const rows = await ctx.db
     .query("finance_transactions")
-    .withIndex("by_org_and_sourceModule", (q) => q.eq("orgId", purchase.orgId).eq("sourceModule", "compras"))
-    .filter((q) =>
-      q.and(
-        q.eq(q.field("sourceId"), String(purchase._id)),
-        q.eq(q.field("status"), "Confirmada"),
-        ...(paymentId ? [q.eq(q.field("paymentId"), paymentId)] : []),
-      ),
-    )
+    .withIndex("by_org_and_sourceId_and_paymentId", (q) => {
+      const ofDocument = q.eq("orgId", purchase.orgId).eq("sourceId", String(purchase._id));
+      return paymentId ? ofDocument.eq("paymentId", paymentId) : ofDocument;
+    })
     .collect();
-  return rows.filter(isLiveTransaction);
+  return rows.filter((row) => row.sourceModule === "compras" && row.status === "Confirmada" && isLiveTransaction(row));
 }
 
 export const addPayment = mutation({
@@ -369,6 +447,8 @@ export const removePayment = mutation({
     for (const tx of await confirmedTransactions(ctx, purchase, args.paymentId)) {
       await ctx.runMutation(internal.finances.reverseTransaction, { transactionId: tx._id });
     }
+    const removed = payments.find((payment) => payment.id === args.paymentId)!;
+    await logPurchase(ctx, purchase, `Se quitó el pago de ${money.format(removed.amount)} (${removed.method})`);
     const remaining = payments.filter((payment) => payment.id !== args.paymentId);
     const totals = await getPurchaseTotals(ctx, purchase, purchase.items ?? [], remaining);
     await ctx.db.patch(args.id, {
@@ -498,10 +578,7 @@ export const debtBySupplier = query({
     await requireOrgAccess(ctx, args.orgId);
     const now = Date.now();
     const soon = now + 7 * 24 * 60 * 60 * 1000;
-    const purchases = await ctx.db
-      .query("purchases")
-      .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
-      .collect();
+    const purchases = await unpaidPurchases(ctx, args.orgId);
 
     const bySupplier = new Map<
       Id<"clients">,
@@ -657,6 +734,7 @@ export const closePurchase = mutation({
       });
     }
 
+    await logPurchase(ctx, purchase, "Compra cargada al almacén");
     return await ctx.db.patch(args.id, {
       status: "Recibida",
       items,
@@ -772,15 +850,14 @@ export const remove = mutation({
     id: v.id("purchases"),
   },
   handler: async (ctx, args) => {
-    const { doc: purchase } = await requireDocAccess(ctx, "purchases", args.id);
+    const { doc: purchase } = await requireManagerDoc(ctx, "purchases", args.id, "Solo el propietario o un administrador puede eliminar compras.");
     if (!purchase) throw new ConvexError("Compra no encontrada");
-    
-    if (purchase.status === "Recibida") await revertReceipt(ctx, purchase);
 
-    for (const tx of await confirmedTransactions(ctx, purchase)) {
-      await ctx.runMutation(internal.finances.reverseTransaction, { transactionId: tx._id });
+    if (purchase.status !== "Borrador" || (purchase.payments ?? []).length > 0) {
+      throw new ConvexError("Solo se elimina un borrador sin pagos. Anula la compra para que quede constancia.");
     }
 
+    await logPurchase(ctx, purchase, "Borrador eliminado");
     await ctx.db.delete(args.id);
   },
 });
@@ -800,6 +877,8 @@ export const cancel = mutation({
       await ctx.runMutation(internal.finances.reverseTransaction, { transactionId: tx._id });
     }
 
+    const paid = money.sum((purchase.payments ?? []).map((payment) => payment.amount));
+    await logPurchase(ctx, purchase, paid > 0 ? `Compra anulada: se revirtieron pagos por ${money.format(paid)}` : "Compra anulada");
     return await ctx.db.patch(args.id, {
       status: "Cancelada",
       payments: [],

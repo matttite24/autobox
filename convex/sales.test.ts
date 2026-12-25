@@ -19,10 +19,10 @@ async function paidSale() {
   });
   const as = t.withIdentity({ subject: `${ids.userId}|s` });
   const id = await as.mutation(api.sales.create, { orgId: ids.orgId, clientName: "Consumidor Final" });
-  await as.mutation(api.sales.updateItems, {
-    id, items: [{ id: "a", type: "labor", description: "Trabajo", quantity: 1, unitPrice: 100, total: 100 }],
+  await as.mutation(api.sales.changeItems, {
+    id, change: { op: "add", item: { id: "a", type: "labor", description: "Trabajo", quantity: 1, unitPrice: 100 } },
   });
-  await as.mutation(api.sales.updatePayments, { id, payments: [{ id: "p", amount: 115, method: "Efectivo", date: 1 }] });
+  await as.mutation(api.sales.addPayment, { id, payment: { id: "p", amount: 115, method: "Efectivo", date: 1 } });
   const list = (status: "Todas" | "SinFacturar", search = "") =>
     as.query(api.sales.history, { orgId: ids.orgId, status, search, page: 1, size: 20 });
   return { t, as, id, list, ...ids };
@@ -46,7 +46,7 @@ test("anular una venta cobrada deja constancia y no toca el dinero", async () =>
   const { t, as, id } = await paidSale();
   await as.mutation(api.sales.updateStatus, { id, status: "Cancelada" });
 
-  await expect(as.mutation(api.sales.updatePayments, { id, payments: [] })).rejects.toThrow("constancia");
+  await expect(as.mutation(api.sales.removePayment, { id, paymentId: "p" })).rejects.toThrow("constancia");
   await expect(as.mutation(api.sales.remove, { id })).rejects.toThrow("constancia");
   expect(await confirmed(t)).toHaveLength(1);
 });

@@ -1,26 +1,9 @@
-import { query, mutation } from "./_generated/server";
+import { internal } from "./_generated/api";
+import { query, mutation, type QueryCtx } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { requireManager, requireOrgAccess } from "./access";
-import { normalizeEmail } from "./lib/invitations";
-
-export const get = query({
-  args: {},
-  handler: async (ctx) => {
-    const userId = await getAuthUserId(ctx);
-    if (!userId) return [];
-    
-    const memberships = await ctx.db
-      .query("memberships")
-      .withIndex("by_user", (q) => q.eq("userId", userId))
-      .collect();
-      
-    const orgs = await Promise.all(
-      memberships.map((m) => ctx.db.get(m.orgId))
-    );
-    return orgs.filter(Boolean);
-  },
-});
+import { hashInvitationToken, normalizeEmail } from "./lib/invitations";
 
 /** Talleres del usuario con su rol en cada uno. */
 export const listMine = query({
@@ -87,45 +70,44 @@ export const create = mutation({
   },
 });
 
-/** Invitaciones pendientes al correo de quien tiene la sesión (se eligen en /onboarding). */
-export const myInvitations = query({
-  args: {},
-  handler: async (ctx) => {
+async function invitationByToken(ctx: QueryCtx, token: string) {
+  const tokenHash = await hashInvitationToken(token);
+  const invitation = await ctx.db
+    .query("invitations")
+    .withIndex("by_tokenHash", (q) => q.eq("tokenHash", tokenHash))
+    .unique();
+  return invitation && invitation.expiresAt !== undefined && invitation.expiresAt > Date.now() ? invitation : null;
+}
+
+/** Lo que muestra la pantalla del enlace. `null` si no existe, ya se usó o caducó. */
+export const invitation = query({
+  args: { token: v.string() },
+  handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
-    if (!userId) return [];
-    const email = (await ctx.db.get(userId))?.email;
-    if (!email) return [];
-
-    const invitations = await ctx.db
-      .query("invitations")
-      .withIndex("by_email", (q) => q.eq("email", normalizeEmail(email)))
-      .take(20);
-
-    const rows = await Promise.all(
-      invitations.map(async (invitation) => {
-        const org = await ctx.db.get(invitation.orgId);
-        if (!org) return null;
-        const inviter = await ctx.db.get(invitation.invitedBy);
-        return {
-          _id: invitation._id,
-          orgName: org.name,
-          role: invitation.role,
-          invitedBy: inviter?.name ?? inviter?.email ?? null,
-        };
-      })
-    );
-    return rows.filter((row) => row !== null);
+    if (!userId) return null;
+    const found = await invitationByToken(ctx, args.token);
+    const org = found && (await ctx.db.get(found.orgId));
+    if (!found || !org) return null;
+    const user = await ctx.db.get(userId);
+    const inviter = await ctx.db.get(found.invitedBy);
+    return {
+      orgName: org.name,
+      role: found.role,
+      invitedBy: inviter?.name ?? inviter?.email ?? null,
+      email: found.email,
+      emailMatches: Boolean(user?.email) && normalizeEmail(user!.email!) === found.email,
+    };
   },
 });
 
-/** Une al usuario al taller que lo invitó. Solo sirve si la invitación es para su correo. */
+/** Une al usuario al taller. Exige la clave del enlace y la sesión del correo invitado. */
 export const acceptInvitation = mutation({
-  args: { invitationId: v.id("invitations") },
+  args: { token: v.string() },
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
     if (!userId) throw new ConvexError("No autenticado");
     const email = (await ctx.db.get(userId))?.email;
-    const invitation = await ctx.db.get(args.invitationId);
+    const invitation = await invitationByToken(ctx, args.token);
     if (!invitation || !email || invitation.email !== normalizeEmail(email)) {
       throw new ConvexError("La invitación ya no está disponible.");
     }
@@ -282,6 +264,14 @@ export const upsertSettings = mutation({
       assetConfig: args.assetConfig,
       updatedAt: now,
     };
+
+    if (existing && (existing.taxRate !== args.taxRate || (existing.zeroTaxRate ?? 0) !== args.zeroTaxRate)) {
+      await ctx.scheduler.runAfter(0, internal.maintenance.stampTaxRates, {
+        orgId: args.orgId,
+        taxRate: existing.taxRate,
+        zeroTaxRate: existing.zeroTaxRate ?? 0,
+      });
+    }
 
     if (existing) {
       // Cada sección de Ajustes envía solo lo suyo: un campo ausente no debe borrar el guardado

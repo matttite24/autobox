@@ -1,5 +1,7 @@
 "use client";
 
+import { DocumentActivity } from "@/components/activity/document-activity";
+import { docTaxRate, docZeroTaxRate } from "@convex/lib/taxes";
 import { useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -44,7 +46,7 @@ function Row({ label, value, strong }: { label: string; value: React.ReactNode; 
 export default function PurchaseClientPage() {
   const router = useRouter();
   const { id } = useParams<{ id: string }>();
-  const { orgId } = useOrg();
+  const { orgId, isManager } = useOrg();
   const purchase = useQuery(api.purchases.getById, { id: id as Id<"purchases"> });
   const settings = useQuery(api.organizations.settings, orgId ? { orgId } : "skip");
   const cancelPurchase = useMutation(api.purchases.cancel);
@@ -86,8 +88,8 @@ export default function PurchaseClientPage() {
 
   const items = purchase.items ?? [];
   const payments = purchase.payments ?? [];
-  const taxRate = settings?.taxRate ?? 15;
-  const zeroTaxRate = settings?.zeroTaxRate ?? 0;
+  const taxRate = docTaxRate(purchase, settings);
+  const zeroTaxRate = docZeroTaxRate(purchase, settings);
   const { subtotal, tax, total, zeroBase } = purchaseTotals(items, taxRate, zeroTaxRate);
   const paid = money.sum(payments.map((payment) => payment.amount));
   const balance = money.sub(total, paid);
@@ -146,6 +148,8 @@ export default function PurchaseClientPage() {
     setConfirmOpen(false);
   };
 
+  // Solo se borra un borrador sin pagos; lo demás se anula y queda como constancia
+  const canDelete = isManager && isDraft && payments.length === 0;
   const remove = async () => {
     try {
       await removePurchase({ id: purchase._id });
@@ -298,10 +302,17 @@ export default function PurchaseClientPage() {
               />
             </section>
 
-            <Button variant="destructive-outline" className="w-full" onClick={() => setConfirmOpen(true)}>
-              <Delete01Icon className="size-4" />
-              {isCanceled ? "Eliminar compra" : "Anular o eliminar compra"}
-            </Button>
+            <section className="rounded-xl border bg-card p-5">
+              <h2 className="mb-1 text-base font-semibold">Historial</h2>
+              <DocumentActivity orgId={purchase.orgId} refId={purchase._id} />
+            </section>
+
+            {(canDelete || !isCanceled) && (
+              <Button variant="destructive-outline" className="w-full" onClick={() => setConfirmOpen(true)}>
+                <Delete01Icon className="size-4" />
+                {!canDelete ? "Anular compra" : "Anular o eliminar compra"}
+              </Button>
+            )}
           </aside>
           </div>
         </div>
@@ -314,15 +325,15 @@ export default function PurchaseClientPage() {
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>¿Anular o eliminar la compra?</AlertDialogTitle>
+            <AlertDialogTitle>{canDelete ? "¿Anular o eliminar el borrador?" : "¿Anular la compra?"}</AlertDialogTitle>
             <AlertDialogDescription>
-              Anular deja el registro como «Cancelada», revierte el stock si ya fue cargada y deshace sus pagos en finanzas. Eliminar borra el registro por completo.
+              Anular deja el registro como «Cancelada», revierte el stock si ya fue cargada y deshace sus pagos en finanzas.{canDelete ? " Eliminar borra el borrador por completo." : ""}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="flex flex-col gap-2 sm:flex-row sm:justify-end">
             <Button variant="ghost" onClick={() => setConfirmOpen(false)}>Cerrar</Button>
             {!isCanceled && <Button variant="outline" className="border-destructive/30 text-destructive-foreground hover:bg-destructive/10" onClick={cancel}>Anular compra</Button>}
-            <Button variant="destructive" onClick={remove}>Eliminar</Button>
+            {canDelete && <Button variant="destructive" onClick={remove}>Eliminar</Button>}
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>

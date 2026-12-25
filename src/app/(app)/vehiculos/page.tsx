@@ -60,7 +60,7 @@ export default function VehiculosPage() {
 }
 
 function VehiculosPageContent() {
-  const { orgId } = useOrg();
+  const { orgId, isManager } = useOrg();
   const removeVehicle = useMutation(api.vehicles.remove);
   const dateVehicles = useMutation(api.legacyOrders.dateVehicles);
   const [searchTerm, setSearchTerm] = useState("");
@@ -205,7 +205,7 @@ function VehiculosPageContent() {
                       onNewOrder={startOrder}
                       onOpenOrder={openOrder}
                       onEdit={setVehicleToEdit}
-                      onDelete={setVehicleToDelete}
+                      onDelete={isManager ? setVehicleToDelete : undefined}
                     />
                   ))
                 )}

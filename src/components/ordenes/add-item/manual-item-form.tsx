@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { NumberInput } from "@/components/ordenes/number-input";
 import { lineTotal } from "./pricing";
-import { errorMessage, notifyError, notifySuccess, useSaveItems } from "./use-items-target";
+import { errorMessage, notifyError, notifySuccess, useChangeItems } from "./use-items-target";
 import type { ItemDraft, ItemsTarget, OrderItem } from "./types";
 import * as money from "@convex/lib/money";
 
@@ -21,7 +21,7 @@ export function ManualItemForm({
   onDone: () => void;
   initialDescription?: string;
 }) {
-  const saveItems = useSaveItems(target);
+  const changeItems = useChangeItems(target);
   const [draft, setDraft] = useState<ItemDraft>({ description: initialDescription, quantity: 1, unitPrice: 0 });
   // Un ítem manual es un repuesto o un servicio / mano de obra; de eso depende en qué subtotal cae
   const [kind, setKind] = useState<"part" | "service">("part");
@@ -42,7 +42,7 @@ export function ManualItemForm({
       total: quantity * unitPrice,
     };
     try {
-      await saveItems([...target.items, item]);
+      await changeItems({ op: "add", item });
       notifySuccess("Item añadido", "El registro se guardó correctamente.");
       onDone();
     } catch (error) {

@@ -1,9 +1,11 @@
 /** Funciones que usa la app: validan sesión y rol, y arman el comprobante desde la base de datos. */
+import { docTaxRate } from "../lib/taxes";
 import { ConvexError, v } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { action, mutation, query, type QueryCtx } from "../_generated/server";
-import { requireDocAccess, requireOrgAccess } from "../access";
+import { requireDocAccess, requireOrgAccess, isManager } from "../access";
+import { publicPerson } from "../lib/people";
 import { armarFactura, type Payload } from "./calculo";
 import { llamar } from "./cliente";
 import { marcarDocumento, MAX_CONSULTAS } from "./facturas";
@@ -120,11 +122,12 @@ export const comprador = query({
     const venta = args.sourceType === "venta" ? ctx.db.normalizeId("sales", args.sourceId) : null;
     const orden = args.sourceType === "orden" ? ctx.db.normalizeId("work_orders", args.sourceId) : null;
     if (!venta && !orden) return null;
-    const doc: Doc<"sales"> | Doc<"work_orders"> = venta
-      ? (await requireDocAccess(ctx, "sales", venta)).doc
-      : (await requireDocAccess(ctx, "work_orders", orden!)).doc;
+    const found = venta
+      ? await requireDocAccess(ctx, "sales", venta)
+      : await requireDocAccess(ctx, "work_orders", orden!);
+    const doc: Doc<"sales"> | Doc<"work_orders"> = found.doc;
     const cliente = doc.clientId ? await ctx.db.get(doc.clientId) : null;
-    return cliente && cliente.orgId === doc.orgId ? cliente : null;
+    return cliente && cliente.orgId === doc.orgId ? publicPerson(cliente, isManager(found.access)) : null;
   },
 });
 
@@ -158,7 +161,7 @@ export const emitir = mutation({
     const lineas = await Promise.all(
       (doc.items ?? []).map(async (item) => {
         const product = item.inventoryId ? await ctx.db.get(item.inventoryId) : null;
-        return { description: item.description, quantity: item.quantity, unitPrice: item.unitPrice, total: item.total, codigo: product?.sku || product?.code };
+        return { description: item.description, quantity: item.quantity, unitPrice: item.unitPrice, total: item.total, codigo: product?.sku || product?.code, vat: (item as { vat?: "iva" | "cero" }).vat };
       }),
     );
     const prefijo = args.sourceType === "venta" ? "VTA" : "OT";
@@ -169,7 +172,7 @@ export const emitir = mutation({
         establecimiento: row.establecimiento,
         puntoEmision: row.puntoEmision,
         ahora: Date.now(),
-        tasaIva: settings?.taxRate ?? 15,
+        tasaIva: docTaxRate(doc, settings),
         cliente,
         lineas,
         pagos: doc.payments ?? [],

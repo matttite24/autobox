@@ -1,5 +1,7 @@
 "use client";
 
+import { docTaxRate } from "@convex/lib/taxes";
+import { useOrg } from "@/components/providers/org-provider";
 import { TourButton } from "@/components/help/tour-button";
 import { ORDER_TOUR } from "@/lib/tours";
 import { useEffect, useRef, useState } from "react";
@@ -80,8 +82,10 @@ type VehicleSummary = {
 };
 
 type OrderDetails = {
+  legacyNumber?: string;
   _id: Id<"work_orders">;
   orgId: Id<"organizations">;
+  taxRate?: number;
   number?: number;
   status: "Pendiente" | "En Progreso" | "Listo" | "Entregado" | "Completada" | "Cancelada";
   clientId: Id<"clients">;
@@ -122,7 +126,8 @@ export function OrderDetailsDrawer({
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
-  const updateItems = useMutation(api.work_orders.updateItems);
+  const { isManager } = useOrg();
+  const changeItems = useMutation(api.work_orders.changeItems);
   const updateSymptoms = useMutation(api.work_orders.updateSymptoms);
   const updateInspection = useMutation(api.work_orders.updateInspection);
   const updateSymptomsChecked = useMutation(api.work_orders.updateSymptomsChecked);
@@ -230,40 +235,24 @@ export function OrderDetailsDrawer({
   };
 
   const handleRemoveItem = async (itemId: string) => {
-    const updatedItems = items.filter((i) => i.id !== itemId);
     try {
-      await updateItems({
-        id: order._id,
-        items: updatedItems,
-      });
+      await changeItems({ id: order._id, change: { op: "remove", id: itemId } });
     } catch (error) {
       toastManager.add({ type: "error", title: "No se pudo eliminar el ítem", description: errorMessage(error, "Inténtalo de nuevo.") });
     }
   };
 
   const handleQuantitySubmit = async (itemId: string, quantity: number) => {
-    const updatedItems = items.map((item) =>
-      item.id === itemId ? { ...item, quantity, total: quantity * item.unitPrice } : item,
-    );
     try {
-      await updateItems({
-        id: order._id,
-        items: updatedItems,
-      });
+      await changeItems({ id: order._id, change: { op: "update", id: itemId, quantity } });
     } catch (error) {
       toastManager.add({ type: "error", title: "No se pudo actualizar la cantidad", description: errorMessage(error, "Inténtalo de nuevo.") });
     }
   };
 
   const handleUnitPriceSubmit = async (itemId: string, unitPrice: number) => {
-    const updatedItems = items.map((item) =>
-      item.id === itemId ? { ...item, unitPrice, total: item.quantity * unitPrice } : item,
-    );
     try {
-      await updateItems({
-        id: order._id,
-        items: updatedItems,
-      });
+      await changeItems({ id: order._id, change: { op: "update", id: itemId, unitPrice } });
     } catch (error) {
       toastManager.add({ type: "error", title: "No se pudo actualizar el precio", description: errorMessage(error, "Inténtalo de nuevo.") });
     }
@@ -274,11 +263,19 @@ export function OrderDetailsDrawer({
     { key: "parts", title: "Repuestos", list: items.filter((item) => item.type === "part") },
     { key: "services", title: "Servicios y mano de obra", list: items.filter((item) => item.type !== "part") },
   ];
-  const taxRate = settings?.taxRate ?? 15;
+  const taxRate = docTaxRate(order, settings);
   const { subtotal, tax: iva, total } = money.withTax(money.sum(items.map((item) => item.total)), taxRate);
   const balance = money.sub(total, money.sum(payments.map((payment) => payment.amount)));
   const isFacturada = order.facturacionStatus === "enviada";
   const hasInvoice = isFacturada || order.facturacionStatus === "enviando";
+  // Completada, anulada o facturada: sus ítems ya no cambian (igual que en el servidor)
+  const itemsLocked = order.status === "Completada" || order.status === "Cancelada" || hasInvoice;
+  // Solo se borra lo que no movió nada; lo demás queda anulado como constancia
+  const canDelete =
+    !hasInvoice &&
+    ((items.length === 0 && payments.length === 0) ||
+      // Una orden migrada sin cobros propios se puede deshacer
+      Boolean(order.legacyNumber && payments.every((payment) => payment.reference === "Cobrado en el sistema anterior")));
   const paid = money.sum(payments.map((payment) => payment.amount));
   const flow = useOrderStatusFlow({ orderId: order._id, status: order.status, assetLabel: config.assetLabel, balance });
   const credit = order.status === "Completada" && balance > 0 ? order.credit : undefined;
@@ -457,26 +454,26 @@ export function OrderDetailsDrawer({
             )}
             <div data-tour="orden-items">
             <ItemSearchBar
-              target={{ entityId: order._id, entityType: "order", orgId: order.orgId, items, orderStatus: order.status }}
-              disabled={order.status === "Completada" || order.status === "Cancelada" || editingItem !== null}
+              target={{ entityId: order._id, entityType: "order", orgId: order.orgId, items, orderStatus: order.status, taxRate: order.taxRate }}
+              disabled={itemsLocked || editingItem !== null}
               inputRef={searchInputRef}
             >
             {editingItem ? (
               editingItem.inventoryId ? (
                 <InventoryItemEditor
                   key={editingItem.id}
-                  target={{ entityId: order._id, entityType: "order", orgId: order.orgId, items, orderStatus: order.status }}
+                  target={{ entityId: order._id, entityType: "order", orgId: order.orgId, items, orderStatus: order.status, taxRate: order.taxRate }}
                   item={editingItem}
                   onClose={() => setEditingItemId(null)}
-                  onRemove={order.status !== "Completada" ? handleRemoveItem : undefined}
+                  onRemove={!itemsLocked ? handleRemoveItem : undefined}
                 />
               ) : (
                 <CustomItemEditor
                   key={editingItem.id}
-                  target={{ entityId: order._id, entityType: "order", orgId: order.orgId, items, orderStatus: order.status }}
+                  target={{ entityId: order._id, entityType: "order", orgId: order.orgId, items, orderStatus: order.status, taxRate: order.taxRate }}
                   item={editingItem}
                   onClose={() => setEditingItemId(null)}
-                  onRemove={order.status !== "Completada" ? handleRemoveItem : undefined}
+                  onRemove={!itemsLocked ? handleRemoveItem : undefined}
                 />
               )
             ) : items.length === 0 ? (
@@ -497,15 +494,15 @@ export function OrderDetailsDrawer({
                       <LineItemsTable
                         className="[&_th]:font-semibold [&_th]:text-foreground/80"
                         items={list}
-                        editable={order.status !== "Cancelada" && order.status !== "Completada"}
+                        editable={!itemsLocked}
                         onItemClick={(item) => {
-                          if (order.status === "Cancelada") return;
+                          if (itemsLocked) return;
                           // Todos los ítems se editan en línea, en lugar de la lista
                           setEditingItemId(item.id);
                         }}
-                        onRemoveItem={order.status !== "Cancelada" && order.status !== "Completada" ? handleRemoveItem : undefined}
-                        onQuantitySubmit={order.status !== "Cancelada" && order.status !== "Completada" ? handleQuantitySubmit : undefined}
-                        onUnitPriceSubmit={order.status !== "Cancelada" && order.status !== "Completada" ? handleUnitPriceSubmit : undefined}
+                        onRemoveItem={!itemsLocked ? handleRemoveItem : undefined}
+                        onQuantitySubmit={!itemsLocked ? handleQuantitySubmit : undefined}
+                        onUnitPriceSubmit={!itemsLocked ? handleUnitPriceSubmit : undefined}
                         getPricePrefix={(item) => <ItemKindIcon kind={itemKind(item)} />}
                         getDescriptionBadge={(item) => {
                           const shortage = item.inventoryId ? shortages.get(item.inventoryId) : undefined;
@@ -789,6 +786,7 @@ export function OrderDetailsDrawer({
                 {order.status === "Completada" && order.facturacionStatus !== "enviada" && order.facturacionStatus !== "enviando" && (
                   <MenuItem onClick={() => setReopenOpen(true)}><ArrowTurnBackwardIcon /> Devolver al tablero</MenuItem>
                 )}
+                {(order.status !== "Cancelada" || (isManager && canDelete)) && (
                 <MenuItem variant="destructive" onClick={() => setConfirmOpen(true)}>
                   {order.status === "Cancelada" ? (
                     <><Delete02Icon /> Eliminar orden</>
@@ -796,6 +794,7 @@ export function OrderDetailsDrawer({
                     <><Cancel01Icon /> Anular orden</>
                   )}
                 </MenuItem>
+                )}
               </MenuPopup>
             </Menu>
 

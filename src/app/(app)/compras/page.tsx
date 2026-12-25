@@ -1,6 +1,5 @@
 "use client";
 
-import { searchMatcher } from "@convex/lib/searchText";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -21,18 +20,16 @@ import { PaginationBar } from "@/components/pagination-bar";
 import { PurchaseAgendaView } from "@/components/compras/purchase-agenda-view";
 import { PurchaseDetailsDialog } from "@/components/compras/purchase-details-dialog";
 import { SupplierDebtView } from "@/components/compras/supplier-debt-view";
-import { usePagination } from "@/hooks/use-pagination";
+import { useStableQuery } from "@/hooks/use-stable-query";
 import { useNewShortcut } from "@/hooks/use-new-shortcut";
 import { useDebounce } from "@/hooks/use-debounce";
 import { documentLabel } from "@/lib/purchase-document";
-import { buildPurchaseRow, daysText, dueWithinWeek, type PurchaseRow } from "@/lib/purchase-view";
+import { buildPurchaseRow, daysText, dueWithinWeek, type PurchaseRow, type SortKey, type StatusFilter } from "@/lib/purchase-view";
 import { cn } from "@/lib/utils";
 import { Alert01Icon, ArrowDown01Icon, ArrowUp01Icon, Calendar01Icon, Cancel01Icon, Clock01Icon, File01Icon, MoneyBag01Icon, PackageReceiveIcon, PlusSignIcon, ShoppingCart01Icon } from "hugeicons-react";
 import * as money from "@convex/lib/money";
 
 type Section = "compras" | "proveedores" | "agenda";
-type StatusFilter = "todas" | "borradores" | "porpagar" | "porvencer" | "vencidas" | "pagadas";
-type SortKey = "fecha" | "vence" | "total" | "saldo";
 type Sort = { key: SortKey; dir: "asc" | "desc" };
 
 const STATUS_LABELS: Record<StatusFilter, string> = {
@@ -44,25 +41,11 @@ const STATUS_LABELS: Record<StatusFilter, string> = {
   pagadas: "Pagadas",
 };
 
-const sortValue = (row: PurchaseRow, key: SortKey) =>
-  key === "fecha" ? row.purchase.issueDate : key === "vence" ? (row.dueDate ?? Infinity) : key === "total" ? row.total : row.balance;
-
 const SECTION_OPTIONS: ChipOption<Section>[] = [
   { value: "compras", label: "Compras" },
   { value: "proveedores", label: "Por proveedor" },
   { value: "agenda", label: "Agenda de pagos" },
 ];
-
-const matchesStatus = (row: PurchaseRow, status: StatusFilter) => {
-  switch (status) {
-    case "borradores": return row.purchase.status === "Borrador";
-    case "porpagar": return row.owes;
-    case "porvencer": return row.dueSoon;
-    case "vencidas": return row.overdue;
-    case "pagadas": return row.payState === "Pagada";
-    default: return true;
-  }
-};
 
 const shortDate = (timestamp: number) => format(new Date(timestamp), "d MMM, yyyy", { locale: es });
 
@@ -98,13 +81,15 @@ function SortHead({ label, k, sort, onSort, align }: { label: string; k: SortKey
   );
 }
 
+const PAGE_SIZE = 20;
+
 export default function ComprasPage() {
   const { orgId } = useOrg();
   const searchParams = useSearchParams();
   const router = useRouter();
-  const purchases = useQuery(api.purchases.get, orgId ? { orgId } : "skip");
+  const purchases = useQuery(api.purchases.open, orgId ? { orgId } : "skip");
   const [section, setSection] = useState<Section>("compras");
-  // Las tarjetas salen de la propia lista; la deuda por proveedor solo se pide en su pestaña
+  // Las tarjetas y la agenda salen de lo pendiente (borradores y compras con saldo); la deuda por proveedor solo se pide en su pestaña
   const debt = useQuery(api.purchases.debtBySupplier, orgId && section === "proveedores" ? { orgId } : "skip");
   const settings = useQuery(api.organizations.settings, orgId ? { orgId } : "skip");
   const [view, setView] = useStoredView("compras-vista", "table");
@@ -129,50 +114,32 @@ export default function ComprasPage() {
 
   const taxRate = settings?.taxRate ?? 15;
   const zeroTaxRate = settings?.zeroTaxRate ?? 0;
-  const rows = useMemo(() => purchases?.map((purchase) => buildPurchaseRow(purchase, taxRate, zeroTaxRate, now)), [purchases, taxRate, zeroTaxRate, now]);
+  const toRows = (list: typeof purchases) => list?.map((purchase) => buildPurchaseRow(purchase, taxRate, zeroTaxRate, now));
+  const rows = useMemo(() => toRows(purchases), [purchases, taxRate, zeroTaxRate, now]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Búsqueda y fecha acotan la lista; el estado se aplica después para poder contar cada opción
-  const scoped = useMemo(() => {
-    if (!rows) return undefined;
-    const term = debouncedSearch.trim().toLowerCase();
-    return rows.filter(({ purchase }) => {
-      if (!searchMatcher(term)(purchase.number, purchase.supplierName, ...(purchase.items ?? []).flatMap((item) => [item.description, item.code]))) return false;
-      if (dateRange?.from) {
-        const issued = new Date(purchase.issueDate);
-        if (issued < dateRange.from) return false;
-        if (dateRange.to) {
-          const end = new Date(dateRange.to);
-          end.setDate(end.getDate() + 1);
-          if (issued >= end) return false;
-        }
-      }
-      return true;
-    });
-  }, [rows, debouncedSearch, dateRange]);
-
-  const visible = useMemo(() => {
-    if (!scoped) return undefined;
-    const list = scoped.filter((row) => matchesStatus(row, status));
-    const byDate = (a: PurchaseRow, b: PurchaseRow) => b.purchase.issueDate - a.purchase.issueDate;
-    const sign = sort.dir === "asc" ? 1 : -1;
-    return [...list].sort((a, b) => {
-      const x = sortValue(a, sort.key);
-      const y = sortValue(b, sort.key);
-      // Los que no tienen valor (sin fecha de pago) van siempre al final
-      if (x === y) return byDate(a, b);
-      if (x === Infinity) return 1;
-      if (y === Infinity) return -1;
-      return (x - y) * sign;
-    });
-  }, [scoped, status, sort]);
-
-  const { page, setPage, totalPages, paginatedItems, total } = usePagination(visible, 20, [debouncedSearch, status, sort, section, dateRange]);
+  // La lista llega ya filtrada, ordenada y por páginas
+  const from = dateRange?.from?.getTime();
+  const last = dateRange?.to;
+  // El último día entra completo
+  const to = last ? new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1).getTime() : undefined;
+  const pageKey = JSON.stringify([debouncedSearch, status, sort, from, to]);
+  const [pageState, setPageState] = useState({ key: "", page: 1 });
+  const wanted = pageState.key === pageKey ? pageState.page : 1;
+  const listed = useStableQuery(
+    api.purchases.page,
+    orgId ? { orgId, status, search: debouncedSearch.trim(), from, to, sort: sort.key, dir: sort.dir, page: wanted, size: PAGE_SIZE } : "skip",
+  );
+  const paginatedItems = toRows(listed?.rows);
+  const total = listed?.total ?? 0;
+  const page = listed?.page ?? wanted;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const setPage = (next: number) => setPageState({ key: pageKey, page: next });
 
   const filtering = Boolean(debouncedSearch.trim() || dateRange?.from || (section === "compras" && status !== "todas"));
-  const clearFilters = () => { setSearch(""); setDateRange(undefined); setStatus("todas"); setPage(1); };
+  const clearFilters = () => { setSearch(""); setDateRange(undefined); setStatus("todas"); };
   /** Otra columna: de mayor a menor; la misma columna: invierte el sentido. */
   const cycleSort = (key: SortKey) => setSort((current) => (current.key !== key ? { key, dir: "desc" } : { key, dir: current.dir === "desc" ? "asc" : "desc" }));
-  const pick = (next: StatusFilter) => { setSection("compras"); setStatus(status === next ? "todas" : next); setPage(1); };
+  const pick = (next: StatusFilter) => { setSection("compras"); setStatus(status === next ? "todas" : next); };
 
   if (!orgId) return null;
 
@@ -280,7 +247,7 @@ export default function ComprasPage() {
             {section === "compras" && status !== "todas" && (
               <p className="mb-3 flex items-center gap-2 text-sm text-muted-foreground">
                 Mostrando: <span className="font-medium text-foreground">{STATUS_LABELS[status]}</span>
-                <Button type="button" variant="ghost" size="xs" onClick={() => { setStatus("todas"); setPage(1); }}>Quitar filtro</Button>
+                <Button type="button" variant="ghost" size="xs" onClick={() => setStatus("todas")}>Quitar filtro</Button>
               </p>
             )}
             {section === "proveedores" && <SupplierDebtView debt={debt} search={debouncedSearch} />}
@@ -409,7 +376,7 @@ export default function ComprasPage() {
         </div>
         {section === "compras" && (
           <div className="shrink-0 border-t bg-background px-6 py-4">
-            <PaginationBar page={page} totalPages={totalPages} onPageChange={setPage} total={total} pageSize={20} />
+            <PaginationBar page={page} totalPages={totalPages} onPageChange={setPage} total={total} pageSize={PAGE_SIZE} />
           </div>
         )}
       </main>

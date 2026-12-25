@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 import { query } from "./_generated/server";
-import { requireOrgAccess } from "./access";
+import { requireManager } from "./access";
 
 type ClientRecord = {
   _id: string;
@@ -37,7 +37,7 @@ export const clientRelations = query({
     documentId: v.string(),
   },
   handler: async (ctx, args) => {
-    await requireOrgAccess(ctx, args.orgId);
+    await requireManager(ctx, args.orgId, "El diagnóstico es solo para el propietario y los administradores.");
     const clients = await ctx.db
       .query("clients")
       .withIndex("by_org", (q) => q.eq("orgId", args.orgId))

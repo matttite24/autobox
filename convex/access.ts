@@ -28,12 +28,17 @@ export async function requireOrgAccess(
   return { userId, membership };
 }
 
-/** Ajustes del taller (IVA, márgenes, cuentas, redes): solo propietario y administradores. */
-export async function requireManager(ctx: QueryCtx | MutationCtx, orgId: Id<"organizations">) {
+export const isManager = (access: { membership: { role: "owner" | "admin" | "member" } }) =>
+  access.membership.role !== "member";
+
+/** Solo propietario y administradores: ajustes, nómina, cierres de caja, conciliación y borrados. */
+export async function requireManager(
+  ctx: QueryCtx | MutationCtx,
+  orgId: Id<"organizations">,
+  message = "Solo el propietario o un administrador puede cambiar estos ajustes.",
+) {
   const access = await requireOrgAccess(ctx, orgId);
-  if (access.membership.role === "member") {
-    throw new ConvexError("Solo el propietario o un administrador puede cambiar estos ajustes.");
-  }
+  if (!isManager(access)) throw new ConvexError(message);
   return access;
 }
 
@@ -60,6 +65,18 @@ export async function requireDocAccess<TableName extends TableNames>(
 
   const access = await requireOrgAccess(ctx, orgId);
   return { doc, access };
+}
+
+/** Como `requireDocAccess`, pero solo para propietario y administradores. */
+export async function requireManagerDoc<TableName extends TableNames>(
+  ctx: QueryCtx | MutationCtx,
+  tableName: TableName,
+  id: Id<TableName>,
+  message = "Solo el propietario o un administrador puede hacer esto.",
+) {
+  const result = await requireDocAccess(ctx, tableName, id);
+  if (!isManager(result.access)) throw new ConvexError(message);
+  return result;
 }
 
 /**

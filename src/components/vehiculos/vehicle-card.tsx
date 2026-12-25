@@ -56,7 +56,7 @@ export function VehicleCard({
   onOpenOrder: (orderId: string) => void;
   onNewOrder: (vehicle: VehicleSummary) => void;
   onEdit: (vehicle: VehicleSummary) => void;
-  onDelete: (vehicle: VehicleSummary) => void;
+  onDelete?: (vehicle: VehicleSummary) => void;
 }) {
   const config = useAssetConfig();
   const toService = kmToService(vehicle);
@@ -181,9 +181,11 @@ export function VehicleCard({
             <MenuItem onClick={() => onEdit(vehicle)}>
               <PencilEdit01Icon /> Editar
             </MenuItem>
-            <MenuItem variant="destructive" onClick={() => onDelete(vehicle)}>
-              <Delete02Icon /> Eliminar
-            </MenuItem>
+            {onDelete && (
+              <MenuItem variant="destructive" onClick={() => onDelete(vehicle)}>
+                <Delete02Icon /> Eliminar
+              </MenuItem>
+            )}
           </MenuPopup>
         </Menu>
       </footer>

@@ -1,5 +1,7 @@
 "use client";
 
+import { purchaseTotals } from "@convex/lib/purchaseTax";
+import { docTaxRate } from "@convex/lib/taxes";
 import { activeSymptomsText } from "@convex/lib/symptoms";
 import { Suspense, useEffect, useRef } from "react";
 import { useQuery } from "convex-helpers/react/cache";
@@ -130,9 +132,9 @@ function DocumentPrintPage() {
   } else if (kind !== "etiqueta" && kind !== "caja" && kind !== "ingreso" && "clientData" in source) {
     const items: LineItem[] = source.items ?? [];
     const payments: Payment[] = kind === "cotizacion" ? [] : (source.payments ?? []);
-    const taxRate = settings?.taxRate ?? 15;
+    const taxRate = docTaxRate(source, settings);
     // Mismo cálculo que usa la app al cobrar: el IVA se suma al total de los ítems
-    const { subtotal, tax, total } = money.withTax(money.sum(items.map((item) => item.total)), taxRate);
+    const { subtotal, tax, total, zeroBase } = purchaseTotals(items, taxRate);
     const paid = money.sum(payments.map((payment) => payment.amount));
     const balance = money.sub(total, paid);
     const number = kind === "venta" ? docLabel("VTA", source.number) : String(source.number ?? "");
@@ -142,7 +144,7 @@ function DocumentPrintPage() {
     const mileage = "mileage" in source ? source.mileage : undefined;
     const date = new Date(source._creationTime).toLocaleDateString();
     const creditDue = "credit" in source && source.credit && balance > 0 ? creditDay(source.credit.dueDate) : undefined;
-    const amounts = { items, subtotal, tax, total, paid, balance, creditDue };
+    const amounts = { items, subtotal, tax, total, zeroBase, paid, balance, creditDue };
 
     sheet = {
       kind,

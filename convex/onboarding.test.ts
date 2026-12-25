@@ -14,34 +14,52 @@ async function setup() {
     const other = await ctx.db.insert("users", { email: "otro@taller.com" });
     const orgId = await ctx.db.insert("organizations", { name: "Taller Uno" });
     await ctx.db.insert("memberships", { userId: owner, orgId, role: "owner" });
-    const invitationId = await ctx.db.insert("invitations", { orgId, email: "nuevo@taller.com", role: "member", invitedBy: owner, createdAt: 1 });
-    return { owner, invited, other, orgId, invitationId };
+    return { owner, invited, other, orgId };
   });
   const as = (userId: string) => t.withIdentity({ subject: `${userId}|s` });
   return { t, as, ...ids };
 }
 
-test("la persona invitada ve la invitación, se une y no se le crea otro taller", async () => {
+const invite = (s: Awaited<ReturnType<typeof setup>>, email = "nuevo@taller.com") =>
+  s.as(s.owner).mutation(api.team.invite, { orgId: s.orgId, email, role: "member" });
+
+test("con el enlace, la persona invitada ve la invitación, se une y no se le crea otro taller", async () => {
   const s = await setup();
+  const { token } = await invite(s, "Nuevo@Taller.com");
   const invited = s.as(s.invited);
   expect(await invited.query(api.organizations.listMine)).toEqual([]);
-  expect(await invited.query(api.organizations.myInvitations)).toMatchObject([{ orgName: "Taller Uno", role: "member", invitedBy: "Dueña" }]);
+  expect(await invited.query(api.organizations.invitation, { token })).toMatchObject({ orgName: "Taller Uno", role: "member", invitedBy: "Dueña", emailMatches: true });
 
-  await invited.mutation(api.organizations.acceptInvitation, { invitationId: s.invitationId });
+  await invited.mutation(api.organizations.acceptInvitation, { token });
   expect(await invited.query(api.organizations.listMine)).toMatchObject([{ name: "Taller Uno", role: "member" }]);
-  expect(await invited.query(api.organizations.myInvitations)).toEqual([]);
+  expect(await invited.query(api.organizations.invitation, { token })).toBeNull();
 });
 
-test("nadie puede aceptar la invitación de otro correo", async () => {
+test("tener cuenta con ese correo no basta: nadie entra sin aceptar con el enlace", async () => {
   const s = await setup();
-  expect(await s.as(s.other).query(api.organizations.myInvitations)).toEqual([]);
-  await expect(s.as(s.other).mutation(api.organizations.acceptInvitation, { invitationId: s.invitationId })).rejects.toThrow("ya no está disponible");
+  await invite(s);
+  expect(await s.as(s.invited).query(api.organizations.listMine)).toEqual([]);
+  await expect(s.as(s.invited).mutation(api.organizations.acceptInvitation, { token: "inventado" })).rejects.toThrow("ya no está disponible");
 });
 
-test("si creó su propio taller y lo vuelven a invitar, se agrega y se limpia la invitación vieja", async () => {
+test("el enlace no sirve con otro correo, caducado ni después de generar otro", async () => {
   const s = await setup();
-  await s.as(s.invited).mutation(api.organizations.create, { name: "Propio" });
-  await s.as(s.owner).mutation(api.team.invite, { orgId: s.orgId, email: "Nuevo@Taller.com", role: "member" });
-  expect(await s.as(s.invited).query(api.organizations.listMine)).toHaveLength(2);
-  expect(await s.t.run((ctx) => ctx.db.query("invitations").collect())).toEqual([]);
+  const { token } = await invite(s);
+  expect(await s.as(s.other).query(api.organizations.invitation, { token })).toMatchObject({ emailMatches: false });
+  await expect(s.as(s.other).mutation(api.organizations.acceptInvitation, { token })).rejects.toThrow("ya no está disponible");
+
+  const next = await invite(s);
+  await expect(s.as(s.invited).mutation(api.organizations.acceptInvitation, { token })).rejects.toThrow("ya no está disponible");
+
+  await s.t.run(async (ctx) => {
+    for (const row of await ctx.db.query("invitations").collect()) await ctx.db.patch(row._id, { expiresAt: Date.now() - 1 });
+  });
+  expect(await s.as(s.invited).query(api.organizations.invitation, next)).toBeNull();
+  await expect(s.as(s.invited).mutation(api.organizations.acceptInvitation, next)).rejects.toThrow("ya no está disponible");
+});
+
+test("la base no guarda la clave del enlace", async () => {
+  const s = await setup();
+  const { token } = await invite(s);
+  expect(JSON.stringify(await s.t.run((ctx) => ctx.db.query("invitations").collect()))).not.toContain(token);
 });

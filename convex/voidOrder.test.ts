@@ -22,10 +22,10 @@ async function paidOrder() {
   const id = await as.mutation(api.work_orders.create, {
     orgId: ids.orgId, clientId: ids.clientId, vehicleId: ids.vehicleId, symptoms: "", inspection: "",
   });
-  await as.mutation(api.work_orders.updateItems, {
-    id, items: [{ id: "a", type: "labor", description: "Trabajo", quantity: 1, unitPrice: 100, total: 100 }],
+  await as.mutation(api.work_orders.changeItems, {
+    id, change: { op: "add", item: { id: "a", type: "labor", description: "Trabajo", quantity: 1, unitPrice: 100 } },
   });
-  await as.mutation(api.work_orders.updatePayments, { id, payments: [{ id: "p", amount: 115, method: "Efectivo", date: 1 }] });
+  await as.mutation(api.work_orders.addPayment, { id, payment: { id: "p", amount: 115, method: "Efectivo", date: 1 } });
   return { t, as, id };
 }
 
@@ -40,7 +40,7 @@ test("anular una orden cobrada deja constancia y no toca el dinero", async () =>
 
   expect(await confirmed(t)).toHaveLength(1);
   expect(await events(t)).toContain("Anulada con cobros por $115.00: la devolución se hace a mano y se registra en Finanzas");
-  await expect(as.mutation(api.work_orders.updatePayments, { id, payments: [] })).rejects.toThrow("constancia");
+  await expect(as.mutation(api.work_orders.removePayment, { id, paymentId: "p" })).rejects.toThrow("constancia");
   await expect(as.mutation(api.work_orders.remove, { id })).rejects.toThrow("constancia");
   expect(await confirmed(t)).toHaveLength(1);
 });

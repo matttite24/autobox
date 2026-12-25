@@ -1,12 +1,12 @@
 "use client";
 
-import { errorMessage, getAvailableStock, notifyError, notifySuccess, useItemPricing, useSaveItems } from "./use-items-target";
+import { errorMessage, getAvailableStock, notifyError, notifySuccess, useItemPricing, useChangeItems } from "./use-items-target";
 import type { InventoryItem, ItemsTarget, OrderItem, ServiceItem } from "./types";
 
 /** Acciones de "un clic" para añadir productos y servicios; las comparten el diálogo y la barra de búsqueda. */
 export function useAddActions(target: ItemsTarget) {
   const { items } = target;
-  const saveItems = useSaveItems(target);
+  const changeItems = useChangeItems(target);
   const pricing = useItemPricing(target);
 
   const availableOf = (item: InventoryItem) =>
@@ -20,14 +20,10 @@ export function useAddActions(target: ItemsTarget) {
     }
     const existing = items.find((i) => i.type === "part" && i.inventoryId === item._id);
     try {
-      if (existing) {
-        const quantity = existing.quantity + 1;
-        await saveItems(
-          items.map((i) => (i.id === existing.id ? { ...existing, quantity, total: quantity * existing.unitPrice } : i)),
-        );
-        notifySuccess("Producto acumulado", `${item.name} aumentó su cantidad en la orden.`);
-      } else {
-        const orderItem: OrderItem = {
+      await changeItems({
+        op: "add",
+        merge: true,
+        item: {
           id: crypto.randomUUID(),
           type: "part",
           description: item.description?.trim() || item.name,
@@ -35,10 +31,10 @@ export function useAddActions(target: ItemsTarget) {
           unitPrice: item.salePrice,
           total: item.salePrice,
           inventoryId: item._id,
-        };
-        await saveItems([...items, orderItem]);
-        notifySuccess("Producto agregado", `${item.name} se añadió a la orden.`);
-      }
+        },
+      });
+      if (existing) notifySuccess("Producto acumulado", `${item.name} aumentó su cantidad en la orden.`);
+      else notifySuccess("Producto agregado", `${item.name} se añadió a la orden.`);
     } catch (error) {
       notifyError(errorMessage(error, "No se pudo agregar el producto."));
     }
@@ -60,7 +56,7 @@ export function useAddActions(target: ItemsTarget) {
       total: service.salePrice,
     };
     try {
-      await saveItems([...items, orderItem]);
+      await changeItems({ op: "add", item: orderItem, merge: true });
       notifySuccess("Servicio agregado", `${service.name} se añadió a la orden.`);
     } catch (error) {
       notifyError(errorMessage(error, "No se pudo agregar el servicio."));
@@ -69,20 +65,15 @@ export function useAddActions(target: ItemsTarget) {
 
   /** Suma o resta unidades de una línea existente; al llegar a 0 la elimina. */
   const changeQuantity = async (orderItem: OrderItem, delta: number, inventoryItem?: InventoryItem) => {
-    const quantity = orderItem.quantity + delta;
     if (delta > 0 && inventoryItem && pricing.isStockRestricted && availableOf(inventoryItem) <= 0) {
       return notifyError(`"${inventoryItem.name}" no tiene más stock disponible.`, "Sin stock");
     }
     try {
-      await saveItems(
-        quantity <= 0
-          ? items.filter((i) => i.id !== orderItem.id)
-          : items.map((i) => (i.id === orderItem.id ? { ...orderItem, quantity, total: quantity * orderItem.unitPrice } : i)),
-      );
+      await changeItems({ op: "increment", id: orderItem.id, delta });
     } catch (error) {
       notifyError(errorMessage(error, "No se pudo actualizar la cantidad."));
     }
   };
 
-  return { saveItems, pricing, availableOf, addInventoryItem, addService, changeQuantity };
+  return { changeItems, pricing, availableOf, addInventoryItem, addService, changeQuantity };
 }

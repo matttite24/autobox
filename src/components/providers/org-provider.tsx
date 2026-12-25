@@ -17,6 +17,8 @@ interface OrgContextType {
   orgId: Id<"organizations"> | null;
   /** Rol del usuario en el taller activo. */
   role: OrgSummary["role"] | null;
+  /** Propietario o administrador del taller activo. */
+  isManager: boolean;
   /** Todos los talleres a los que pertenece el usuario. */
   orgs: OrgSummary[];
   setOrgId: (id: Id<"organizations">) => void;
@@ -28,6 +30,7 @@ interface OrgContextType {
 const OrgContext = createContext<OrgContextType>({
   orgId: null,
   role: null,
+  isManager: false,
   orgs: [],
   setOrgId: () => {},
   isLoading: true,
@@ -61,6 +64,7 @@ export function OrgProvider({ children }: { children: React.ReactNode }) {
     return {
       orgId: active?._id ?? null,
       role: active?.role ?? null,
+      isManager: active?.role === "owner" || active?.role === "admin",
       orgs: list,
       setOrgId,
       isLoading: isAuthLoading || (isAuthenticated && (orgs === undefined || !active)),

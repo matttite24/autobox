@@ -1,5 +1,6 @@
 "use client";
 
+import { docTaxRate } from "@convex/lib/taxes";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
 import { ConvexError } from "convex/values";
@@ -9,22 +10,35 @@ import { toastManager } from "@/components/ui/toast";
 import { calculatePriceFromPlan } from "./pricing";
 import type { InventoryItem, ItemsTarget, OrderItem, ProfitPlan } from "./types";
 
-/** Guarda la lista de ítems en el documento destino (orden o venta). */
-export function useSaveItems({ entityId, entityType }: Pick<ItemsTarget, "entityId" | "entityType">) {
-  const updateOrderItems = useMutation(api.work_orders.updateItems);
-  const updateSaleItems = useMutation(api.sales.updateItems);
+/** Un cambio sobre un ítem; el servidor lo aplica a la lista tal como esté en ese momento. */
+export type ItemChange =
+  | { op: "add"; item: OrderItem; merge?: boolean }
+  | { op: "update"; id: string; description?: string; quantity?: number; unitPrice?: number; vat?: "iva" | "cero"; lotId?: Id<"inventory_lots"> | null }
+  | { op: "increment"; id: string; delta: number }
+  | { op: "remove"; id: string };
 
-  return async (items: OrderItem[]) => {
+/** Guarda un cambio de ítem en el documento destino (orden o venta). */
+export function useChangeItems({ entityId, entityType }: Pick<ItemsTarget, "entityId" | "entityType">) {
+  const changeOrderItems = useMutation(api.work_orders.changeItems);
+  const changeSaleItems = useMutation(api.sales.changeItems);
+
+  return async (change: ItemChange) => {
+    let payload = change;
+    if (change.op === "add") {
+      // El total lo calcula el servidor
+      const { total: _total, ...item } = change.item;
+      payload = { ...change, item: item as OrderItem };
+    }
     if (entityType === "sale") {
-      await updateSaleItems({ id: entityId as Id<"sales">, items });
+      await changeSaleItems({ id: entityId as Id<"sales">, change: payload });
     } else {
-      await updateOrderItems({ id: entityId as Id<"work_orders">, items });
+      await changeOrderItems({ id: entityId as Id<"work_orders">, change: payload });
     }
   };
 }
 
 /** Planes de ganancia, IVA y regla de stock de la organización. */
-export function useItemPricing(target: Pick<ItemsTarget, "orgId" | "entityType" | "orderStatus">) {
+export function useItemPricing(target: Pick<ItemsTarget, "orgId" | "entityType" | "orderStatus" | "taxRate">) {
   const settings = useQuery(api.organizations.settings, target.orgId ? { orgId: target.orgId } : "skip");
   const plans = (settings?.profitPlans || []) as ProfitPlan[];
   const defaultPlanId = settings?.defaultProfitPlanId || plans[0]?.id || "";
@@ -33,7 +47,7 @@ export function useItemPricing(target: Pick<ItemsTarget, "orgId" | "entityType" 
 
   return {
     plans,
-    taxRate: settings?.taxRate ?? 15,
+    taxRate: docTaxRate(target, settings),
     defaultPlanId,
     defaultPlan,
     stockMode,

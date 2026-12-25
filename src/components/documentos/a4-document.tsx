@@ -16,6 +16,8 @@ export type A4Data = {
   payments: Payment[];
   taxRate: number;
   subtotal: number;
+  /** Parte del subtotal con IVA 0 %. */
+  zeroBase?: number;
   tax: number;
   total: number;
   paid: number;
@@ -173,6 +175,7 @@ export function A4Document({ data }: { data: A4Data }) {
         </div>
         <div className="a4-totals">
           <div><span>Subtotal</span><span>{money.formatPlain(data.subtotal)}</span></div>
+          {data.zeroBase ? <div><span>Base IVA 0%</span><span>{money.formatPlain(data.zeroBase)}</span></div> : null}
           <div><span>IVA {data.taxRate}%</span><span>{money.formatPlain(data.tax)}</span></div>
           <div className="big"><span>Total</span><span>{money.formatPlain(data.total)}</span></div>
           {(data.paid > 0 || data.creditDue) && (

@@ -48,14 +48,15 @@ test("salen primero el stock anterior y los lotes viejos; se puede elegir lote y
 
   const saleId = await t.run((ctx) => ctx.db.insert("sales", { orgId, number: 1, clientName: "x", status: "Pendiente", createdAt: Date.now(), updatedAt: Date.now() }));
   const line = { id: "1", type: "part" as const, description: "Filtro", quantity: 3, unitPrice: 10, total: 30, inventoryId: productId };
-  await owner.mutation(api.sales.updateItems, { id: saleId, items: [line] });
+  const { total: _total, ...item } = line;
+  await owner.mutation(api.sales.changeItems, { id: saleId, change: { op: "add", item } });
   expect(await state()).toEqual({ untracked: 0, lots: [0, 2, 4] });
 
   const [, , newest] = (await owner.query(api.inventory.lots, { id: productId })).lots;
-  await owner.mutation(api.sales.updateItems, { id: saleId, items: [{ ...line, lotId: newest._id }] });
+  await owner.mutation(api.sales.changeItems, { id: saleId, change: { op: "update", id: "1", lotId: newest._id } });
   expect(await state()).toEqual({ untracked: 0, lots: [2, 3, 1] });
 
-  await owner.mutation(api.sales.updateItems, { id: saleId, items: [] });
+  await owner.mutation(api.sales.changeItems, { id: saleId, change: { op: "remove", id: "1" } });
   expect(await state()).toEqual({ untracked: 0, lots: [2, 3, 4] });
 });
 
@@ -64,7 +65,7 @@ test("la reversa de una compra y un ajuste a la baja descuentan de los lotes", a
   await buy(a, 3, 5);
   const second = await buy(b, 4, 6);
 
-  await owner.mutation(api.purchases.remove, { id: second });
+  await owner.mutation(api.purchases.cancel, { id: second });
   expect(await state()).toEqual({ untracked: 0, lots: [2, 3] });
 
   await owner.mutation(api.inventory_adjustments.create, { orgId, reason: "Conteo", items: [{ inventoryId: productId, newQuantity: 1 }] });

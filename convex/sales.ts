@@ -1,8 +1,15 @@
+import { purchaseTotals } from "./lib/purchaseTax";
+import { itemChanges } from "./lib/orderLog";
+import { logActivity } from "./lib/activity";
+import { applyItemChange, itemChange, type Line } from "./lib/items";
+import { checkedPayment, isResend, paymentValidator } from "./lib/payments";
+import { docTaxRate, generalTaxStamp } from "./lib/taxes";
 import { completionDate } from "./lib/revenue";
-import { mutation, query } from "./_generated/server";
+import { mutation, query, type MutationCtx } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
-import { requireOrgAccess, requireDocAccess } from "./access";
+import { requireOrgAccess, requireDocAccess, requireManagerDoc, isManager } from "./access";
+import { publicPerson } from "./lib/people";
 import * as money from "./lib/money";
 import { isLiveTransaction } from "./lib/transactions";
 import { applyStockDelta, checkStock, type StockItem } from "./lib/stock";
@@ -16,20 +23,23 @@ import type { QueryCtx } from "./_generated/server";
 /** Subtotal, IVA, total, pagado y saldo de una venta. El IVA sale de la configuración de la organización. */
 async function getSaleTotals(
   ctx: Pick<QueryCtx, "db">,
-  sale: Pick<Doc<"sales">, "orgId">,
-  items: { total: number }[],
+  sale: Pick<Doc<"sales">, "orgId" | "taxRate">,
+  items: { total: number; vat?: "iva" | "cero" }[],
   payments: { amount: number }[],
 ) {
   const settings = await ctx.db
     .query("organization_settings")
     .withIndex("by_org", (q) => q.eq("orgId", sale.orgId))
     .first();
-  const { subtotal, tax, total } = money.withTax(money.sum(items.map((item) => item.total)), settings?.taxRate ?? 15);
+  const { subtotal, tax, total } = purchaseTotals(items, docTaxRate(sale, settings));
   const paid = money.sum(payments.map((payment) => payment.amount));
   return { subtotal, tax, total, paid, balance: money.sub(total, paid) };
 }
 
 const HISTORY_SCAN = 4000;
+
+const logSale = (ctx: MutationCtx, sale: Pick<Doc<"sales">, "_id" | "orgId" | "number">, text: string) =>
+  logActivity(ctx, { orgId: sale.orgId, area: "ventas", refId: String(sale._id), label: saleNumber(sale), text });
 
 /** Factura emitida o en camino: la venta ya no se reabre, no cambia ni se elimina. */
 const invoiced = (sale: Pick<Doc<"sales">, "facturacionStatus">) =>
@@ -81,10 +91,9 @@ export const history = query({
       .query("organization_settings")
       .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
       .first();
-    const taxRate = settings?.taxRate ?? 15;
     const rows = await Promise.all(
       sales.slice((page - 1) * size, page * size).map(async (sale) => {
-        const { total } = money.withTax(money.sum((sale.items ?? []).map((item) => item.total)), taxRate);
+        const { total } = purchaseTotals(sale.items ?? [], docTaxRate(sale, settings));
         const paid = money.sum((sale.payments ?? []).map((payment) => payment.amount));
         return {
           _id: sale._id,
@@ -120,6 +129,7 @@ export const updateClient = mutation({
     }
     if (!clientName) throw new ConvexError("Ingresa el nombre del cliente.");
     await ctx.db.patch(args.id, { clientId: args.clientId, clientName, updatedAt: Date.now() });
+    await logSale(ctx, sale, "Se cambió el cliente");
   },
 });
 
@@ -128,12 +138,12 @@ export const getById = query({
   handler: async (ctx, args) => {
     // Una venta que se acaba de eliminar mientras su panel seguía abierto no es un error: simplemente ya no existe
     if (!(await ctx.db.get(args.id))) return null;
-    const { doc: sale } = await requireDocAccess(ctx, "sales", args.id);
+    const { doc: sale, access } = await requireDocAccess(ctx, "sales", args.id);
     if (!sale) return null;
     const client = sale.clientId ? await ctx.db.get(sale.clientId) : null;
     return {
       ...sale,
-      clientData: client,
+      clientData: client && publicPerson(client, isManager(access)),
     };
   },
 });
@@ -165,7 +175,8 @@ export const create = mutation({
       
     const nextNumber = lastSale?.number ? lastSale.number + 1 : 1;
 
-    return await ctx.db.insert("sales", {
+    const id = await ctx.db.insert("sales", {
+      ...(await generalTaxStamp(ctx, args.orgId)),
       orgId: args.orgId,
       number: nextNumber,
       clientId: args.clientId,
@@ -174,6 +185,8 @@ export const create = mutation({
       createdAt: now,
       updatedAt: now,
     });
+    await logSale(ctx, { _id: id, orgId: args.orgId, number: nextNumber }, "Venta creada");
+    return id;
   },
 });
 
@@ -189,6 +202,7 @@ export const updateStatus = mutation({
   handler: async (ctx, args) => {
     const { doc: sale } = await requireDocAccess(ctx, "sales", args.id);
     if (!sale) throw new ConvexError("Venta no encontrada");
+    if (sale.status === "Cancelada" && args.status !== "Cancelada") throw new ConvexError("La venta está anulada: no se puede reactivar.");
     if (args.status === "Completada") {
       const { balance } = await getSaleTotals(ctx, sale, sale.items ?? [], sale.payments ?? []);
       if (money.compare(balance, 0) > 0) {
@@ -212,150 +226,97 @@ export const updateStatus = mutation({
     const completedAt = sale.completedAt
       ?? (sale.status === "Completada" ? completionDate(sale) : args.status === "Completada" ? now : undefined);
     return await ctx.db.patch(args.id, { status: args.status, completedAt, updatedAt: now });
+    if (args.status !== sale.status) await logSale(ctx, sale, args.status === "Cancelada" ? "Venta anulada" : `Estado: ${sale.status} → ${args.status}`);
   },
 });
 
-export const updateItems = mutation({
-  args: {
-    id: v.id("sales"),
-    items: v.array(
-      v.object({
-        id: v.string(),
-        type: v.union(v.literal("part"), v.literal("labor"), v.literal("service")),
-        description: v.string(),
-        quantity: v.number(),
-        unitPrice: v.number(),
-        total: v.number(),
-        inventoryId: v.optional(v.id("inventory")),
-        lotId: v.optional(v.id("inventory_lots")),
-      })
-    ),
-  },
+/** Cambia un ítem de una venta pendiente y sin factura. */
+export const changeItems = mutation({
+  args: { id: v.id("sales"), change: itemChange },
   handler: async (ctx, args) => {
     const { doc: sale } = await requireDocAccess(ctx, "sales", args.id);
-    if (!sale) throw new ConvexError("Venta no encontrada");
     if (sale.status !== "Pendiente") throw new ConvexError("Solo se pueden cambiar los productos de una venta pendiente.");
     if (invoiced(sale)) throw new ConvexError("La venta ya tiene factura: no se pueden cambiar sus productos.");
-    for (const item of args.items) {
-      if (!Number.isFinite(item.quantity) || item.quantity <= 0) {
-        throw new ConvexError(`Cantidad inválida en "${item.description}".`);
-      }
-      if (!Number.isFinite(item.unitPrice) || item.unitPrice < 0) {
-        throw new ConvexError(`Precio inválido en "${item.description}".`);
-      }
-      if (item.inventoryId) {
-        const inv = await ctx.db.get(item.inventoryId);
-        if (!inv || inv.orgId !== sale.orgId) {
-          throw new ConvexError(`El producto "${item.description}" no existe en este taller.`);
-        }
-      }
+
+    const prev = (sale.items ?? []) as Line[];
+    const items = applyItemChange(prev, args.change);
+    const added = items.find((item) => item.inventoryId && !prev.some((other) => other.inventoryId === item.inventoryId));
+    if (added?.inventoryId) {
+      const product = await ctx.db.get(added.inventoryId);
+      if (!product || product.orgId !== sale.orgId) throw new ConvexError(`El producto "${added.description}" no existe en este taller.`);
     }
-    // El total siempre se recalcula en el servidor
-    const items = args.items.map((item) => ({
-      ...item,
-      unitPrice: money.round(item.unitPrice),
-      total: money.mul(item.unitPrice, item.quantity),
-    }));
-    const prevItems = (sale.items ?? []) as StockItem[];
-    const nextItems = items as StockItem[];
-    await checkStock(ctx, sale.orgId, prevItems, nextItems);
+    const before = await getSaleTotals(ctx, sale, prev, sale.payments ?? []);
+    const after = await getSaleTotals(ctx, sale, items, sale.payments ?? []);
+    if (money.compare(after.total, before.total) < 0 && money.compare(after.balance, 0) < 0) {
+      throw new ConvexError(`El total quedaría por debajo de lo cobrado (${money.format(after.paid)}). Quita antes el cobro.`);
+    }
+    await checkStock(ctx, sale.orgId, prev, items);
     await ctx.db.patch(args.id, { items, updatedAt: Date.now() });
-    await applyStockDelta(ctx, prevItems, nextItems, saleOrigin(sale));
+    await applyStockDelta(ctx, prev, items, saleOrigin(sale));
+    for (const entry of itemChanges(prev, items)) await logSale(ctx, sale, entry.text);
   },
 });
 
-export const updatePayments = mutation({
-  args: {
-    id: v.id("sales"),
-    payments: v.array(
-      v.object({
-        id: v.string(),
-        amount: v.number(),
-        method: v.union(
-          v.literal("Efectivo"),
-          v.literal("Tarjeta"),
-          v.literal("Transferencia")
-        ),
-        bankId: v.optional(v.id("banks")),
-        networkId: v.optional(v.id("payment_networks")),
-        date: v.number(),
-        reference: v.optional(v.string()),
-      })
-    ),
-  },
+export const addPayment = mutation({
+  args: { id: v.id("sales"), payment: paymentValidator },
   handler: async (ctx, args) => {
     const { doc: sale } = await requireDocAccess(ctx, "sales", args.id);
-    if (!sale) throw new ConvexError("Venta no encontrada");
+    if (sale.status === "Cancelada") throw new ConvexError("Venta anulada: no admite cobros.");
+    const previous = sale.payments ?? [];
+    const existing = previous.find((payment) => payment.id === args.payment.id);
+    if (existing && isResend(existing, args.payment)) return;
+
+    const payment = checkedPayment(args.payment);
+    const payments = [...previous, payment];
+    const { total, paid } = await getSaleTotals(ctx, sale, sale.items ?? [], payments);
+    if (money.compare(paid, total) > 0) {
+      throw new ConvexError(`Los pagos (${money.format(paid)}) superan el total de la venta (${money.format(total)}).`);
+    }
+    await ctx.db.patch(args.id, { payments, updatedAt: Date.now() });
+    await ctx.runMutation(internal.finances.recordAutomaticPayment, {
+      orgId: sale.orgId,
+      kind: "Cobro",
+      flow: "Ingreso",
+      method: payment.method,
+      amount: payment.amount,
+      description: `Cobro de venta ${saleNumber(sale)}`,
+      source: "Venta",
+      sourceModule: "ventas",
+      sourceId: String(sale._id),
+      paymentId: payment.id,
+      bankId: payment.method === "Transferencia" ? payment.bankId : undefined,
+      paymentNetworkId: payment.method === "Tarjeta" ? payment.networkId : undefined,
+      grossAmount: payment.method === "Tarjeta" ? payment.amount : undefined,
+      confirmedAt: payment.date,
+    });
+    await logSale(ctx, sale, `Cobro de ${money.format(payment.amount)} (${payment.method})`);
+  },
+});
+
+export const removePayment = mutation({
+  args: { id: v.id("sales"), paymentId: v.string() },
+  handler: async (ctx, args) => {
+    const { doc: sale, access } = await requireDocAccess(ctx, "sales", args.id);
     if (sale.status === "Cancelada") {
       throw new ConvexError("Venta anulada: sus pagos quedan como constancia. Registra la devolución en Finanzas.");
     }
-    const previousPayments = sale.payments ?? [];
-    const nextPayments = args.payments;
-    const previousIds = new Set(previousPayments.map((payment) => payment.id));
-    const nextIds = new Set(nextPayments.map((payment) => payment.id));
-    const addedPayments = nextPayments.filter((payment) => !previousIds.has(payment.id));
-    const removedPayments = previousPayments.filter((payment) => !nextIds.has(payment.id));
-    for (const payment of addedPayments) {
-      if (money.toCents(payment.amount) <= 0) throw new ConvexError("El monto del pago debe ser mayor a cero.");
-      if (payment.method === "Tarjeta" && !payment.networkId) {
-        throw new ConvexError("La tarjeta requiere una red de cobro.");
-      }
-      if (payment.method === "Transferencia" && !payment.bankId) {
-        throw new ConvexError("La transferencia requiere un banco destino.");
-      }
+    const previous = sale.payments ?? [];
+    const payment = previous.find((item) => item.id === args.paymentId);
+    if (!payment) return;
+    // Cerrada, quitar un cobro dejaría una deuda que nadie ve
+    if (sale.status === "Completada") {
+      if (!invoiced(sale)) throw new ConvexError("La venta está completada: regrésala a Pendiente para corregir sus cobros.");
+      if (!isManager(access)) throw new ConvexError("Solo el propietario o un administrador puede corregir los cobros de una venta facturada.");
     }
 
-    if (addedPayments.length > 0) {
-      const { total, paid } = await getSaleTotals(ctx, sale, sale.items ?? [], nextPayments);
-      if (money.compare(paid, total) > 0) {
-        throw new ConvexError(`Los pagos (${money.format(paid)}) superan el total de la venta (${money.format(total)}).`);
-      }
-    }
-
-    // Reverse finance transactions for removed payments
-    for (const payment of removedPayments) {
-      const tx = await ctx.db
-        .query("finance_transactions")
-        .withIndex("by_org_and_sourceModule", (q) =>
-          q.eq("orgId", sale.orgId).eq("sourceModule", "ventas")
-        )
-        .filter((q) =>
-          q.and(
-            q.eq(q.field("paymentId"), payment.id),
-            q.eq(q.field("sourceId"), String(sale._id)),
-            q.eq(q.field("status"), "Confirmada"),
-          )
-        )
-        .collect()
-        .then((rows) => rows.find(isLiveTransaction));
-      if (tx) {
-        await ctx.runMutation(internal.finances.reverseTransaction, { transactionId: tx._id });
-      }
-    }
-
-    await ctx.db.patch(args.id, {
-      payments: args.payments.map((payment) => ({ ...payment, amount: money.round(payment.amount) })),
-      updatedAt: Date.now(),
-    });
-
-    for (const payment of addedPayments) {
-      await ctx.runMutation(internal.finances.recordAutomaticPayment, {
-        orgId: sale.orgId,
-        kind: "Cobro",
-        flow: "Ingreso",
-        method: payment.method,
-        amount: payment.amount,
-        description: `Cobro de venta ${saleNumber(sale)}`,
-        source: "Venta",
-        sourceModule: "ventas",
-        sourceId: String(sale._id),
-        paymentId: payment.id,
-        bankId: payment.method === "Transferencia" ? payment.bankId : undefined,
-        paymentNetworkId: payment.method === "Tarjeta" ? payment.networkId : undefined,
-        grossAmount: payment.method === "Tarjeta" ? payment.amount : undefined,
-        confirmedAt: payment.date,
-      });
-    }
+    const tx = await ctx.db
+      .query("finance_transactions")
+      .withIndex("by_org_and_sourceId_and_paymentId", (q) => q.eq("orgId", sale.orgId).eq("sourceId", String(sale._id)).eq("paymentId", payment.id))
+      .collect()
+      .then((rows) => rows.find((row) => row.sourceModule === "ventas" && row.status === "Confirmada" && isLiveTransaction(row)));
+    if (tx) await ctx.runMutation(internal.finances.reverseTransaction, { transactionId: tx._id });
+    await ctx.db.patch(args.id, { payments: previous.filter((item) => item.id !== payment.id), updatedAt: Date.now() });
+    await logSale(ctx, sale, `Se quitó el cobro de ${money.format(payment.amount)} (${payment.method})`);
   },
 });
 
@@ -364,30 +325,14 @@ export const remove = mutation({
     id: v.id("sales"),
   },
   handler: async (ctx, args) => {
-    const { doc: sale } = await requireDocAccess(ctx, "sales", args.id);
+    const { doc: sale } = await requireManagerDoc(ctx, "sales", args.id, "Solo el propietario o un administrador puede eliminar ventas.");
     if (!sale) throw new ConvexError("Venta no encontrada");
     if (invoiced(sale)) throw new ConvexError("La venta tiene factura: no se puede eliminar, solo anular.");
-    if (sale.status === "Cancelada" && (sale.payments ?? []).length > 0) {
-      throw new ConvexError("Venta anulada con cobros: se conserva como constancia.");
+    // Lo que movió dinero o stock queda como constancia: solo se borra una venta que se abrió y no se usó
+    if ((sale.items ?? []).length > 0 || (sale.payments ?? []).length > 0) {
+      throw new ConvexError("La venta tiene productos o cobros: anúlala para que quede constancia.");
     }
-    const txs = await ctx.db
-      .query("finance_transactions")
-      .withIndex("by_org_and_sourceModule", (q) =>
-        q.eq("orgId", sale.orgId).eq("sourceModule", "ventas")
-      )
-      .filter((q) =>
-        q.and(
-          q.eq(q.field("sourceId"), String(sale._id)),
-          q.eq(q.field("status"), "Confirmada"),
-        )
-      )
-      .collect();
-    for (const tx of txs.filter(isLiveTransaction)) {
-      await ctx.runMutation(internal.finances.reverseTransaction, { transactionId: tx._id });
-    }
-    if (sale.status !== "Cancelada") {
-      await applyStockDelta(ctx, sale.items ?? [], [], saleOrigin(sale));
-    }
+    await logSale(ctx, sale, "Venta eliminada");
     await ctx.db.delete(args.id);
   },
 });

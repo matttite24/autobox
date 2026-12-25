@@ -1,4 +1,5 @@
 /** Pasa una orden del sistema anterior a una orden actual, conciliando cada línea. */
+import { generalTaxStamp } from "./lib/taxes";
 import { bumpProductCount } from "./lib/inventoryCount";
 import { itemChanges, logOrder, STATUS_NAMES } from "./lib/orderLog";
 import { ConvexError, v } from "convex/values";
@@ -165,6 +166,7 @@ export const migrate = mutation({
     const { total } = money.withTax(money.sum(items.map((item) => item.total)), taxRate);
     const completedAt = legacy.completedAt ?? legacy.date;
     const orderId = await ctx.db.insert("work_orders", {
+      ...(await generalTaxStamp(ctx, orgId)),
       orgId,
       number,
       legacyNumber: legacy.number,

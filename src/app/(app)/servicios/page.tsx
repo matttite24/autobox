@@ -47,7 +47,7 @@ const STATUS_OPTIONS: ChipOption<StatusFilter>[] = [
 ];
 
 export default function ServiciosPage() {
-  const { orgId } = useOrg();
+  const { orgId, isManager } = useOrg();
   const removeService = useMutation(api.services.remove);
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebounce(search, 300);
@@ -143,7 +143,7 @@ export default function ServiciosPage() {
                 </div>
               ) : (
                 (pagedServices ?? []).map((service) => (
-                  <ServiceCard key={service._id} service={service} onEdit={setEditing} onDelete={setToDelete} />
+                  <ServiceCard key={service._id} service={service} onEdit={setEditing} onDelete={isManager ? setToDelete : undefined} />
                 ))
               )}
             </div>

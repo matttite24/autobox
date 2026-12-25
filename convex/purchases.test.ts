@@ -144,6 +144,6 @@ describe("compras", () => {
         await ctx.db.insert("inventory", { orgId: s.orgId, name: `P${i}`, code: `C${i}`, categoryId, quantity: 1, salePrice: 1, status: "Activo", ...stamp } as never);
       }
     });
-    expect((await s.as.query(api.inventory.get, { orgId: s.orgId })).length).toBe(2100);
+    expect((await s.as.query(api.inventory.list, { orgId: s.orgId, limit: 5000 })).items.length).toBe(2100);
   });
 });

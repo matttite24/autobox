@@ -1,0 +1,4 @@
+# Paquetes a los que se permite ejecutar su instalación
+allowBuilds:
+  esbuild: true
+  sharp: true

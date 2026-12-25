@@ -1,5 +1,6 @@
 "use client";
 
+import { docTaxRate } from "@convex/lib/taxes";
 import { searchMatcher } from "@convex/lib/searchText";
 import { Suspense, useCallback, useState, useEffect, useMemo } from "react";
 import Link from "next/link";
@@ -108,7 +109,6 @@ function OrdenesPage() {
     if (url.href !== window.location.href) window.history.replaceState(null, "", url);
   }, [debouncedSearchTerm, sortBy]);
 
-  const taxRate = settings?.taxRate ?? 15;
   const filteredOrders = useMemo(() => {
     if (!orders) return orders;
     const matches = searchMatcher(debouncedSearchTerm);
@@ -143,7 +143,7 @@ function OrdenesPage() {
       
       const getOrderTotal = (order: WorkOrderView) => {
         const items = (order.items || []) as WorkOrderItem[];
-        return money.withTax(money.sum(items.map((item) => item.total)), settings?.taxRate ?? 15).total;
+        return money.withTax(money.sum(items.map((item) => item.total)), docTaxRate(order, settings)).total;
       };
       
       if (sortBy === "Mayor Monto") return getOrderTotal(b) - getOrderTotal(a);
@@ -151,7 +151,7 @@ function OrdenesPage() {
       
       return 0;
     });
-  }, [orders, debouncedSearchTerm, sortBy, settings?.taxRate]);
+  }, [orders, debouncedSearchTerm, sortBy, settings]);
 
   // Agrupa por columna una sola vez: órdenes, total y lo que falta por cobrar
   const columns = useMemo(
@@ -159,7 +159,7 @@ function OrdenesPage() {
       STATUSES.map((status) => {
         const list = (filteredOrders ?? []).filter((order) => order.status === status.id);
         const amounts = list.map((order) => {
-          const { total } = money.withTax(money.sum((order.items ?? []).map((item) => item.total)), taxRate);
+          const { total } = money.withTax(money.sum((order.items ?? []).map((item) => item.total)), docTaxRate(order, settings));
           const balance = money.sub(total, money.sum((order.payments ?? []).map((payment) => payment.amount)));
           return { total, due: Math.max(balance, 0) };
         });
@@ -172,7 +172,7 @@ function OrdenesPage() {
           due: money.sum(amounts.map((amount) => amount.due)),
         };
       }),
-    [orders, filteredOrders, taxRate],
+    [orders, filteredOrders, settings],
   );
 
   return (
@@ -258,7 +258,7 @@ function OrdenesPage() {
                             className="soft-in"
                             data-tour="tarjeta"
                           >
-                            <OrderCard order={order} taxRate={taxRate} onOpen={openOrder} />
+                            <OrderCard order={order} taxRate={docTaxRate(order, settings)} onOpen={openOrder} />
                           </div>
                         );
                       })}

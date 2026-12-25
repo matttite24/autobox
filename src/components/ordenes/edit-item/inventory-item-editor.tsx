@@ -10,7 +10,7 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { NumberInput } from "@/components/ordenes/number-input";
 import { calculatePriceFromPlan } from "@/components/ordenes/add-item/pricing";
-import { errorMessage, notifyError, notifySuccess, useCommittedStock, useItemPricing, useSaveItems } from "@/components/ordenes/add-item/use-items-target";
+import { errorMessage, notifyError, notifySuccess, useCommittedStock, useItemPricing, useChangeItems } from "@/components/ordenes/add-item/use-items-target";
 import type { ItemsTarget, OrderItem } from "@/components/ordenes/add-item/types";
 import { EditorFooter, ItemSummaryRow, NetPriceField } from "./editor-parts";
 import * as money from "@convex/lib/money";
@@ -24,7 +24,7 @@ interface InventoryItemEditorProps {
 
 /** Editor en línea de un producto de inventario: cantidad, precio y plan de ganancia. */
 export function InventoryItemEditor({ target, item, onClose, onRemove }: InventoryItemEditorProps) {
-  const saveItems = useSaveItems(target);
+  const changeItems = useChangeItems(target);
   const pricing = useItemPricing(target);
   const inventoryDoc = useQuery(api.inventory.getById, item.inventoryId ? { id: item.inventoryId } : "skip");
   const committed = useCommittedStock(target, item.inventoryId ? [item.inventoryId] : []);
@@ -60,11 +60,7 @@ export function InventoryItemEditor({ target, item, onClose, onRemove }: Invento
 
     setSaving(true);
     try {
-      await saveItems(
-        target.items.map((i) =>
-          i.id === item.id ? { ...item, quantity: qty, unitPrice: price, total: qty * price, lotId: (lotId || undefined) as Id<"inventory_lots"> | undefined } : i,
-        ),
-      );
+      await changeItems({ op: "update", id: item.id, quantity: qty, unitPrice: price, lotId: (lotId || null) as Id<"inventory_lots"> | null });
       notifySuccess("Ítem actualizado", `"${item.description}" se guardó correctamente.`);
       onClose();
     } catch (error) {

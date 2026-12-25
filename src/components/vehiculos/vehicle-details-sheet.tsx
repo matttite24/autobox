@@ -195,7 +195,7 @@ export function VehicleDetailsSheet({ vehicle, client, open, onOpenChange, actio
   const [editing, setEditing] = useState(false);
   const [newOrder, setNewOrder] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const { orgId } = useOrg();
+  const { orgId, isManager } = useOrg();
   const config = useAssetConfig();
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const router = useRouter();
@@ -380,9 +380,11 @@ export function VehicleDetailsSheet({ vehicle, client, open, onOpenChange, actio
 
             {actions && (
               <DrawerFooter className="shrink-0 flex-row items-center justify-between gap-2 border-t px-5 py-3">
+                {isManager && (
                 <Button type="button" variant="ghost" size="icon" aria-label={`Eliminar ${config.assetLabel.toLowerCase()}`} className="text-destructive-foreground" onClick={() => setConfirmDelete(true)}>
                   <Delete02Icon className="size-4" />
                 </Button>
+                )}
                 <div className="flex flex-wrap justify-end gap-2">
                   <VehiculoForm
                     vehicle={vehicle}

@@ -1,5 +1,6 @@
 "use client";
 
+import { useOrg } from "@/components/providers/org-provider";
 import Link from "next/link";
 import { useMutation } from "convex/react";
 import { api } from "@convex/_generated/api";
@@ -61,6 +62,7 @@ export function TransactionDetailsSheet({
   open,
   onOpenChange,
 }: TransactionDetailsSheetProps) {
+  const { isManager } = useOrg();
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetPopup side="right" className="sm:max-w-md">
@@ -154,7 +156,7 @@ export function TransactionDetailsSheet({
                 <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                   Cerrar
                 </Button>
-                {canAnnul(transaction) ? (
+                {isManager && canAnnul(transaction) ? (
                   <ReversalButton transactionId={transaction.id} />
                 ) : null}
               </div>

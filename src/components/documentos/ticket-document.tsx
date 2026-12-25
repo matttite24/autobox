@@ -10,6 +10,7 @@ export type TicketData = {
   vehicle?: string;
   items: LineItem[];
   subtotal: number;
+  zeroBase?: number;
   tax: number;
   total: number;
   paid: number;
@@ -85,6 +86,7 @@ export function TicketDocument({ data, width, ref }: { data: TicketData; width: 
 
       <div style={rule} />
       <div>Subtotal: {money.formatPlain(data.subtotal)}</div>
+      {data.zeroBase ? <div>Base IVA 0%: {money.formatPlain(data.zeroBase)}</div> : null}
       <div>IVA: {money.formatPlain(data.tax)}</div>
       <div style={{ fontSize: "1.25em", fontWeight: 700 }}>TOTAL: {money.formatPlain(data.total)}</div>
       {data.paid > 0 && <div>Pagado: {money.formatPlain(data.paid)}</div>}

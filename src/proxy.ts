@@ -1,11 +1,12 @@
 import { convexAuthNextjsMiddleware, createRouteMatcher, nextjsMiddlewareRedirect } from "@convex-dev/auth/nextjs/server";
 
-const isPublicPage = createRouteMatcher(["/login"]);
+// La invitación se abre con o sin sesión
+const isPublicPage = createRouteMatcher(["/login", "/invitacion"]);
 
 export default convexAuthNextjsMiddleware(async (request, { convexAuth }) => {
   const isAuth = await convexAuth.isAuthenticated();
 
-  if (isPublicPage(request) && isAuth) {
+  if (request.nextUrl.pathname === "/login" && isAuth) {
     return nextjsMiddlewareRedirect(request, "/inicio");
   }
 

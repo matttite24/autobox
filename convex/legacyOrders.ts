@@ -1,4 +1,5 @@
 /** Órdenes del sistema anterior. Solo se consultan: nada aquí toca stock, caja, numeración ni facturación. */
+import { searchMatcher } from "./lib/searchText";
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type QueryCtx } from "./_generated/server";
@@ -96,14 +97,43 @@ export const dateVehicles = mutation({
   },
 });
 
-/** Todo el historial: solo se pide al buscar texto o al importar. */
+const searchText = (o: Doc<"legacy_orders">) =>
+  // Permite buscar por repuesto, servicio o nota sin mandar el detalle completo
+  [o.number, o.customerName, o.vehicleName, o.plate, ...o.items.map((i) => i.name), o.reason, o.notes].filter(Boolean).join(" ");
+
+/** Búsqueda por texto: recorre el historial aquí y envía solo la página que se ve. */
+export const search = query({
+  args: {
+    orgId: v.id("organizations"),
+    term: v.string(),
+    closed: v.optional(v.boolean()),
+    from: v.optional(v.number()),
+    to: v.optional(v.number()),
+    page: v.number(),
+    size: v.number(),
+  },
+  handler: async (ctx, { orgId, term, closed, from, to, page, size }) => {
+    await requireOrgAccess(ctx, orgId);
+    const orders = await ctx.db
+      .query("legacy_orders")
+      .withIndex("by_org_date", (q) => q.eq("orgId", orgId).gte("date", from ?? 0).lt("date", to ?? Number.MAX_SAFE_INTEGER))
+      .order("desc")
+      .take(MAX);
+    const matches = searchMatcher(term);
+    const found = orders.filter((o) => (closed === undefined || o.closed === closed) && matches(searchText(o), o.plate));
+    const pageSize = Math.min(Math.max(Math.floor(size), 1), 100);
+    const skip = (Math.max(Math.floor(page), 1) - 1) * pageSize;
+    return { rows: found.slice(skip, skip + pageSize).map(row), total: found.length };
+  },
+});
+
+/** Todo el historial: solo se pide al importar, para no repetir órdenes. */
 export const list = query({
   args: { orgId: v.id("organizations") },
   handler: async (ctx, { orgId }) => {
     await requireOrgAccess(ctx, orgId);
     const orders = await ctx.db.query("legacy_orders").withIndex("by_org_date", (q) => q.eq("orgId", orgId)).order("desc").take(MAX);
-    // `search` permite buscar por repuesto, servicio o nota sin mandar el detalle completo
-    return orders.map((o) => ({ ...row(o), search: [o.number, o.customerName, o.vehicleName, o.plate, ...o.items.map((i) => i.name), o.reason, o.notes].filter(Boolean).join(" ") }));
+    return orders.map(row);
   },
 });
 

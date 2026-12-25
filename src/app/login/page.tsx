@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { LockPasswordIcon, Mail01Icon, UserIcon, ViewIcon, ViewOffSlashIcon } from "hugeicons-react";
 import { AuthShell } from "@/components/auth/auth-shell";
@@ -15,11 +15,13 @@ type Mode = "login" | "register";
 
 const MIN_PASSWORD = 8;
 
-export default function LoginPage() {
+function LoginPage() {
   const { signIn } = useAuthActions();
   const router = useRouter();
+  const invitation = useSearchParams().get("invitacion");
+  const back = invitation ? `/invitacion?token=${encodeURIComponent(invitation)}` : null;
 
-  const [mode, setMode] = useState<Mode>("login");
+  const [mode, setMode] = useState<Mode>(invitation ? "register" : "login");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -42,10 +44,10 @@ export default function LoginPage() {
     try {
       if (isRegister) {
         await signIn("password", { ...credentials, name: name.trim(), flow: "signUp" });
-        router.push("/onboarding");
+        router.push(back ?? "/onboarding");
       } else {
         await signIn("password", { ...credentials, flow: "signIn" });
-        router.push("/inicio");
+        router.push(back ?? "/inicio");
       }
     } catch {
       // En producción Convex no envía el motivo al navegador: el mensaje cubre los casos posibles
@@ -164,5 +166,13 @@ export default function LoginPage() {
         </p>
       </div>
     </AuthShell>
+  );
+}
+
+export default function LoginPageWrapper() {
+  return (
+    <Suspense>
+      <LoginPage />
+    </Suspense>
   );
 }

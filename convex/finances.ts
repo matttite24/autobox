@@ -1,8 +1,9 @@
+import { logActivity } from "./lib/activity";
 import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
-import { requireOrgAccess, requireDocAccess } from "./access";
+import { isManager, requireDocAccess, requireManager, requireManagerDoc, requireOrgAccess } from "./access";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { recalcPayment } from "./payroll";
 import { assertCashAvailable, cashBalance, sessionMovements } from "./lib/cash";
@@ -119,18 +120,20 @@ async function recordMovement(
 
   const duplicate = await ctx.db
     .query("finance_transactions")
-    .withIndex("by_org_and_sourceModule", (q) => q.eq("orgId", args.orgId).eq("sourceModule", args.sourceModule))
-    .filter((q) => q.and(
-      q.eq(q.field("paymentId"), args.paymentId),
-      q.eq(q.field("sourceId"), args.sourceId),
-      q.eq(q.field("status"), "Confirmada"),
-      q.eq(q.field("description"), args.description),
-      q.eq(q.field("amount"), storedAmount),
-      q.eq(q.field("confirmedAt"), args.confirmedAt),
-      q.eq(q.field("source"), args.source)
-    ))
+    .withIndex("by_org_and_sourceId_and_paymentId", (q) => q.eq("orgId", args.orgId).eq("sourceId", args.sourceId).eq("paymentId", args.paymentId))
     .collect()
-    .then((rows) => rows.find(isLiveTransaction));
+    .then((rows) =>
+      rows.find(
+        (row) =>
+          row.sourceModule === args.sourceModule &&
+          row.status === "Confirmada" &&
+          row.description === args.description &&
+          row.amount === storedAmount &&
+          row.confirmedAt === args.confirmedAt &&
+          row.source === args.source &&
+          isLiveTransaction(row),
+      ),
+    );
 
   if (duplicate) {
     return duplicate._id;
@@ -295,7 +298,8 @@ export const liquidatePaymentNetwork = mutation({
     confirmedAt: v.number(),
   },
   handler: async (ctx, args) => {
-    await requireOrgAccess(ctx, args.orgId);
+    await requireManager(ctx, args.orgId, "Solo el propietario o un administrador puede liquidar una red de cobro.");
+    await logActivity(ctx, { orgId: args.orgId, area: "caja", text: `Liquidación de red de cobro por ${money.format(args.amount)}` });
     return await recordPaymentNetworkLiquidation(ctx, args);
   },
 });
@@ -407,7 +411,7 @@ export const reverseTransaction = internalMutation({
 export const annulMovement = mutation({
   args: { transactionId: v.id("finance_transactions") },
   handler: async (ctx, args): Promise<Id<"finance_transactions">> => {
-    const { doc: tx } = await requireDocAccess(ctx, "finance_transactions", args.transactionId);
+    const { doc: tx } = await requireManagerDoc(ctx, "finance_transactions", args.transactionId, "Solo el propietario o un administrador puede anular movimientos.");
     if (tx.sourceModule && ["ordenes", "ventas", "compras"].includes(tx.sourceModule)) {
       throw new ConvexError(`Este movimiento viene de ${tx.sourceModule}: quita el pago desde ese documento.`);
     }
@@ -435,6 +439,10 @@ export const annulMovement = mutation({
         }
       }
     }
+    await logActivity(ctx, {
+      orgId: tx.orgId, area: tx.kind === "Anticipo" ? "nomina" : "caja", refId: String(tx._id),
+      text: `Movimiento anulado: ${tx.description} (${money.format(tx.amount)})`,
+    });
     return await ctx.runMutation(internal.finances.reverseTransaction, args);
   },
 });
@@ -450,7 +458,8 @@ export const getDashboard = query({
     to: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    await requireOrgAccess(ctx, args.orgId);
+    const access = await requireOrgAccess(ctx, args.orgId);
+    const manager = isManager(access);
     const [session, manualTransactions, banks, paymentNetworks] = await Promise.all([
       ctx.db
         .query("cash_sessions")
@@ -498,10 +507,11 @@ export const getDashboard = query({
           flow: tx.flow,
           method: tx.method,
           amount: tx.amount,
-          description: tx.description,
+          // Un miembro ve que salió dinero para el personal (la caja debe cuadrar), no para quién
+          description: !manager && (tx.sourceModule === "nomina" || tx.kind === "Anticipo" || tx.workerId) ? "Pago al personal" : tx.description,
           source: tx.source,
           sourceModule: tx.sourceModule ?? "manual",
-          sourceId: tx.sourceId,
+          sourceId: !manager && tx.sourceModule === "nomina" ? undefined : tx.sourceId,
           // Fondo de apertura o retiro de cierre: mueve la caja, pero no es ingreso ni gasto del taller
           bookkeeping: isCashBookkeeping(tx),
           bankId: tx.bankId ? String(tx.bankId) : undefined,
@@ -625,6 +635,7 @@ export const openCashSession = mutation({
       });
     }
 
+    await logActivity(ctx, { orgId: args.orgId, area: "caja", refId: String(sessionId), text: `Caja abierta con ${money.format(openingAmount)}` });
     return sessionId;
   },
 });
@@ -639,7 +650,7 @@ export const closeCashSession = mutation({
     notes: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    await requireOrgAccess(ctx, args.orgId);
+    await requireManager(ctx, args.orgId, "Solo el propietario o un administrador puede cerrar la caja.");
     const session = await ctx.db
       .query("cash_sessions")
       .withIndex("by_org_and_status", (q) => q.eq("orgId", args.orgId).eq("status", "open"))
@@ -703,6 +714,10 @@ export const closeCashSession = mutation({
       closingNotes: args.notes?.trim() || undefined,
       status: "closed",
     });
+    await logActivity(ctx, {
+      orgId: args.orgId, area: "caja", refId: String(session._id),
+      text: `Caja cerrada con ${money.format(closingAmount)}${difference ? ` (${difference > 0 ? "sobrante" : "faltante"} de ${money.format(Math.abs(difference))})` : ""}`,
+    });
     return session._id;
   },
 });
@@ -733,8 +748,11 @@ export const createTransaction = mutation({
     confirmedAt: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    await requireOrgAccess(ctx, args.orgId);
-    if (args.amount <= 0) throw new ConvexError("El monto debe ser mayor a cero.");
+    const access = await requireOrgAccess(ctx, args.orgId);
+    if (!isManager(access) && (args.kind === "Anticipo" || args.kind === "Liquidación" || args.workerId)) {
+      throw new ConvexError("Solo el propietario o un administrador puede registrar anticipos y liquidaciones.");
+    }
+    if (!(args.amount > 0)) throw new ConvexError("El monto debe ser mayor a cero.");
     if (!args.description.trim()) throw new ConvexError("Escribe una descripción.");
     if (args.kind === "Anticipo" && !args.workerId) {
       throw new ConvexError("Selecciona el trabajador del anticipo.");
@@ -782,6 +800,11 @@ export const createTransaction = mutation({
       createdAt: now,
       updatedAt: now,
       status: "Confirmada",
+    });
+
+    await logActivity(ctx, {
+      orgId: args.orgId, area: args.kind === "Anticipo" ? "nomina" : "caja", refId: String(txId),
+      text: `${args.kind} (${args.flow === "Ingreso" ? "entrada" : "salida"}) de ${money.format(amount)} en ${args.method.toLowerCase()}: ${args.description.trim()}`,
     });
 
     if (args.kind === "Anticipo" && args.workerId) {

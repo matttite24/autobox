@@ -11,7 +11,6 @@ import { Calendar01Icon, Cancel01Icon } from "hugeicons-react";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import * as money from "@convex/lib/money";
-import { searchMatcher } from "@convex/lib/searchText";
 import { AppHeader } from "@/components/app-header";
 import { ImportLegacyDialog } from "@/components/ordenes/import-legacy-dialog";
 import { LegacyOrderSheet } from "@/components/ordenes/legacy-order-sheet";
@@ -76,24 +75,18 @@ export function LegacyOrderList({ origin }: { origin: ReactNode }) {
     [summary, from, to, closed],
   );
 
-  // Buscar texto es lo único que descarga todo el historial; después se filtra aquí sin volver a leer
-  const all = useQuery(api.legacyOrders.list, orgId && term ? { orgId } : "skip");
-  const found = useMemo(() => {
-    if (!term) return undefined;
-    const matches = searchMatcher(term);
-    return all?.filter(
-      (o) =>
-        (closed === undefined || o.closed === closed) && (!from || o.date >= from) && (!to || o.date < to) && matches(o.search, o.plate),
-    );
-  }, [all, term, closed, from, to]);
+  // La búsqueda por texto se resuelve en el servidor: la página pedida y cuántas coinciden
+  const wantedKey = JSON.stringify([term, state, from, to, pageSize]);
+  const wanted = pageState.key === wantedKey ? pageState.page : 1;
+  const found = useStableQuery(api.legacyOrders.search, orgId && term ? { orgId, term, closed, from, to, page: wanted, size: pageSize } : "skip");
 
-  const total = (term ? found?.length : counted) ?? 0;
+  const total = (term ? found?.total : counted) ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  const key = JSON.stringify([term, state, from, to, pageSize]);
-  const page = Math.min(pageState.key === key ? pageState.page : 1, totalPages);
-  const setPage = (next: number) => setPageState({ key, page: next });
+  // Mientras llega el total de la búsqueda no se recorta la página pedida
+  const page = term && !found ? wanted : Math.min(wanted, totalPages);
+  const setPage = (next: number) => setPageState({ key: wantedKey, page: next });
   const paged = useStableQuery(api.legacyOrders.page, orgId && !term ? { orgId, closed, from, to, page, size: pageSize } : "skip");
-  const visible = term ? found?.slice((page - 1) * pageSize, page * pageSize) : paged;
+  const visible = term ? found?.rows : paged;
 
   const filtering = Boolean(term || state !== "Todas" || year || dateRange?.from);
   const clear = () => { setSearch(""); setState("Todas"); setYear(0); setDateRange(undefined); };

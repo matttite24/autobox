@@ -121,7 +121,7 @@ function methodLabel(method: PaymentMethod | "Banco") {
 }
 
 export default function FinanzasPage() {
-  const { orgId } = useOrg();
+  const { orgId, isManager } = useOrg();
   const router = useRouter();
   const searchParams = useSearchParams();
   const [search, setSearch] = useState("");
@@ -496,7 +496,7 @@ export default function FinanzasPage() {
             >
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <p className="text-xs uppercase tracking-[0.24em] text-muted-foreground">Caja diaria</p>
-                <Button
+                {(isManager || !cashSessionState.open) && <Button
                   variant={cashSessionState.open ? "destructive" : "default"}
                   size="sm"
                   className="shrink-0"
@@ -509,7 +509,7 @@ export default function FinanzasPage() {
                     {cashSessionState.open ? "Cerrar caja" : "Abrir caja"}
                   </span>
                   <span className="sm:hidden">{cashSessionState.open ? "Cerrar" : "Abrir"}</span>
-                </Button>
+                </Button>}
               </div>
               {cashSessionState.openingDate ? (
                 <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
@@ -880,7 +880,7 @@ export default function FinanzasPage() {
                 <SelectField
                   id="movementMode"
                   value={movementMode}
-                  options={[{ value: "Egreso", label: "Egreso" }, { value: "Anticipo", label: "Anticipo" }, { value: "Ingreso", label: "Ingreso" }, { value: "Liquidación", label: "Liquidación" }]}
+                  options={[{ value: "Egreso", label: "Egreso" }, { value: "Anticipo", label: "Anticipo" }, { value: "Ingreso", label: "Ingreso" }, { value: "Liquidación", label: "Liquidación" }].filter((option) => isManager || option.value === "Egreso" || option.value === "Ingreso")}
                   onChange={(next) => setMovementMode(next as "Egreso" | "Ingreso" | "Anticipo" | "Liquidación")}
                 />
               </div>

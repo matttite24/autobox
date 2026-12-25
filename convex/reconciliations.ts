@@ -1,8 +1,10 @@
 import { ConvexError, v } from "convex/values";
 import { mutation, query, type QueryCtx } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
-import { requireDocAccess, requireOrgAccess } from "./access";
+import { requireManager, requireManagerDoc } from "./access";
 import * as money from "./lib/money";
+
+const RECONCILE_ONLY = "La conciliación es solo para el propietario y los administradores.";
 
 /**
  * Movimientos que se concilian en un mes: los del banco hasta fin de mes que no estén ya conciliados en otro.
@@ -44,7 +46,7 @@ function summarize(reconciliation: Doc<"bank_reconciliations">, items: Doc<"fina
 export const list = query({
   args: { orgId: v.id("organizations") },
   handler: async (ctx, args) => {
-    await requireOrgAccess(ctx, args.orgId);
+    await requireManager(ctx, args.orgId, RECONCILE_ONLY);
     const rows = await ctx.db.query("bank_reconciliations").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).collect();
     const result = await Promise.all(
       rows.map(async (row) => ({
@@ -60,7 +62,7 @@ export const list = query({
 export const get = query({
   args: { id: v.id("bank_reconciliations") },
   handler: async (ctx, args) => {
-    const { doc } = await requireDocAccess(ctx, "bank_reconciliations", args.id);
+    const { doc } = await requireManagerDoc(ctx, "bank_reconciliations", args.id, RECONCILE_ONLY);
     const items = await itemsOf(ctx, doc);
     const bank = await ctx.db.get(doc.bankId);
     return {
@@ -88,7 +90,7 @@ export const get = query({
 export const suggestedOpening = query({
   args: { bankId: v.id("banks"), from: v.number() },
   handler: async (ctx, args) => {
-    const { doc: bank } = await requireDocAccess(ctx, "banks", args.bankId);
+    const { doc: bank } = await requireManagerDoc(ctx, "banks", args.bankId, RECONCILE_ONLY);
     const previous = (
       await ctx.db.query("bank_reconciliations").withIndex("by_bank_period", (q) => q.eq("bankId", args.bankId)).collect()
     )
@@ -117,7 +119,7 @@ export const create = mutation({
     closingBalance: v.number(),
   },
   handler: async (ctx, args) => {
-    const { doc: bank } = await requireDocAccess(ctx, "banks", args.bankId);
+    const { doc: bank } = await requireManagerDoc(ctx, "banks", args.bankId, RECONCILE_ONLY);
     if (args.month < 1 || args.month > 12 || args.from >= args.to) throw new ConvexError("Mes no válido.");
     const existing = await ctx.db
       .query("bank_reconciliations")
@@ -138,7 +140,7 @@ export const create = mutation({
 });
 
 async function requireOpen(ctx: QueryCtx, id: Doc<"bank_reconciliations">["_id"]) {
-  const { doc } = await requireDocAccess(ctx, "bank_reconciliations", id);
+  const { doc } = await requireManagerDoc(ctx, "bank_reconciliations", id, RECONCILE_ONLY);
   if (doc.status === "Cerrada") throw new ConvexError("La conciliación está cerrada. Reábrela para cambiarla.");
   return doc;
 }
@@ -184,7 +186,7 @@ export const close = mutation({
 export const reopen = mutation({
   args: { id: v.id("bank_reconciliations") },
   handler: async (ctx, args) => {
-    const { doc } = await requireDocAccess(ctx, "bank_reconciliations", args.id);
+    const { doc } = await requireManagerDoc(ctx, "bank_reconciliations", args.id, RECONCILE_ONLY);
     await ctx.db.patch(doc._id, { status: "Abierta", closedAt: undefined, updatedAt: Date.now() });
   },
 });

@@ -1,11 +1,14 @@
+import { logActivity } from "./lib/activity";
 import { mutation, query, type MutationCtx } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
-import { Id } from "./_generated/dataModel";
-import { requireOrgAccess, requireDocAccess } from "./access";
+import { Id, type Doc } from "./_generated/dataModel";
+import { requireManager, requireManagerDoc } from "./access";
 import * as money from "./lib/money";
 import { internal } from "./_generated/api";
 import { hasRole } from "./lib/roles";
 import { assertCashAvailable } from "./lib/cash";
+
+const PAYROLL_ONLY = "La nómina es solo para el propietario y los administradores.";
 
 const MONTHS = [
   "Enero",
@@ -115,7 +118,7 @@ async function createPaymentForWorker(
 export const listRuns = query({
   args: { orgId: v.id("organizations"), year: v.optional(v.number()), status: v.optional(v.union(v.literal("Borrador"), v.literal("Confirmado"), v.literal("Pagado"), v.literal("Anulado"))) },
   handler: async (ctx, args) => {
-    await requireOrgAccess(ctx, args.orgId);
+    await requireManager(ctx, args.orgId, PAYROLL_ONLY);
     let runs = [];
     if (args.year) {
       runs = await ctx.db.query("payroll_runs")
@@ -136,7 +139,7 @@ export const listRuns = query({
 export const getRunDetails = query({
   args: { runId: v.id("payroll_runs") },
   handler: async (ctx, args) => {
-    const { doc: run } = await requireDocAccess(ctx, "payroll_runs", args.runId);
+    const { doc: run } = await requireManagerDoc(ctx, "payroll_runs", args.runId, PAYROLL_ONLY);
     if (!run) return null;
     const [payments, adjustments, advances, banks] = await Promise.all([
       ctx.db.query("payroll_payments").withIndex("by_runId", (q) => q.eq("runId", args.runId)).collect(),
@@ -171,10 +174,16 @@ export const getRunDetails = query({
   },
 });
 
+const logPayroll = (ctx: MutationCtx, run: Pick<Doc<"payroll_runs">, "_id" | "orgId" | "name">, text: string) =>
+  logActivity(ctx, { orgId: run.orgId, area: "nomina", refId: String(run._id), label: run.name, text });
+
 export const createRun = mutation({
   args: { orgId: v.id("organizations"), periodYear: v.number(), periodMonth: v.number() },
   handler: async (ctx, args) => {
-    await requireOrgAccess(ctx, args.orgId);
+    await requireManager(ctx, args.orgId, PAYROLL_ONLY);
+    if (!Number.isInteger(args.periodMonth) || args.periodMonth < 1 || args.periodMonth > 12 || !Number.isInteger(args.periodYear)) {
+      throw new ConvexError("Período no válido.");
+    }
     const existing = await ctx.db
       .query("payroll_runs")
       .withIndex("by_org_and_periodYear_and_periodMonth", (q) => q.eq("orgId", args.orgId).eq("periodYear", args.periodYear).eq("periodMonth", args.periodMonth))
@@ -204,6 +213,7 @@ export const createRun = mutation({
       await createPaymentForWorker(ctx, run, worker._id);
     }
     await recalcRun(ctx, runId);
+    await logPayroll(ctx, { _id: runId, orgId: args.orgId, name: `Nómina ${MONTHS[args.periodMonth - 1]} ${args.periodYear}` }, `Lote creado con ${workers.length} trabajador(es)`);
     return runId;
   },
 });
@@ -211,11 +221,12 @@ export const createRun = mutation({
 export const addWorker = mutation({
   args: { runId: v.id("payroll_runs"), workerId: v.id("clients") },
   handler: async (ctx, args) => {
-    const { doc: run } = await requireDocAccess(ctx, "payroll_runs", args.runId);
+    const { doc: run } = await requireManagerDoc(ctx, "payroll_runs", args.runId, PAYROLL_ONLY);
     if (!run) throw new ConvexError("Lote no encontrado.");
     if (run.status !== "Borrador") throw new ConvexError("Solo se puede agregar trabajadores en borrador.");
     const id = await createPaymentForWorker(ctx, { _id: run._id, orgId: run.orgId }, args.workerId);
     await recalcRun(ctx, run._id);
+    await logPayroll(ctx, run, `Se agregó a ${(await ctx.db.get(args.workerId))?.name ?? "un trabajador"}`);
     return id;
   },
 });
@@ -227,7 +238,7 @@ export const toggleAdvanceSelection = mutation({
     selected: v.boolean(),
   },
   handler: async (ctx, args) => {
-    const { doc: payment } = await requireDocAccess(ctx, "payroll_payments", args.paymentId);
+    const { doc: payment } = await requireManagerDoc(ctx, "payroll_payments", args.paymentId, PAYROLL_ONLY);
     if (!payment) throw new ConvexError("Pago no encontrado.");
     const run = await ctx.db.get(payment.runId);
     if (!run || run.status !== "Borrador") throw new ConvexError("Solo se puede editar en borrador.");
@@ -265,7 +276,7 @@ export const toggleAdvanceSelection = mutation({
 export const removePayment = mutation({
   args: { paymentId: v.id("payroll_payments") },
   handler: async (ctx, args) => {
-    const { doc: payment } = await requireDocAccess(ctx, "payroll_payments", args.paymentId);
+    const { doc: payment } = await requireManagerDoc(ctx, "payroll_payments", args.paymentId, PAYROLL_ONLY);
     if (!payment) throw new ConvexError("Pago no encontrado.");
     const run = await ctx.db.get(payment.runId);
     if (!run || run.status !== "Borrador") throw new ConvexError("Solo se puede quitar trabajadores en borrador.");
@@ -275,19 +286,21 @@ export const removePayment = mutation({
     for (const link of links) await ctx.db.delete(link._id);
     await ctx.db.delete(payment._id);
     await recalcRun(ctx, run._id);
+    await logPayroll(ctx, run, `Se quitó a ${payment.workerName}`);
   },
 });
 
 export const updatePayment = mutation({
   args: { paymentId: v.id("payroll_payments"), salaryAmount: v.number(), notes: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const { doc: payment } = await requireDocAccess(ctx, "payroll_payments", args.paymentId);
+    const { doc: payment } = await requireManagerDoc(ctx, "payroll_payments", args.paymentId, PAYROLL_ONLY);
     if (!payment) throw new ConvexError("Pago no encontrado.");
     const run = await ctx.db.get(payment.runId);
     if (!run || run.status !== "Borrador") throw new ConvexError("Solo se puede editar en borrador.");
     if (!(args.salaryAmount >= 0)) throw new ConvexError("El sueldo no puede ser negativo.");
     await ctx.db.patch(payment._id, { salaryAmount: roundMoney(args.salaryAmount), notes: args.notes, updatedAt: Date.now() });
     await recalcPayment(ctx, payment._id);
+    if (roundMoney(args.salaryAmount) !== payment.salaryAmount) await logPayroll(ctx, run, `Sueldo de ${payment.workerName}: ${money.format(payment.salaryAmount)} → ${money.format(args.salaryAmount)}`);
   },
 });
 
@@ -295,7 +308,7 @@ export const addAdjustment = mutation({
   args: { paymentId: v.id("payroll_payments"), kind: v.union(v.literal("Ingreso"), v.literal("Descuento")), concept: v.string(), amount: v.number(), notes: v.optional(v.string()) },
   handler: async (ctx, args) => {
     if (args.amount <= 0) throw new ConvexError("El monto debe ser mayor a cero.");
-    const { doc: payment } = await requireDocAccess(ctx, "payroll_payments", args.paymentId);
+    const { doc: payment } = await requireManagerDoc(ctx, "payroll_payments", args.paymentId, PAYROLL_ONLY);
     if (!payment) throw new ConvexError("Pago no encontrado.");
     const run = await ctx.db.get(payment.runId);
     if (!run || run.status !== "Borrador") throw new ConvexError("Solo se puede editar en borrador.");
@@ -311,25 +324,27 @@ export const addAdjustment = mutation({
       updatedAt: Date.now(),
     });
     await recalcPayment(ctx, payment._id);
+    await logPayroll(ctx, run, `${args.kind} de ${money.format(args.amount)} a ${payment.workerName}: ${args.concept.trim()}`);
   },
 });
 
 export const deleteAdjustment = mutation({
   args: { adjustmentId: v.id("payroll_adjustments") },
   handler: async (ctx, args) => {
-    const { doc: adjustment } = await requireDocAccess(ctx, "payroll_adjustments", args.adjustmentId);
+    const { doc: adjustment } = await requireManagerDoc(ctx, "payroll_adjustments", args.adjustmentId, PAYROLL_ONLY);
     if (!adjustment) return;
     const run = await ctx.db.get(adjustment.runId);
     if (!run || run.status !== "Borrador") throw new ConvexError("Solo se puede editar en borrador.");
     await ctx.db.delete(adjustment._id);
     await recalcPayment(ctx, adjustment.paymentId);
+    await logPayroll(ctx, run, `Se quitó el ${adjustment.kind.toLowerCase()} «${adjustment.concept}» de ${money.format(adjustment.amount)}`);
   },
 });
 
 export const confirmRun = mutation({
   args: { runId: v.id("payroll_runs") },
   handler: async (ctx, args) => {
-    const { doc: run } = await requireDocAccess(ctx, "payroll_runs", args.runId);
+    const { doc: run } = await requireManagerDoc(ctx, "payroll_runs", args.runId, PAYROLL_ONLY);
     if (!run) throw new ConvexError("Lote no encontrado.");
     if (run.status !== "Borrador") throw new ConvexError("Solo se puede confirmar un borrador.");
     const payments = await ctx.db.query("payroll_payments").withIndex("by_runId", (q) => q.eq("runId", run._id)).collect();
@@ -360,6 +375,7 @@ export const confirmRun = mutation({
     }
     await ctx.db.patch(run._id, { status: "Confirmado", confirmedAt: Date.now(), updatedAt: Date.now() });
     await recalcRun(ctx, run._id);
+    await logPayroll(ctx, run, "Lote confirmado");
   },
 });
 
@@ -372,7 +388,7 @@ export const payPayment = mutation({
     paidAt: v.number(),
   },
   handler: async (ctx, args) => {
-    const { doc: payment } = await requireDocAccess(ctx, "payroll_payments", args.paymentId);
+    const { doc: payment } = await requireManagerDoc(ctx, "payroll_payments", args.paymentId, PAYROLL_ONLY);
     if (!payment) throw new ConvexError("Pago no encontrado.");
     const run = await ctx.db.get(payment.runId);
     if (!run || run.status !== "Confirmado") throw new ConvexError("Solo se puede pagar un lote confirmado.");
@@ -436,16 +452,18 @@ export const payPayment = mutation({
     if (payments.every((item) => item._id === payment._id || item.status === "Pagado")) {
       await ctx.db.patch(run._id, { status: "Pagado", updatedAt: Date.now() });
     }
+    await logPayroll(ctx, run, `Pagado a ${payment.workerName}: ${money.format(payment.netAmount)} (${args.method})`);
   },
 });
 
 export const undoPaidPayment = mutation({
   args: { paymentId: v.id("payroll_payments") },
   handler: async (ctx, args) => {
-    const { doc: payment } = await requireDocAccess(ctx, "payroll_payments", args.paymentId);
+    const { doc: payment } = await requireManagerDoc(ctx, "payroll_payments", args.paymentId, PAYROLL_ONLY);
     if (!payment) throw new ConvexError("Pago no encontrado.");
     const run = await ctx.db.get(payment.runId);
-    if (!run || run.status !== "Confirmado") throw new ConvexError("No se puede anular pagos de un lote cerrado.");
+    // Al pagar el último, el lote queda «Pagado»: revertir un pago lo devuelve a «Confirmado»
+    if (!run || (run.status !== "Confirmado" && run.status !== "Pagado")) throw new ConvexError("No se puede anular pagos de un lote anulado o en borrador.");
     if (payment.status !== "Pagado") throw new ConvexError("El pago no está pagado.");
     if (payment.financeTransactionId) {
       const tx = await ctx.db.get(payment.financeTransactionId);
@@ -469,6 +487,7 @@ export const undoPaidPayment = mutation({
         updatedAt: Date.now(),
       });
     }
+    if (run.status === "Pagado") await ctx.db.patch(run._id, { status: "Confirmado", updatedAt: Date.now() });
     await ctx.db.patch(payment._id, {
       status: "Confirmado",
       paidAt: undefined,
@@ -478,13 +497,14 @@ export const undoPaidPayment = mutation({
       financeTransactionId: undefined,
       updatedAt: Date.now(),
     });
+    await logPayroll(ctx, run, `Se revirtió el pago a ${payment.workerName} (${money.format(payment.netAmount)})`);
   },
 });
 
 export const annulRun = mutation({
   args: { runId: v.id("payroll_runs"), reason: v.string() },
   handler: async (ctx, args) => {
-    const { doc: run } = await requireDocAccess(ctx, "payroll_runs", args.runId);
+    const { doc: run } = await requireManagerDoc(ctx, "payroll_runs", args.runId, PAYROLL_ONLY);
     if (!run) throw new ConvexError("Lote no encontrado.");
     if (run.status === "Pagado") throw new ConvexError("No se puede anular un lote pagado.");
     if (!args.reason.trim()) throw new ConvexError("El motivo es obligatorio.");
@@ -503,5 +523,6 @@ export const annulRun = mutation({
     for (const payment of payments) await ctx.db.patch(payment._id, { status: "Anulado", updatedAt: Date.now() });
     for (const link of advanceLinks) await ctx.db.delete(link._id);
     await ctx.db.patch(run._id, { status: "Anulado", annulReason: args.reason.trim(), annulledAt: Date.now(), updatedAt: Date.now() });
+    await logPayroll(ctx, run, `Lote anulado: ${args.reason.trim()}`);
   },
 });

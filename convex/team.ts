@@ -1,17 +1,11 @@
 import { query, mutation } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
-import { requireOrgAccess } from "./access";
-import { normalizeEmail } from "./lib/invitations";
+import { requireManager, requireOrgAccess } from "./access";
+import { hashInvitationToken, INVITATION_DAYS, newInvitationToken, normalizeEmail } from "./lib/invitations";
 
 const roleValidator = v.union(v.literal("admin"), v.literal("member"));
 
-async function requireManager(ctx: Parameters<typeof requireOrgAccess>[0], orgId: Parameters<typeof requireOrgAccess>[1]) {
-  const access = await requireOrgAccess(ctx, orgId);
-  if (access.membership.role === "member") {
-    throw new ConvexError("No tienes permisos para administrar el equipo");
-  }
-  return access;
-}
+const TEAM_ONLY = "No tienes permisos para administrar el equipo";
 
 export const listMembers = query({
   args: { orgId: v.id("organizations") },
@@ -41,23 +35,23 @@ export const listMembers = query({
 export const listInvitations = query({
   args: { orgId: v.id("organizations") },
   handler: async (ctx, args) => {
-    await requireManager(ctx, args.orgId);
+    await requireManager(ctx, args.orgId, TEAM_ONLY);
     const rows = await ctx.db
       .query("invitations")
       .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
       .collect();
-    return rows.map((i) => ({ _id: i._id, email: i.email, role: i.role, createdAt: i.createdAt }));
+    return rows.map((i) => ({ _id: i._id, email: i.email, role: i.role, createdAt: i.createdAt, expiresAt: i.tokenHash ? i.expiresAt : undefined }));
   },
 });
 
 /**
- * Si el correo ya tiene cuenta, lo agrega al taller de inmediato; si no, deja una invitación
- * que podrá aceptar al registrarse con ese correo.
+ * Crea una invitación y devuelve la clave de su enlace, que solo se entrega aquí. Nadie entra al taller sin ese
+ * enlace y sin iniciar sesión con el correo invitado. Volver a invitar el mismo correo cambia el enlace.
  */
 export const invite = mutation({
   args: { orgId: v.id("organizations"), email: v.string(), role: roleValidator },
   handler: async (ctx, args) => {
-    const { userId, membership } = await requireManager(ctx, args.orgId);
+    const { userId, membership } = await requireManager(ctx, args.orgId, TEAM_ONLY);
     if (args.role === "admin" && membership.role !== "owner") {
       throw new ConvexError("Solo el propietario puede invitar administradores");
     }
@@ -71,39 +65,33 @@ export const invite = mutation({
       .query("users")
       .withIndex("email", (q) => q.eq("email", email))
       .first();
-
     if (user) {
       const existing = await ctx.db
         .query("memberships")
         .withIndex("by_user_org", (q) => q.eq("userId", user._id).eq("orgId", args.orgId))
         .first();
       if (existing) throw new ConvexError("Esa persona ya es parte del taller");
-      await ctx.db.insert("memberships", { userId: user._id, orgId: args.orgId, role: args.role });
-      // Si quedaba una invitación sin usar (creó su propio taller), ya no hace falta
-      const stale = await ctx.db
-        .query("invitations")
-        .withIndex("by_org_and_email", (q) => q.eq("orgId", args.orgId).eq("email", email))
-        .first();
-      if (stale) await ctx.db.delete(stale._id);
-      return { status: "added" as const };
     }
 
+    const token = newInvitationToken();
+    const now = Date.now();
+    const invitation = {
+      role: args.role,
+      invitedBy: userId,
+      tokenHash: await hashInvitationToken(token),
+      expiresAt: now + INVITATION_DAYS * 24 * 60 * 60 * 1000,
+    };
     const pending = await ctx.db
       .query("invitations")
       .withIndex("by_org_and_email", (q) => q.eq("orgId", args.orgId).eq("email", email))
       .first();
-    if (pending) {
-      await ctx.db.patch(pending._id, { role: args.role });
-    } else {
-      await ctx.db.insert("invitations", {
-        orgId: args.orgId,
-        email,
-        role: args.role,
-        invitedBy: userId,
-        createdAt: Date.now(),
-      });
+    // Un administrador no puede sustituir la invitación de administrador que creó el propietario
+    if (pending?.role === "admin" && membership.role !== "owner") {
+      throw new ConvexError("Solo el propietario puede cambiar esta invitación");
     }
-    return { status: "pending" as const };
+    if (pending) await ctx.db.patch(pending._id, invitation);
+    else await ctx.db.insert("invitations", { orgId: args.orgId, email, createdAt: now, ...invitation });
+    return { token };
   },
 });
 
@@ -112,7 +100,7 @@ export const revokeInvitation = mutation({
   handler: async (ctx, args) => {
     const inv = await ctx.db.get(args.invitationId);
     if (!inv) return;
-    await requireManager(ctx, inv.orgId);
+    await requireManager(ctx, inv.orgId, TEAM_ONLY);
     await ctx.db.delete(inv._id);
   },
 });

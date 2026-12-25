@@ -26,18 +26,28 @@ async function setup() {
   const orderId = await as.mutation(api.work_orders.create, {
     orgId: ids.orgId, clientId: ids.clientId, vehicleId: ids.vehicleId, symptoms: "", inspection: "",
   });
-  await as.mutation(api.work_orders.updateItems, { id: orderId, items: [line] });
+  await as.mutation(api.work_orders.changeItems, { id: orderId, change: { op: "add", item: bare } });
 
   type Method = "Efectivo" | "Tarjeta" | "Transferencia";
-  const pay = (payments: [id: string, amount: number][], method: Method = "Transferencia") =>
-    as.mutation(api.work_orders.updatePayments, {
-      id: orderId,
-      payments: payments.map(([id, amount]) => ({
-        id, amount, method, date: 1,
-        ...(method === "Transferencia" ? { bankId: ids.bankId } : {}),
-        ...(method === "Tarjeta" ? { networkId: ids.networkId } : {}),
-      })),
-    });
+  /** Deja la orden con exactamente estos cobros, quitando y registrando de uno en uno. */
+  const pay = async (payments: [id: string, amount: number][], method: Method = "Transferencia") => {
+    const current = (await t.run((ctx) => ctx.db.get(orderId)))!.payments ?? [];
+    for (const old of current) {
+      if (!payments.some(([id, amount]) => id === old.id && amount === old.amount)) {
+        await as.mutation(api.work_orders.removePayment, { id: orderId, paymentId: old.id });
+      }
+    }
+    for (const [id, amount] of payments) {
+      await as.mutation(api.work_orders.addPayment, {
+        id: orderId,
+        payment: {
+          id, amount, method, date: 1,
+          ...(method === "Transferencia" ? { bankId: ids.bankId } : {}),
+          ...(method === "Tarjeta" ? { networkId: ids.networkId } : {}),
+        },
+      });
+    }
+  };
   const bank = async () => (await t.run((ctx) => ctx.db.get(ids.bankId)))!.currentBalance;
   const network = async () => (await t.run((ctx) => ctx.db.get(ids.networkId)))!.currentBalance;
   const totals = async () => (await as.query(api.finances.getDashboard, { orgId: ids.orgId })).totals;
@@ -51,6 +61,7 @@ async function setup() {
 }
 
 const line = { id: "l", type: "service" as const, description: "Trabajo", quantity: 1, unitPrice: 100, total: 100 };
+const { total: _total, ...bare } = line;
 
 describe("quitar o anular pagos", () => {
   test("un cobro en efectivo quitado no resta dos veces en la caja", async () => {
@@ -65,7 +76,7 @@ describe("quitar o anular pagos", () => {
     const s = await setup();
     await s.pay([["p1", 50], ["p2", 50]]);
     expect(await s.bank()).toBe(100);
-    await s.as.mutation(api.work_orders.remove, { id: s.orderId });
+    await s.pay([]);
     expect(await s.bank()).toBe(0);
     expect(await s.totals()).toMatchObject({ transferencia: 0, ingresos: 0, gastos: 0 });
   });
@@ -99,9 +110,8 @@ describe("quitar o anular pagos", () => {
     expect((await s.t.run((ctx) => ctx.db.get(original._id)))!.status).toBe("Confirmada");
     await expect(s.as.mutation(internal.finances.reverseTransaction, { transactionId: original._id })).rejects.toThrow("ya fue anulado");
 
-    // Eliminar la orden no vuelve a devolver ni "devuelve la devolución"
-    await s.as.mutation(api.work_orders.remove, { id: s.orderId });
-    expect((await s.totals()).closing).toBe(before - 50);
+    // La orden ya movió dinero: no se elimina
+    await expect(s.as.mutation(api.work_orders.remove, { id: s.orderId })).rejects.toThrow("anúlala");
   });
 
   test("tras devolver efectivo de una caja cerrada se puede registrar otra vez el mismo pago", async () => {
@@ -126,8 +136,9 @@ describe("quitar o anular pagos", () => {
       };
       await ctx.db.insert("finance_transactions", { ...base, flow: "Ingreso", description: "Cobro de orden #0001", status: "Anulada" });
       await ctx.db.insert("finance_transactions", { ...base, flow: "Salida", description: "Reversa de: Cobro de orden #0001", status: "Confirmada" });
+      await ctx.db.patch(s.orderId, { payments: [{ id: "viejo", amount: 50, method: "Transferencia", bankId: s.bankId, date: 1 }] });
     });
-    await s.as.mutation(api.work_orders.remove, { id: s.orderId });
+    await s.as.mutation(api.work_orders.removePayment, { id: s.orderId, paymentId: "viejo" });
     expect(await s.bank()).toBe(0);
     expect(await s.rows()).toHaveLength(2);
   });
@@ -135,10 +146,11 @@ describe("quitar o anular pagos", () => {
   test("ventas: dos cobros iguales quitados", async () => {
     const s = await setup();
     const id: Id<"sales"> = await s.as.mutation(api.sales.create, { orgId: s.orgId, clientName: "x" });
-    await s.as.mutation(api.sales.updateItems, { id, items: [line] });
+    await s.as.mutation(api.sales.changeItems, { id, change: { op: "add", item: bare } });
     const payment = { amount: 50, method: "Transferencia" as const, bankId: s.bankId, date: 1 };
-    await s.as.mutation(api.sales.updatePayments, { id, payments: [{ id: "a", ...payment }, { id: "b", ...payment }] });
-    await s.as.mutation(api.sales.remove, { id });
+    for (const pid of ["a", "b"]) await s.as.mutation(api.sales.addPayment, { id, payment: { id: pid, ...payment } });
+    await expect(s.as.mutation(api.sales.remove, { id })).rejects.toThrow("anúlala");
+    for (const paymentId of ["a", "b"]) await s.as.mutation(api.sales.removePayment, { id, paymentId });
     expect(await s.bank()).toBe(0);
   });
 

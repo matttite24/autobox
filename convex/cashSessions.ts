@@ -1,9 +1,11 @@
 import { v } from "convex/values";
 import { query } from "./_generated/server";
-import { requireDocAccess, requireOrgAccess } from "./access";
+import { requireManager, requireManagerDoc } from "./access";
 import { sessionMovements } from "./lib/cash";
 import * as money from "./lib/money";
 import type { Doc } from "./_generated/dataModel";
+
+const CLOSINGS_ONLY = "Los cierres de caja son solo para el propietario y los administradores.";
 
 function summary(session: Doc<"cash_sessions">) {
   return {
@@ -24,7 +26,7 @@ function summary(session: Doc<"cash_sessions">) {
 export const list = query({
   args: { orgId: v.id("organizations") },
   handler: async (ctx, { orgId }) => {
-    await requireOrgAccess(ctx, orgId);
+    await requireManager(ctx, orgId, CLOSINGS_ONLY);
     const sessions = await ctx.db
       .query("cash_sessions")
       .withIndex("by_org_and_status", (q) => q.eq("orgId", orgId).eq("status", "closed"))
@@ -38,7 +40,7 @@ export const list = query({
 export const get = query({
   args: { id: v.id("cash_sessions") },
   handler: async (ctx, { id }) => {
-    const { doc: session } = await requireDocAccess(ctx, "cash_sessions", id);
+    const { doc: session } = await requireManagerDoc(ctx, "cash_sessions", id, CLOSINGS_ONLY);
     const rows = await sessionMovements(ctx, session.orgId, session._id);
     const movements = rows
       .filter((tx) => !(tx.source === "Caja diaria" && tx.sourceId !== undefined) && tx.source !== "Arqueo de caja")

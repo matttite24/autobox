@@ -1,3 +1,7 @@
+import { logActivity } from "./lib/activity";
+import { applyItemChange, itemChange, type Line } from "./lib/items";
+import { checkedPayment, isResend, paymentValidator } from "./lib/payments";
+import { docTaxRate, taxStamp, generalTaxStamp } from "./lib/taxes";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { creditDay } from "./lib/credit";
 import { ecuadorDayStart } from "./lib/dates";
@@ -7,7 +11,8 @@ import { searchMatcher } from "./lib/searchText";
 import { itemChanges, logOrder, reasonChanges, STATUS_NAMES, type LogEntry } from "./lib/orderLog";
 import { mutation, query } from "./_generated/server";
 import { internal } from "./_generated/api";
-import { requireOrgAccess, requireDocAccess } from "./access";
+import { requireOrgAccess, requireDocAccess, requireManagerDoc, isManager } from "./access";
+import { publicPerson } from "./lib/people";
 import * as money from "./lib/money";
 import { isLiveTransaction } from "./lib/transactions";
 import { MAX_ORDERS_PER_STATUS } from "./lib/limits";
@@ -47,10 +52,14 @@ async function claimVehicle(ctx: MutationCtx, vehicleId: Id<"vehicles"> | undefi
   if (vehicle && !vehicle.clientId) await ctx.db.patch(vehicle._id, { clientId, pendingOwner: undefined });
 }
 
+/** Factura emitida o en camino: la orden ya no cambia de ítems ni de cliente. */
+const invoiced = (order: Pick<Doc<"work_orders">, "facturacionStatus">) =>
+  order.facturacionStatus === "enviada" || order.facturacionStatus === "enviando";
+
 /** Subtotal, IVA, total, pagado y saldo de una orden. El IVA sale de la configuración de la organización. */
 async function getOrderTotals(
   ctx: Pick<QueryCtx, "db">,
-  order: Pick<Doc<"work_orders">, "orgId">,
+  order: Pick<Doc<"work_orders">, "orgId" | "taxRate">,
   items: { total: number }[],
   payments: { amount: number }[],
 ) {
@@ -58,7 +67,7 @@ async function getOrderTotals(
     .query("organization_settings")
     .withIndex("by_org", (q) => q.eq("orgId", order.orgId))
     .first();
-  const { subtotal, tax, total } = money.withTax(money.sum(items.map((item) => item.total)), settings?.taxRate ?? 15);
+  const { subtotal, tax, total } = money.withTax(money.sum(items.map((item) => item.total)), docTaxRate(order, settings));
   const paid = money.sum(payments.map((payment) => payment.amount));
   return { subtotal, tax, total, paid, balance: money.sub(total, paid) };
 }
@@ -80,7 +89,7 @@ type VehicleUpdate = {
  * Añade cliente, vehículo y técnico a cada orden. Los datos repetidos (el mismo cliente en varias órdenes)
  * se leen una sola vez por consulta.
  */
-async function withDetails(ctx: QueryCtx, orders: Doc<"work_orders">[]) {
+async function withDetails(ctx: QueryCtx, orders: Doc<"work_orders">[], manager: boolean) {
   const clients = new Map<Id<"clients">, Promise<Doc<"clients"> | null>>();
   const vehicles = new Map<Id<"vehicles">, Promise<Doc<"vehicles"> | null>>();
   const cached = <K, V>(cache: Map<K, Promise<V>>, key: K, load: () => Promise<V>) => {
@@ -99,7 +108,7 @@ async function withDetails(ctx: QueryCtx, orders: Doc<"work_orders">[]) {
         ...order,
         clientName: client?.name || "Cliente Desconocido",
         clientPhone: client?.phone,
-        clientData: client,
+        clientData: client && publicPerson(client, manager),
         vehicleData: vehicle,
         assignedWorkerData: worker ? { name: worker.name, jobTitle: worker.jobTitle } : null,
       };
@@ -118,7 +127,7 @@ export const getActive = query({
     orgId: v.id("organizations"),
   },
   handler: async (ctx, args) => {
-    await requireOrgAccess(ctx, args.orgId);
+    const access = await requireOrgAccess(ctx, args.orgId);
     const activeStatuses = ["Pendiente", "En Progreso", "Listo", "Entregado"] as const;
 
     const results = await Promise.all(
@@ -136,7 +145,7 @@ export const getActive = query({
       .flat()
       .filter((order) => order.kind !== "cotizacion")
       .sort((a, b) => b._creationTime - a._creationTime);
-    const detailed = await withDetails(ctx, orders);
+    const detailed = await withDetails(ctx, orders, isManager(access));
 
     // Productos de cada orden en Recepción que no alcanzan: alimentan la señal "Faltan repuestos" del tablero y el
     // detalle del drawer, así ninguna tarjeta tiene que preguntarlo por su cuenta.
@@ -171,7 +180,7 @@ export const history = query({
     size: v.number(),
   },
   handler: async (ctx, args) => {
-    await requireOrgAccess(ctx, args.orgId);
+    const access = await requireOrgAccess(ctx, args.orgId);
     const byStatus = (status: "Completada" | "Cancelada") =>
       ctx.db
         .query("work_orders")
@@ -220,7 +229,7 @@ export const history = query({
       const matches = searchMatcher(args.search);
       const prefix = args.view === "cotizaciones" ? "COT" : "ORD";
       // La búsqueda mira el cliente y el vehículo, así que aquí sí se leen los de todas
-      const found = await withDetails(ctx, orders);
+      const found = await withDetails(ctx, orders, isManager(access));
       orders = orders.filter((_, i) => {
         const order = found[i];
         return matches(
@@ -243,7 +252,7 @@ export const history = query({
     const size = Math.min(Math.max(1, Math.floor(args.size)), 200);
     const page = Math.min(Math.max(1, Math.floor(args.page)), Math.max(1, Math.ceil(orders.length / size)));
     return {
-      rows: await withDetails(ctx, orders.slice((page - 1) * size, page * size)),
+      rows: await withDetails(ctx, orders.slice((page - 1) * size, page * size), isManager(access)),
       total: orders.length,
       page,
       capped: lists.some((list) => list.length === HISTORY_SCAN),
@@ -335,6 +344,7 @@ export const requestMissingParts = mutation({
     const created: { supplierName: string; items: number }[] = [];
     for (const [supplierId, entry] of bySupplier) {
       await ctx.db.insert("purchases", {
+        ...(await taxStamp(ctx, order.orgId)),
         orgId: order.orgId,
         supplierId,
         supplierName: entry.name,
@@ -357,7 +367,7 @@ export const getById = query({
   handler: async (ctx, args) => {
     // Recién eliminada o enlace viejo: no es un error, la pantalla dice que no existe
     if (!(await ctx.db.get(args.id))) return null;
-    const { doc: order } = await requireDocAccess(ctx, "work_orders", args.id);
+    const { doc: order, access } = await requireDocAccess(ctx, "work_orders", args.id);
     if (!order) return null;
 
     const client = await ctx.db.get(order.clientId);
@@ -372,7 +382,7 @@ export const getById = query({
     return {
       ...order,
       clientName: client?.name || "Cliente Desconocido",
-      clientData: client,
+      clientData: client && publicPerson(client, isManager(access)),
       vehicleData: vehicle,
       assignedWorkerData,
     };
@@ -408,6 +418,7 @@ export const create = mutation({
     const nextNumber = lastOrder?.number ? lastOrder.number + 1 : 1;
 
     const orderId = await ctx.db.insert("work_orders", {
+      ...(await generalTaxStamp(ctx, args.orgId)),
       orgId: args.orgId,
       number: nextNumber,
       clientId: args.clientId,
@@ -455,6 +466,10 @@ export const updateStatus = mutation({
   handler: async (ctx, args) => {
     const { doc: order } = await requireDocAccess(ctx, "work_orders", args.id);
     if (!order) throw new ConvexError("Orden no encontrada");
+    if (order.status === "Cancelada" && args.status !== "Cancelada") throw new ConvexError("La orden está anulada: no se puede reactivar.");
+    if (order.kind === "cotizacion" && args.status !== "Pendiente" && args.status !== "Cancelada") {
+      throw new ConvexError("Convierte la cotización en orden antes de avanzarla.");
+    }
     const wasActive = isStockActive(order.status);
     const willBeActive = isStockActive(args.status);
     const reopening = order.status === "Completada" && args.status !== "Completada" && args.status !== "Cancelada";
@@ -657,6 +672,10 @@ export const updateDetails = mutation({
   },
   handler: async (ctx, args) => {
     const { doc: order } = await requireDocAccess(ctx, "work_orders", args.id);
+    if (order.status === "Cancelada") throw new ConvexError("La orden está anulada.");
+    if (invoiced(order) && (args.clientId !== order.clientId || args.vehicleId !== order.vehicleId)) {
+      throw new ConvexError("La orden ya tiene factura: no se puede cambiar el cliente ni el vehículo.");
+    }
     if (!args.vehicleId && order.kind !== "cotizacion") throw new ConvexError("La orden necesita un vehículo.");
     await assertOrgRefs(ctx, order.orgId, { clientId: args.clientId, vehicleId: args.vehicleId });
     await claimVehicle(ctx, args.vehicleId, args.clientId);
@@ -728,165 +747,107 @@ export const updateMileage = mutation({
   },
 });
 
-export const updateItems = mutation({
-  args: {
-    id: v.id("work_orders"),
-    items: v.array(
-      v.object({
-        id: v.string(),
-        type: v.union(v.literal("part"), v.literal("labor"), v.literal("service")),
-        description: v.string(),
-        quantity: v.number(),
-        unitPrice: v.number(),
-        total: v.number(),
-        inventoryId: v.optional(v.id("inventory")),
-        lotId: v.optional(v.id("inventory_lots")),
-      })
-    ),
-  },
+/** Cambia un ítem. Las órdenes completadas, anuladas o facturadas ya no se tocan. */
+export const changeItems = mutation({
+  args: { id: v.id("work_orders"), change: itemChange },
   handler: async (ctx, args) => {
     const { doc: order } = await requireDocAccess(ctx, "work_orders", args.id);
-    if (!order) throw new ConvexError("Orden no encontrada");
-    for (const item of args.items) {
-      if (!Number.isFinite(item.quantity) || item.quantity <= 0) {
-        throw new ConvexError(`Cantidad inválida en "${item.description}".`);
-      }
-      if (!Number.isFinite(item.unitPrice) || item.unitPrice < 0) {
-        throw new ConvexError(`Precio inválido en "${item.description}".`);
-      }
-      if (item.inventoryId) {
-        const inv = await ctx.db.get(item.inventoryId);
-        if (!inv || inv.orgId !== order.orgId) {
-          throw new ConvexError(`El producto "${item.description}" no existe en este taller.`);
-        }
-      }
+    if (invoiced(order)) throw new ConvexError("La orden ya tiene factura: no se pueden cambiar sus ítems.");
+    if (order.status === "Cancelada") throw new ConvexError("La orden está anulada.");
+    if (order.status === "Completada") throw new ConvexError("La orden está completada: devuélvela al tablero para cambiar sus ítems.");
+
+    if ((args.change.op === "add" && args.change.item.vat) || (args.change.op === "update" && args.change.vat)) {
+      throw new ConvexError("El IVA por ítem solo se elige en las ventas.");
     }
-    // El total siempre se recalcula en el servidor
-    const items = args.items.map((item) => ({
-      ...item,
-      unitPrice: money.round(item.unitPrice),
-      total: money.mul(item.unitPrice, item.quantity),
-    }));
-    const prevItems = (order.items ?? []) as StockItem[];
-    const nextItems = items as StockItem[];
+    const prev = (order.items ?? []) as Line[];
+    const items = applyItemChange(prev, args.change);
+    const added = items.find((item) => item.inventoryId && !prev.some((other) => other.inventoryId === item.inventoryId));
+    if (added?.inventoryId) {
+      const product = await ctx.db.get(added.inventoryId);
+      if (!product || product.orgId !== order.orgId) throw new ConvexError(`El producto "${added.description}" no existe en este taller.`);
+    }
+    const before = await getOrderTotals(ctx, order, prev, order.payments ?? []);
+    const after = await getOrderTotals(ctx, order, items, order.payments ?? []);
+    if (money.compare(after.total, before.total) < 0 && money.compare(after.balance, 0) < 0) {
+      throw new ConvexError(`El total quedaría por debajo de lo cobrado (${money.format(after.paid)}). Quita antes el cobro.`);
+    }
+
     if (isStockActive(order.status)) {
-      await checkStock(ctx, order.orgId, prevItems, nextItems);
+      await checkStock(ctx, order.orgId, prev, items);
       await ctx.db.patch(args.id, { items, updatedAt: Date.now() });
-      await applyStockDelta(ctx, prevItems, nextItems, orderOrigin(order));
+      await applyStockDelta(ctx, prev, items, orderOrigin(order));
     } else {
       await ctx.db.patch(args.id, { items, updatedAt: Date.now() });
     }
     await syncCredit(ctx, order, items, order.payments ?? []);
-    await logOrder(ctx, order, itemChanges(order.items ?? [], items));
+    await logOrder(ctx, order, itemChanges(prev, items));
   },
 });
 
-export const updatePayments = mutation({
-  args: {
-    id: v.id("work_orders"),
-    payments: v.array(
-      v.object({
-        id: v.string(),
-        amount: v.number(),
-        method: v.union(
-          v.literal("Efectivo"),
-          v.literal("Tarjeta"),
-          v.literal("Transferencia")
-        ),
-        bankId: v.optional(v.id("banks")),
-        networkId: v.optional(v.id("payment_networks")),
-        date: v.number(),
-        reference: v.optional(v.string()),
-      })
-    ),
-  },
+export const addPayment = mutation({
+  args: { id: v.id("work_orders"), payment: paymentValidator },
   handler: async (ctx, args) => {
     const { doc: order } = await requireDocAccess(ctx, "work_orders", args.id);
-    if (!order) throw new ConvexError("Orden no encontrada");
+    if (order.status === "Cancelada") throw new ConvexError("La orden está anulada: no admite cobros.");
+    const previous = order.payments ?? [];
+    const existing = previous.find((payment) => payment.id === args.payment.id);
+    if (existing && isResend(existing, args.payment)) return;
+
+    const payment = checkedPayment(args.payment);
+    const payments = [...previous, payment];
+    const { total, paid } = await getOrderTotals(ctx, order, order.items ?? [], payments);
+    if (money.compare(paid, total) > 0) {
+      throw new ConvexError(`Los pagos (${money.format(paid)}) superan el total de la orden (${money.format(total)}).`);
+    }
+    await ctx.db.patch(args.id, { payments, updatedAt: Date.now() });
+    await syncCredit(ctx, order, order.items ?? [], payments);
+    await ctx.runMutation(internal.finances.recordAutomaticPayment, {
+      orgId: order.orgId,
+      kind: "Cobro",
+      flow: "Ingreso",
+      method: payment.method,
+      amount: payment.amount,
+      description: `Cobro de orden #${order.number?.toString().padStart(4, "0") ?? "—"}`,
+      source: "Orden de trabajo",
+      sourceModule: "ordenes",
+      sourceId: String(order._id),
+      paymentId: payment.id,
+      bankId: payment.method === "Transferencia" ? payment.bankId : undefined,
+      paymentNetworkId: payment.method === "Tarjeta" ? payment.networkId : undefined,
+      grossAmount: payment.method === "Tarjeta" ? payment.amount : undefined,
+      confirmedAt: payment.date,
+    });
+    await logOrder(ctx, order, [{ kind: "pago" as const, text: `Cobro de ${money.format(payment.amount)} (${payment.method})`, ref: payment.id }]);
+  },
+});
+
+export const removePayment = mutation({
+  args: { id: v.id("work_orders"), paymentId: v.string() },
+  handler: async (ctx, args) => {
+    const { doc: order, access } = await requireDocAccess(ctx, "work_orders", args.id);
     if (order.status === "Cancelada") {
       throw new ConvexError("La orden está anulada: sus cobros quedan como constancia. Registra la devolución en Finanzas.");
     }
-    const previousPayments = order.payments ?? [];
-    const nextPayments = args.payments;
-    const previousById = new Map(previousPayments.map((payment) => [payment.id, payment]));
-    const nextById = new Map(nextPayments.map((payment) => [payment.id, payment]));
-    // Un pago editado (mismo id, otros datos) se trata como quitado + agregado
-    const isChanged = (a: (typeof previousPayments)[number], b: (typeof previousPayments)[number]) =>
-      a.amount !== b.amount || a.method !== b.method || a.bankId !== b.bankId ||
-      a.networkId !== b.networkId || a.date !== b.date;
-    const addedPayments = nextPayments.filter((payment) => {
-      const prev = previousById.get(payment.id);
-      return !prev || isChanged(prev, payment);
-    });
-    const removedPayments = previousPayments.filter((payment) => {
-      const next = nextById.get(payment.id);
-      return !next || isChanged(payment, next);
-    });
-    for (const payment of addedPayments) {
-      if (money.toCents(payment.amount) <= 0) throw new ConvexError("El monto del pago debe ser mayor a cero.");
-      if (payment.method === "Tarjeta" && !payment.networkId) {
-        throw new ConvexError("La tarjeta requiere una red de cobro.");
-      }
-      if (payment.method === "Transferencia" && !payment.bankId) {
-        throw new ConvexError("La transferencia requiere un banco destino.");
-      }
-    }
-    if (addedPayments.length > 0) {
-      const { total, paid } = await getOrderTotals(ctx, order, order.items ?? [], nextPayments);
-      if (money.compare(paid, total) > 0) {
-        throw new ConvexError(`Los pagos (${money.format(paid)}) superan el total de la orden (${money.format(total)}).`);
-      }
+    const previous = order.payments ?? [];
+    const payment = previous.find((item) => item.id === args.paymentId);
+    if (!payment) return;
+    // Cerrada y sin crédito, quitar un cobro dejaría una deuda que nadie ve
+    if (order.status === "Completada" && !order.credit) {
+      if (!invoiced(order)) throw new ConvexError("La orden está completada: devuélvela al tablero para corregir sus cobros.");
+      if (!isManager(access)) throw new ConvexError("Solo el propietario o un administrador puede corregir los cobros de una orden facturada.");
     }
 
-    // Reverse finance transactions for removed payments
-    for (const payment of removedPayments) {
-      const tx = await ctx.db
-        .query("finance_transactions")
-        .withIndex("by_org_and_sourceModule", (q) =>
-          q.eq("orgId", order.orgId).eq("sourceModule", "ordenes")
-        )
-        .filter((q) =>
-          q.and(
-            q.eq(q.field("paymentId"), payment.id),
-            q.eq(q.field("sourceId"), String(order._id)),
-            q.eq(q.field("status"), "Confirmada"),
-          )
-        )
-        .collect()
-        .then((rows) => rows.find(isLiveTransaction));
-      if (tx) {
-        await ctx.runMutation(internal.finances.reverseTransaction, { transactionId: tx._id });
-      }
-    }
-    await ctx.db.patch(args.id, {
-      payments: args.payments.map((payment) => ({ ...payment, amount: money.round(payment.amount) })),
-      updatedAt: Date.now(),
-    });
-    await syncCredit(ctx, order, order.items ?? [], nextPayments);
-    // auto finance movements
-    for (const payment of addedPayments) {
-      await ctx.runMutation(internal.finances.recordAutomaticPayment, {
-        orgId: order.orgId,
-        kind: "Cobro",
-        flow: "Ingreso",
-        method: payment.method,
-        amount: payment.amount,
-        description: `Cobro de orden #${order.number?.toString().padStart(4, "0") ?? "—"}`,
-        source: "Orden de trabajo",
-        sourceModule: "ordenes",
-        sourceId: String(order._id),
-        paymentId: payment.id,
-        bankId: payment.method === "Transferencia" ? payment.bankId : undefined,
-        paymentNetworkId: payment.method === "Tarjeta" ? payment.networkId : undefined,
-        grossAmount: payment.method === "Tarjeta" ? payment.amount : undefined,
-        confirmedAt: payment.date,
-      });
-    }
+    const tx = await ctx.db
+      .query("finance_transactions")
+      .withIndex("by_org_and_sourceId_and_paymentId", (q) => q.eq("orgId", order.orgId).eq("sourceId", String(order._id)).eq("paymentId", payment.id))
+      .collect()
+      .then((rows) => rows.find((row) => row.sourceModule === "ordenes" && row.status === "Confirmada" && isLiveTransaction(row)));
+    if (tx) await ctx.runMutation(internal.finances.reverseTransaction, { transactionId: tx._id });
 
-    await logOrder(ctx, order, [
-      ...removedPayments.map((payment) => ({ kind: "pago" as const, text: `Se quitó el cobro de ${money.format(payment.amount)} (${payment.method})`, ref: payment.id })),
-      ...addedPayments.map((payment) => ({ kind: "pago" as const, text: `Cobro de ${money.format(payment.amount)} (${payment.method})`, ref: payment.id })),
-    ]);
+    const payments = previous.filter((item) => item.id !== payment.id);
+    await ctx.db.patch(args.id, { payments, updatedAt: Date.now() });
+    await syncCredit(ctx, order, order.items ?? [], payments);
+    await logOrder(ctx, order, [{ kind: "pago" as const, text: `Se quitó el cobro de ${money.format(payment.amount)} (${payment.method})`, ref: payment.id }]);
   },
 });
 
@@ -913,6 +874,7 @@ export const createCotizacion = mutation({
     const nextNumber = lastOrder?.number ? lastOrder.number + 1 : 1;
 
     const orderId = await ctx.db.insert("work_orders", {
+      ...(await generalTaxStamp(ctx, args.orgId)),
       orgId: args.orgId,
       number: nextNumber,
       clientId: args.clientId,
@@ -949,37 +911,34 @@ export const remove = mutation({
     id: v.id("work_orders"),
   },
   handler: async (ctx, args) => {
-    const { doc: order } = await requireDocAccess(ctx, "work_orders", args.id);
+    const { doc: order } = await requireManagerDoc(ctx, "work_orders", args.id, "Solo el propietario o un administrador puede eliminar órdenes.");
     if (!order) throw new ConvexError("Orden no encontrada");
     if (order.facturacionStatus === "enviada" || order.facturacionStatus === "enviando") {
       throw new ConvexError("No se puede eliminar una orden facturada o en proceso de facturación.");
     }
-    // Eliminarla reversaría los cobros: si la devolución ya se registró a mano, saldría dos veces
-    if (order.status === "Cancelada" && (order.payments?.length ?? 0) > 0) {
-      throw new ConvexError("La orden anulada tiene cobros: se conserva como constancia y no se puede eliminar.");
+    // Lo que movió dinero o stock queda como constancia; una cotización no mueve ninguno
+    // Excepción: deshacer una orden recién migrada del sistema anterior, que no ha pasado dinero por Finanzas
+    const undoMigration =
+      Boolean(order.legacyNumber) &&
+      !(await ctx.db
+        .query("finance_transactions")
+        .withIndex("by_org_and_sourceId_and_paymentId", (q) => q.eq("orgId", order.orgId).eq("sourceId", String(order._id)))
+        .first());
+    const used = (order.payments?.length ?? 0) > 0 || (order.kind !== "cotizacion" && (order.items?.length ?? 0) > 0);
+    if (used && !undoMigration) {
+      throw new ConvexError("La orden tiene ítems o cobros: anúlala para que quede constancia.");
     }
-    const txs = await ctx.db
-      .query("finance_transactions")
-      .withIndex("by_org_and_sourceModule", (q) =>
-        q.eq("orgId", order.orgId).eq("sourceModule", "ordenes")
-      )
-      .filter((q) =>
-        q.and(
-          q.eq(q.field("sourceId"), String(order._id)),
-          q.eq(q.field("status"), "Confirmada"),
-        )
-      )
-      .collect();
-    for (const tx of txs.filter(isLiveTransaction)) {
-      await ctx.runMutation(internal.finances.reverseTransaction, { transactionId: tx._id });
-    }
-    // Restaurar stock solo si estaba en fase activa (no Pendiente ni Cancelada)
+    // Solo una orden migrada llega aquí con ítems: su stock vuelve al almacén
     if (isStockActive(order.status)) {
       await applyStockDelta(ctx, order.items ?? [], [], orderOrigin(order));
     }
     for (const event of await ctx.db.query("work_order_events").withIndex("by_order", (q) => q.eq("orderId", args.id)).collect()) {
       await ctx.db.delete(event._id);
     }
+    await logActivity(ctx, {
+      orgId: order.orgId, area: "ordenes", label: docLabel(order.kind === "cotizacion" ? "COT" : "ORD", order.number),
+      text: order.kind === "cotizacion" ? "Cotización eliminada" : "Orden eliminada",
+    });
     await ctx.db.delete(args.id);
     // La orden histórica vuelve a quedar sin reemplazo (el número puede reutilizarse)
     if (order.legacyNumber) {

@@ -58,6 +58,16 @@ describe("nómina", () => {
     expect([run.status, payments[0].status, payments[0].advances[0].status]).toEqual(["Pagado", "Pagado", "Aplicado"]);
   });
 
+  test("se puede revertir el último pago: el lote vuelve a Confirmado", async () => {
+    const s = await setup();
+    const runId = await s.run();
+    await s.as.mutation(api.payroll.confirmRun, { runId });
+    await s.pay(runId);
+    await s.as.mutation(api.payroll.undoPaidPayment, { paymentId: (await s.only(runId))._id });
+    const { run, payments } = await s.details(runId);
+    expect([run.status, payments[0].status, await s.bank()]).toEqual(["Confirmado", "Confirmado", 1000]);
+  });
+
   test("un anticipo no se descuenta en dos meses", async () => {
     const s = await setup();
     await s.advance(100, march);

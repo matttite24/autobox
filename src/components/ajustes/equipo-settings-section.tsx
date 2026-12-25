@@ -36,6 +36,7 @@ export function EquipoSettingsSection({ visible }: { visible: boolean }) {
   const [email, setEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<"admin" | "member">("member");
   const [sending, setSending] = useState(false);
+  const [link, setLink] = useState<{ email: string; url: string } | null>(null);
 
   if (!visible || !orgId) return null;
 
@@ -47,13 +48,9 @@ export function EquipoSettingsSection({ visible }: { visible: boolean }) {
     if (!email.trim() || sending) return;
     setSending(true);
     try {
-      const res = await invite({ orgId, email, role: inviteRole });
+      const { token } = await invite({ orgId, email, role: inviteRole });
+      setLink({ email: email.trim().toLowerCase(), url: `${window.location.origin}/invitacion?token=${token}` });
       setEmail("");
-      toastManager.add(
-        res.status === "added"
-          ? { type: "success", title: "Miembro agregado", description: "Ya tiene acceso al taller." }
-          : { type: "success", title: "Invitación creada", description: "Podrá unirse a tu taller al registrarse con ese correo." },
-      );
     } catch (error) {
       fail("No se pudo invitar", error);
     } finally {
@@ -101,8 +98,28 @@ export function EquipoSettingsSection({ visible }: { visible: boolean }) {
             <Button type="submit" disabled={!email.trim() || sending}>Invitar</Button>
           </div>
           <p className="text-xs text-muted-foreground">
-            Si el correo ya tiene cuenta, se agrega al instante. Si no, podrá unirse al registrarse con ese correo.
+            Se crea un enlace para que se lo envíes. Sirve 7 días y solo con ese correo. Invitar de nuevo cambia el enlace.
           </p>
+          {link && (
+            <div className="space-y-2 rounded-lg border bg-muted/30 p-3">
+              <p className="text-xs">Enlace para <strong>{link.email}</strong>. No se vuelve a mostrar.</p>
+              <div className="flex gap-2">
+                <Input readOnly value={link.url} aria-label="Enlace de invitación" onFocus={(e) => e.target.select()} />
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    navigator.clipboard.writeText(link.url).then(
+                      () => toastManager.add({ type: "success", title: "Enlace copiado" }),
+                      (error) => fail("No se pudo copiar", error),
+                    )
+                  }
+                >
+                  Copiar
+                </Button>
+              </div>
+            </div>
+          )}
         </form>
       )}
 

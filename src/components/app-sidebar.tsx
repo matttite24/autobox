@@ -80,9 +80,9 @@ const HISTORIAL_SUB = [
 
 const FINANZAS_SUB = [
   { title: "Movimientos", url: "/finanzas" },
-  { title: "Cierres de caja", url: "/finanzas/cajas" },
-  { title: "Conciliación", url: "/finanzas/conciliacion" },
-  { title: "Nómina",      url: "/nomina" },
+  { title: "Cierres de caja", url: "/finanzas/cajas", managerOnly: true },
+  { title: "Conciliación", url: "/finanzas/conciliacion", managerOnly: true },
+  { title: "Nómina",      url: "/nomina", managerOnly: true },
 ];
 
 const SETTINGS_SECTIONS = [
@@ -93,6 +93,7 @@ const SETTINGS_SECTIONS = [
   { title: "Activo",      url: "/ajustes?section=activo" },
   { title: "Impresión",   url: "/ajustes?section=impresion" },
   { title: "Equipo",      url: "/ajustes?section=equipo" },
+  { title: "Bitácora",    url: "/ajustes?section=bitacora" },
   { title: "Perfil",      url: "/ajustes?section=perfil" },
 ];
 
@@ -128,7 +129,7 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
   const isCollapsed = sidebarState === "collapsed";
 
   const config = useAssetConfig();
-  const { orgId: activeOrgId, orgs, setOrgId } = useOrg();
+  const { orgId: activeOrgId, orgs, setOrgId, isManager } = useOrg();
   const [createOrgOpen, setCreateOrgOpen] = useState(false);
   const org = useQuery(api.organizations.current, activeOrgId ? { orgId: activeOrgId } : "skip");
   const currentUser = useQuery(api.users.currentUser, {});
@@ -431,7 +432,7 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
                 open: finanzasOpen,
                 onToggle: () => setFinanzasOpen((o) => !o),
                 icon: <HoverIcon icon={AnimatedWalletIcon} size={18} className={cn(SIDEBAR_ICON_BOX, "transition-colors", openCashSession ? "text-success-foreground" : "")} />,
-                items: FINANZAS_SUB.map((sub) => ({
+                items: FINANZAS_SUB.filter((sub) => isManager || !sub.managerOnly).map((sub) => ({
                   key: sub.title,
                   url: sub.url,
                   title: sub.title,

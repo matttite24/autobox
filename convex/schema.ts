@@ -23,9 +23,12 @@ export default defineSchema({
     role: v.union(v.literal("admin"), v.literal("member")),
     invitedBy: v.id("users"),
     createdAt: v.number(),
+    // Huella de la clave del enlace; las invitaciones anteriores no la tienen y ya no sirven
+    tokenHash: v.optional(v.string()),
+    expiresAt: v.optional(v.number()),
   })
     .index("by_org", ["orgId"])
-    .index("by_email", ["email"])
+    .index("by_tokenHash", ["tokenHash"])
     .index("by_org_and_email", ["orgId", "email"]),
 
   organization_settings: defineTable({
@@ -289,7 +292,9 @@ export default defineSchema({
     .index("by_reconciliation", ["reconciliationId"])
     .index("by_org_and_confirmedAt", ["orgId", "confirmedAt"])
     .index("by_org_and_sessionId", ["orgId", "sessionId"])
-    .index("by_org_and_sourceModule", ["orgId", "sourceModule"]),
+    .index("by_org_and_sourceModule", ["orgId", "sourceModule"])
+    // Los cobros y pagos de un documento, sin leer los de todo el taller
+    .index("by_org_and_sourceId_and_paymentId", ["orgId", "sourceId", "paymentId"]),
 
   payment_networks: defineTable({
     orgId: v.id("organizations"),
@@ -362,6 +367,7 @@ export default defineSchema({
     employmentNotes: v.optional(v.string()),
   })
     .index("by_org", ["orgId"])
+    .index("by_org_and_documentId", ["orgId", "documentId"])
     .index("by_org_and_type", ["orgId", "type"])
     .searchIndex("search_name", { searchField: "name", filterFields: ["orgId"] }),
 
@@ -470,6 +476,8 @@ export default defineSchema({
     clientId: v.optional(v.id("clients")),
     pendingOwner: v.optional(v.string()), // Nombre que traía el archivo
     plate: v.string(), // Vacía = sin placa todavía
+    // Placa sin guiones ni mayúsculas, para buscar repetidas por índice
+    plateKey: v.optional(v.string()),
     make: v.string(),
     model: v.string(),
     // Versión del modelo, por ejemplo "LT", "Sport" o "4x4"
@@ -488,12 +496,16 @@ export default defineSchema({
     .index("by_client", ["clientId"])
     .index("by_org_client", ["orgId", "clientId"])
     .index("by_org", ["orgId"])
+    .index("by_org_and_plateKey", ["orgId", "plateKey"])
+    .index("by_plateKey", ["plateKey"])
     .searchIndex("search_plate", { searchField: "plate", filterFields: ["orgId"] })
     .searchIndex("search_make", { searchField: "make", filterFields: ["orgId"] })
     .searchIndex("search_model", { searchField: "model", filterFields: ["orgId"] }),
 
   work_orders: defineTable({
     orgId: v.id("organizations"),
+    // IVA con el que se creó el documento
+    taxRate: v.optional(v.number()),
     legacyNumber: v.optional(v.string()), // número de la orden del sistema anterior de la que proviene
     number: v.optional(v.number()),
     clientId: v.id("clients"),
@@ -574,6 +586,7 @@ export default defineSchema({
   })
     .index("by_client", ["clientId"])
     .index("by_org", ["orgId"])
+    .index("by_org_and_status_and_kind", ["orgId", "status", "kind"])
     .index("by_org_and_status", ["orgId", "status"])
     .index("by_org_number", ["orgId", "number"])
     .index("by_org_and_kind", ["orgId", "kind"])
@@ -585,6 +598,8 @@ export default defineSchema({
 
   sales: defineTable({
     orgId: v.id("organizations"),
+    // IVA con el que se creó el documento
+    taxRate: v.optional(v.number()),
     number: v.optional(v.number()),
     completedAt: v.optional(v.number()), // Cuándo se completó por primera vez (día del ingreso)
     clientId: v.optional(v.id("clients")),
@@ -605,6 +620,8 @@ export default defineSchema({
           total: v.number(),
           inventoryId: v.optional(v.id("inventory")),
           lotId: v.optional(v.id("inventory_lots")), // Lote elegido; sin valor = automático
+          // «cero» = IVA 0 %; sin valor, el IVA general de la venta
+          vat: v.optional(v.union(v.literal("iva"), v.literal("cero"))),
         })
       )
     ),
@@ -730,6 +747,19 @@ export default defineSchema({
     .index("by_order", ["orderId"])
     .index("by_org", ["orgId"]),
 
+  activity_events: defineTable({
+    orgId: v.id("organizations"),
+    area: v.union(v.literal("ordenes"), v.literal("ventas"), v.literal("compras"), v.literal("caja"), v.literal("nomina")),
+    refId: v.optional(v.string()),
+    label: v.optional(v.string()),
+    userId: v.optional(v.id("users")),
+    at: v.number(),
+    text: v.string(),
+  })
+    .index("by_org_and_at", ["orgId", "at"])
+    .index("by_org_and_area_and_at", ["orgId", "area", "at"])
+    .index("by_org_and_refId_and_at", ["orgId", "refId", "at"]),
+
   inventory_movements: defineTable({
     orgId: v.id("organizations"),
     inventoryId: v.id("inventory"),
@@ -825,6 +855,9 @@ export default defineSchema({
   
   purchases: defineTable({
     orgId: v.id("organizations"),
+    // IVA con el que se creó el documento
+    taxRate: v.optional(v.number()),
+    zeroTaxRate: v.optional(v.number()),
     number: v.optional(v.string()), // Número del documento del proveedor
     documentType: v.optional(
       v.union(v.literal("Factura"), v.literal("Nota de venta"), v.literal("Liquidación de compra"), v.literal("Otro")),
@@ -899,6 +932,8 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_org", ["orgId"])
+    .index("by_org_and_issueDate", ["orgId", "issueDate"])
+    .index("by_org_and_status_and_paymentStatus_and_dueDate", ["orgId", "status", "paymentStatus", "dueDate"])
     .index("by_supplier", ["supplierId"])
     .searchIndex("search_supplier_name", {
       searchField: "supplierName",

@@ -3,7 +3,7 @@ import { normalizeUnit } from "./lib/units";
 import { query, mutation, internalMutation, type QueryCtx } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { Id, type Doc } from "./_generated/dataModel";
-import { requireOrgAccess, requireDocAccess } from "./access";
+import { requireOrgAccess, requireDocAccess, requireManagerDoc } from "./access";
 import { internal } from "./_generated/api";
 import { buildSearchText, searchMatcher, normalizeSearch } from "./lib/searchText";
 import * as money from "./lib/money";
@@ -124,21 +124,6 @@ async function findProducts(ctx: QueryCtx, args: ProductFilters, enough = Infini
   // El índice solo completa el inicio de las palabras: para trozos y códigos sin guion se recorre todo
   return { items: select(await ctx.db.query("inventory").withIndex("by_org", (q) => q.eq("orgId", orgId)).order("desc").take(MAX_LIST)), partial: false };
 }
-
-export const get = query({
-  args: {
-    orgId: v.id("organizations"),
-    categoryId: v.optional(v.id("categories")),
-    supplierId: v.optional(v.id("clients")),
-    searchTerm: v.optional(v.string()),
-    // Filtros rápidos del panel lateral; se aplican aquí para que la lista nunca dependa de lo que el navegador descargó
-    filter: v.optional(SMART_FILTERS),
-  },
-  handler: async (ctx, args) => {
-    await requireOrgAccess(ctx, args.orgId);
-    return (await findProducts(ctx, args)).items.map(toClient);
-  },
-});
 
 const LIST_PAGE = 200;
 
@@ -517,7 +502,7 @@ export const remove = mutation({
     id: v.id("inventory"),
   },
   handler: async (ctx, args) => {
-    const { doc } = await requireDocAccess(ctx, "inventory", args.id);
+    const { doc } = await requireManagerDoc(ctx, "inventory", args.id, "Solo el propietario o un administrador puede eliminar productos.");
     // Un producto que está en una orden o venta en curso no se elimina: esas líneas necesitan poder devolver el stock
     const orders = await ctx.db
       .query("work_orders")

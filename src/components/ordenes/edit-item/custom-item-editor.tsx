@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NumberInput } from "@/components/ordenes/number-input";
-import { errorMessage, notifyError, notifySuccess, useItemPricing, useSaveItems } from "@/components/ordenes/add-item/use-items-target";
+import { errorMessage, notifyError, notifySuccess, useItemPricing, useChangeItems } from "@/components/ordenes/add-item/use-items-target";
 import type { ItemsTarget, OrderItem } from "@/components/ordenes/add-item/types";
 import { EditorFooter, ItemSummaryRow, NetPriceField } from "./editor-parts";
 
@@ -19,7 +19,7 @@ interface CustomItemEditorProps {
 export function CustomItemEditor({ target, item, onClose, onRemove }: CustomItemEditorProps) {
   const isService = item.type === "service" || item.type === "labor";
   const noun = isService ? "Servicio" : "Ítem";
-  const saveItems = useSaveItems(target);
+  const changeItems = useChangeItems(target);
   const { taxRate } = useItemPricing(target);
 
   const [description, setDescription] = useState(item.description);
@@ -38,11 +38,7 @@ export function CustomItemEditor({ target, item, onClose, onRemove }: CustomItem
 
     setSaving(true);
     try {
-      await saveItems(
-        target.items.map((i) =>
-          i.id === item.id ? { ...item, description: text, quantity: qty, unitPrice: price, total: qty * price } : i,
-        ),
-      );
+      await changeItems({ op: "update", id: item.id, description: text, quantity: qty, unitPrice: price });
       notifySuccess(`${noun} actualizado`, `"${text}" se guardó correctamente.`);
       onClose();
     } catch (error) {

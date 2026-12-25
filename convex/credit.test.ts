@@ -24,11 +24,17 @@ async function setup() {
   const as = t.withIdentity({ subject: `${ids.userId}|s` });
   const close = (dueDate?: number) =>
     as.mutation(api.work_orders.updateStatus, { id: ids.orderId, status: "Completada", credit: dueDate === undefined ? undefined : { dueDate } });
-  const pay = (amounts: number[]) =>
-    as.mutation(api.work_orders.updatePayments, {
-      id: ids.orderId,
-      payments: amounts.map((amount, i) => ({ id: `p${i}`, amount, method: "Transferencia" as const, bankId: ids.bankId, date: 1 })),
-    });
+  /** Deja la orden con estos cobros: quita los que sobran y registra los nuevos. */
+  const pay = async (amounts: number[]) => {
+    const current = (await t.run((ctx) => ctx.db.get(ids.orderId)))!.payments ?? [];
+    for (const old of current.slice(amounts.length)) await as.mutation(api.work_orders.removePayment, { id: ids.orderId, paymentId: old.id });
+    for (const [i, amount] of amounts.entries()) {
+      await as.mutation(api.work_orders.addPayment, {
+        id: ids.orderId,
+        payment: { id: `p${i}`, amount, method: "Transferencia" as const, bankId: ids.bankId, date: 1 },
+      });
+    }
+  };
   const order = () => t.run((ctx) => ctx.db.get(ids.orderId));
   const alerts = async () => (await as.query(api.notifications.get, { orgId: ids.orgId })).filter((n) => n.kind === "credito");
   return { t, as, close, pay, order, alerts, ...ids };

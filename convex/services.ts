@@ -1,7 +1,7 @@
 import { internalMutation, mutation, query, type QueryCtx } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { requireOrgAccess, requireDocAccess } from "./access";
+import { requireOrgAccess, requireDocAccess, requireManagerDoc } from "./access";
 import { internal } from "./_generated/api";
 import { buildSearchText, searchMatcher, normalizeSearch } from "./lib/searchText";
 import * as money from "./lib/money";
@@ -168,7 +168,7 @@ export const remove = mutation({
     id: v.id("services"),
   },
   handler: async (ctx, args) => {
-    await requireDocAccess(ctx, "services", args.id);
+    await requireManagerDoc(ctx, "services", args.id, "Solo el propietario o un administrador puede eliminar servicios.");
     return await ctx.db.delete(args.id);
   },
 });

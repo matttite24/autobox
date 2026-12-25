@@ -1,5 +1,6 @@
 "use client";
 
+import { docTaxRate } from "@convex/lib/taxes";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
@@ -83,7 +84,6 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
   const searchParams = useSearchParams();
   const router = useRouter();
   const settings = useQuery(api.organizations.settings, orgId ? { orgId } : "skip");
-  const taxRate = settings?.taxRate ?? 15;
   const [search, setSearch] = useState(() => searchParams.get("q") ?? "");
   // Un solo drawer para toda la lista: abre la fila elegida (o la que trae el enlace)
   const [openId, setOpenId] = useState<string | null>(() => searchParams.get("orderId"));
@@ -226,7 +226,7 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
             {(rows ?? []).map((order) => {
               const isCot = order.kind === "cotizacion";
               const view = order as WorkOrderHistoryView;
-              const total = money.withTax(money.sum((order.items ?? []).map((item: WorkOrderItem) => item.total)), taxRate).total;
+              const total = money.withTax(money.sum((order.items ?? []).map((item: WorkOrderItem) => item.total)), docTaxRate(order, settings)).total;
               const balance = money.sub(total, money.sum((order.payments ?? []).map((p) => p.amount)));
               const docNum = `#${order.number ?? "?"}`;
               const vehicle = view.vehicleData
@@ -313,7 +313,7 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
                   (rows ?? []).map((order) => {
                     const isCot = order.kind === "cotizacion";
                     const view = order as WorkOrderHistoryView;
-                    const total = money.withTax(money.sum((order.items ?? []).map((item: WorkOrderItem) => item.total)), taxRate).total;
+                    const total = money.withTax(money.sum((order.items ?? []).map((item: WorkOrderItem) => item.total)), docTaxRate(order, settings)).total;
                     const balance = money.sub(total, money.sum((order.payments ?? []).map((p) => p.amount)));
                     const docNum = `#${order.number ?? "?"}`;
                     const vehicleLabel = view.vehicleData

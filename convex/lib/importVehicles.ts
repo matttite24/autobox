@@ -61,7 +61,11 @@ export type VehicleRow = {
 export type OwnerCandidate = { name: string; documentId?: string };
 
 /** La placa se compara sin espacios ni guiones: "ABC-1234" y "abc1234" son la misma. */
-export const plateKey = (plate: string) => plate.toUpperCase().replace(/[^A-Z0-9Ñ]/g, "");
+export const plateKey = (plate: string) => {
+  const key = plate.toUpperCase().replace(/[^A-Z0-9Ñ]/g, "");
+  // «S/N» significa sin placa: no identifica a nadie y puede repetirse
+  return key === "SN" ? "" : key;
+};
 
 /** Para reconocer al reimportar un vehículo sin placa: mismos datos y mismo propietario. */
 export const unplatedKey = (v: { make: string; model: string; version?: string; year?: number; color?: string; vin?: string }, owner?: string) =>

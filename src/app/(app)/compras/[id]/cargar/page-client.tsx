@@ -1,5 +1,6 @@
 "use client";
 
+import { docTaxRate, docZeroTaxRate } from "@convex/lib/taxes";
 import { useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -31,8 +32,6 @@ type Purchase = Doc<"purchases">;
 type Line = Purchase["items"][number];
 type Plan = Record<string, NonNullable<Line["load"]>>;
 
-/** Variación de costo a partir de la cual se avisa. */
-const COST_JUMP = 0.25;
 /** Valor del desplegable para la categoría que el servidor crea si hace falta. */
 const DEFAULT_CATEGORY = "importados";
 
@@ -80,7 +79,7 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
   const [pay, setPay] = useState<{ draft: PaymentDraft; title: string; open: boolean } | null>(null);
 
   const isDraft = purchase.status === "Borrador";
-  const { total } = purchaseTotals(items, settings?.taxRate ?? 15, settings?.zeroTaxRate ?? 0);
+  const { total } = purchaseTotals(items, docTaxRate(purchase, settings), docZeroTaxRate(purchase, settings));
   const paid = money.sum((purchase.payments ?? []).map((payment) => payment.amount));
   const balance = money.sub(total, paid);
   const problem = purchase.paymentTerms === "Credito" ? planIssue(purchase.installments, total) : undefined;
@@ -145,14 +144,19 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
   const added = new Map<string, number>();
   const byId = new Map((products ?? []).map((p) => [p._id, p]));
   const missing = products ? items.filter((line) => line.inventoryId && !byId.has(line.inventoryId)) : [];
+  // Productos existentes cuyo costo cambia al cargar esta compra
+  const costChanges = items.filter((line) => {
+    const known = line.inventoryId ? byId.get(line.inventoryId) : skippedOf(line) ? undefined : matches?.[line.id];
+    return Boolean(known?.costPrice) && !money.eq(known!.costPrice!, line.unitCost);
+  }).length;
   const cannotLoad = loading || !isDraft || items.length === 0 || Boolean(problem) || incomplete || missing.length > 0;
 
   return (
     <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
       <PurchaseHeader
         purchase={purchase}
-        taxRate={settings?.taxRate ?? 15}
-        zeroTaxRate={settings?.zeroTaxRate ?? 0}
+        taxRate={docTaxRate(purchase, settings)}
+        zeroTaxRate={docZeroTaxRate(purchase, settings)}
         actions={
           <div className="flex items-center gap-2">
             {back(purchase._id)}
@@ -173,6 +177,12 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
           </p>
         )}
         {!isDraft && !pay && <p className="text-sm text-muted-foreground">Esta compra ya no está en borrador.</p>}
+
+        {isDraft && costChanges > 0 && (
+          <p className="rounded-lg border border-warning/40 bg-warning/8 px-3 py-2 text-sm font-medium text-warning-foreground">
+            {costChanges === 1 ? "1 producto cambia de costo" : `${costChanges} productos cambian de costo`} con esta compra. Revisa sus precios de venta.
+          </p>
+        )}
 
         {isDraft && (
           <>
@@ -227,6 +237,7 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
                     if (product) added.set(product._id, (added.get(product._id) ?? 0) + line.quantity);
                     const previous = (product ?? match)?.costPrice ?? 0;
                     const pct = previous > 0 ? (line.unitCost - previous) / previous : 0;
+                    const changesCost = previous > 0 && !money.eq(previous, line.unitCost);
                     return (
                       <TableRow key={line.id}>
                         <TableCell className="align-top">
@@ -259,7 +270,14 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
                           {!line.inventoryId && !match && <span className="mt-1 block text-xs text-muted-foreground">{skipped ? "Gasto: no entra al inventario" : "Producto nuevo"}</span>}
                           {match && <span className="mt-1 block text-xs font-medium text-warning-foreground">Se sumará a «{match.name}» ({match.code}), que ya existe.</span>}
                           {line.unitCost === 0 && <span className="mt-1 block text-xs font-medium text-warning-foreground">El costo es $0.</span>}
-                          {Math.abs(pct) >= COST_JUMP && <span className="mt-1 block text-xs font-medium text-warning-foreground">El costo {pct > 0 ? "subió" : "bajó"} {Math.round(Math.abs(pct) * 100)}% frente al último.</span>}
+                          {changesCost && (
+                            <span className="mt-1 block text-xs font-medium text-warning-foreground">
+                              El costo {pct > 0 ? "subió" : "bajó"} {Math.round(Math.abs(pct) * 100)}%: al cargar reemplaza al anterior y el precio de venta no cambia.
+                            </span>
+                          )}
+                          {(product ?? match) && line.unitCost > (product ?? match)!.salePrice && (
+                            <span className="mt-1 block text-xs font-medium text-destructive-foreground">El precio de venta queda por debajo del costo.</span>
+                          )}
                           {product?.status === "Inactivo" && <span className="mt-1 block text-xs font-medium text-warning-foreground">El producto está inactivo.</span>}
                         </TableCell>
                         <TableCell className="align-top">

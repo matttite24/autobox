@@ -1,3 +1,4 @@
+import { docTaxRate } from "./lib/taxes";
 import { creditDay, isOverdue } from "./lib/credit";
 import { ecuadorDayStart } from "./lib/dates";
 import * as money from "./lib/money";
@@ -70,16 +71,20 @@ export const get = query({
 
     // ── 2. Órdenes en recepción sin iniciar (>4h en Pendiente) ───────────────
     const FOUR_HOURS = 4 * 60 * 60 * 1000;
-    const pendingOrders = await ctx.db
-      .query("work_orders")
-      .withIndex("by_org_and_status", (q) =>
-        q.eq("orgId", args.orgId).eq("status", "Pendiente")
+    // Las cotizaciones quedan «Pendiente» para siempre y se acumulan: el índice ni siquiera las lee
+    const pendingOrders = (
+      await Promise.all(
+        ([undefined, "orden"] as const).map((kind) =>
+          ctx.db
+            .query("work_orders")
+            .withIndex("by_org_and_status_and_kind", (q) => q.eq("orgId", args.orgId).eq("status", "Pendiente").eq("kind", kind))
+            .collect(),
+        ),
       )
-      .collect();
+    ).flat();
 
     for (const order of pendingOrders) {
-      // Una cotización no está esperando en el taller; convertida, cuenta desde la conversión
-      if (order.kind === "cotizacion") continue;
+      // Una cotización convertida cuenta desde la conversión
       const since = order.statusChangedAt ?? order.createdAt;
       if (now - since > FOUR_HOURS) {
         const client = await ctx.db.get(order.clientId);
@@ -119,17 +124,23 @@ export const get = query({
 
     // ── 4. Compras vencidas o por vencer (≤7 días) ───────────────────────────
     const SEVEN_DAYS = 7 * 24 * 60 * 60 * 1000;
-    const purchases = await ctx.db
-      .query("purchases")
-      .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
-      .collect();
+    // Solo las recibidas sin pagar cuyo vencimiento está cerca, no todas las compras de la historia
+    const purchases = (
+      await Promise.all(
+        (["Pendiente", "Parcial"] as const).map((paymentStatus) =>
+          ctx.db
+            .query("purchases")
+            .withIndex("by_org_and_status_and_paymentStatus_and_dueDate", (q) =>
+              q.eq("orgId", args.orgId).eq("status", "Recibida").eq("paymentStatus", paymentStatus).gte("dueDate", 0).lte("dueDate", now + SEVEN_DAYS),
+            )
+            .collect(),
+        ),
+      )
+    ).flat();
 
     for (const purchase of purchases) {
-      // Solo una factura recibida y sin pagar es deuda (ni el borrador ni la anulada)
-      if (purchase.status !== "Recibida" || purchase.paymentStatus === "Pagado") continue;
       if (!purchase.dueDate) continue;
       const msUntilDue = purchase.dueDate - now;
-      if (msUntilDue > SEVEN_DAYS) continue;
 
       const isOverdue = msUntilDue < 0;
       const daysLabel = isOverdue
@@ -157,7 +168,7 @@ export const get = query({
 
     for (const order of credits) {
       if (!order.credit) continue;
-      const total = money.withTax(money.sum((order.items ?? []).map((item) => item.total)), settings?.taxRate ?? 15).total;
+      const total = money.withTax(money.sum((order.items ?? []).map((item) => item.total)), docTaxRate(order, settings)).total;
       const balance = money.sub(total, money.sum((order.payments ?? []).map((payment) => payment.amount)));
       const client = await ctx.db.get(order.clientId);
       const overdue = isOverdue(order.credit, now);

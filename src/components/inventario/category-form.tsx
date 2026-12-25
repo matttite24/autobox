@@ -40,7 +40,7 @@ export function CategoryForm({
   parentId?: Id<"categories">,
   trigger?: React.ReactNode 
 }) {
-  const { orgId } = useOrg();
+  const { orgId, isManager } = useOrg();
   const isEditing = !!category;
   
   const createCategory = useMutation(api.categories.create);
@@ -174,7 +174,7 @@ export function CategoryForm({
           </div>
 
           <DialogFooter className="px-6 py-4 border-t flex items-center justify-end gap-2">
-            {isEditing && (
+            {isEditing && isManager && (
               <Button
                 type="button"
                 variant="ghost"

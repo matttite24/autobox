@@ -9,6 +9,7 @@
  */
 
 import type * as access from "../access.js";
+import type * as activity from "../activity.js";
 import type * as auth from "../auth.js";
 import type * as banks from "../banks.js";
 import type * as cashSessions from "../cashSessions.js";
@@ -28,6 +29,7 @@ import type * as inventory from "../inventory.js";
 import type * as inventory_adjustments from "../inventory_adjustments.js";
 import type * as legacyMigration from "../legacyMigration.js";
 import type * as legacyOrders from "../legacyOrders.js";
+import type * as lib_activity from "../lib/activity.js";
 import type * as lib_cash from "../lib/cash.js";
 import type * as lib_credit from "../lib/credit.js";
 import type * as lib_dates from "../lib/dates.js";
@@ -38,6 +40,7 @@ import type * as lib_importVehicles from "../lib/importVehicles.js";
 import type * as lib_installments from "../lib/installments.js";
 import type * as lib_inventoryCount from "../lib/inventoryCount.js";
 import type * as lib_invitations from "../lib/invitations.js";
+import type * as lib_items from "../lib/items.js";
 import type * as lib_legacyMigration from "../lib/legacyMigration.js";
 import type * as lib_legacyOrders from "../lib/legacyOrders.js";
 import type * as lib_legacySummary from "../lib/legacySummary.js";
@@ -46,8 +49,11 @@ import type * as lib_lots from "../lib/lots.js";
 import type * as lib_money from "../lib/money.js";
 import type * as lib_orderLog from "../lib/orderLog.js";
 import type * as lib_passwordHash from "../lib/passwordHash.js";
+import type * as lib_payments from "../lib/payments.js";
+import type * as lib_people from "../lib/people.js";
 import type * as lib_purchaseProducts from "../lib/purchaseProducts.js";
 import type * as lib_purchaseTax from "../lib/purchaseTax.js";
+import type * as lib_purchaseView from "../lib/purchaseView.js";
 import type * as lib_revenue from "../lib/revenue.js";
 import type * as lib_roles from "../lib/roles.js";
 import type * as lib_searchText from "../lib/searchText.js";
@@ -55,8 +61,10 @@ import type * as lib_stock from "../lib/stock.js";
 import type * as lib_stockLevel from "../lib/stockLevel.js";
 import type * as lib_stockMovement from "../lib/stockMovement.js";
 import type * as lib_symptoms from "../lib/symptoms.js";
+import type * as lib_taxes from "../lib/taxes.js";
 import type * as lib_transactions from "../lib/transactions.js";
 import type * as lib_units from "../lib/units.js";
+import type * as maintenance from "../maintenance.js";
 import type * as notifications from "../notifications.js";
 import type * as onboarding from "../onboarding.js";
 import type * as orderHistory from "../orderHistory.js";
@@ -68,13 +76,11 @@ import type * as purchases from "../purchases.js";
 import type * as reconciliations from "../reconciliations.js";
 import type * as reports from "../reports.js";
 import type * as sales from "../sales.js";
-import type * as search from "../search.js";
 import type * as services from "../services.js";
 import type * as setup from "../setup.js";
 import type * as team from "../team.js";
 import type * as users from "../users.js";
 import type * as vehicles from "../vehicles.js";
-import type * as wipe from "../wipe.js";
 import type * as work_orders from "../work_orders.js";
 
 import type {
@@ -85,6 +91,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   access: typeof access;
+  activity: typeof activity;
   auth: typeof auth;
   banks: typeof banks;
   cashSessions: typeof cashSessions;
@@ -104,6 +111,7 @@ declare const fullApi: ApiFromModules<{
   inventory_adjustments: typeof inventory_adjustments;
   legacyMigration: typeof legacyMigration;
   legacyOrders: typeof legacyOrders;
+  "lib/activity": typeof lib_activity;
   "lib/cash": typeof lib_cash;
   "lib/credit": typeof lib_credit;
   "lib/dates": typeof lib_dates;
@@ -114,6 +122,7 @@ declare const fullApi: ApiFromModules<{
   "lib/installments": typeof lib_installments;
   "lib/inventoryCount": typeof lib_inventoryCount;
   "lib/invitations": typeof lib_invitations;
+  "lib/items": typeof lib_items;
   "lib/legacyMigration": typeof lib_legacyMigration;
   "lib/legacyOrders": typeof lib_legacyOrders;
   "lib/legacySummary": typeof lib_legacySummary;
@@ -122,8 +131,11 @@ declare const fullApi: ApiFromModules<{
   "lib/money": typeof lib_money;
   "lib/orderLog": typeof lib_orderLog;
   "lib/passwordHash": typeof lib_passwordHash;
+  "lib/payments": typeof lib_payments;
+  "lib/people": typeof lib_people;
   "lib/purchaseProducts": typeof lib_purchaseProducts;
   "lib/purchaseTax": typeof lib_purchaseTax;
+  "lib/purchaseView": typeof lib_purchaseView;
   "lib/revenue": typeof lib_revenue;
   "lib/roles": typeof lib_roles;
   "lib/searchText": typeof lib_searchText;
@@ -131,8 +143,10 @@ declare const fullApi: ApiFromModules<{
   "lib/stockLevel": typeof lib_stockLevel;
   "lib/stockMovement": typeof lib_stockMovement;
   "lib/symptoms": typeof lib_symptoms;
+  "lib/taxes": typeof lib_taxes;
   "lib/transactions": typeof lib_transactions;
   "lib/units": typeof lib_units;
+  maintenance: typeof maintenance;
   notifications: typeof notifications;
   onboarding: typeof onboarding;
   orderHistory: typeof orderHistory;
@@ -144,13 +158,11 @@ declare const fullApi: ApiFromModules<{
   reconciliations: typeof reconciliations;
   reports: typeof reports;
   sales: typeof sales;
-  search: typeof search;
   services: typeof services;
   setup: typeof setup;
   team: typeof team;
   users: typeof users;
   vehicles: typeof vehicles;
-  wipe: typeof wipe;
   work_orders: typeof work_orders;
 }>;
 

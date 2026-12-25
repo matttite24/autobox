@@ -1,6 +1,6 @@
 import { query, mutation } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
-import { requireOrgAccess, requireDocAccess } from "./access";
+import { requireOrgAccess, requireDocAccess, requireManagerDoc } from "./access";
 
 /** Si algún producto usa la categoría (basta con encontrar uno). */
 export const inUse = query({
@@ -72,7 +72,7 @@ export const remove = mutation({
     id: v.id("categories"),
   },
   handler: async (ctx, args) => {
-    const { doc: category } = await requireDocAccess(ctx, "categories", args.id);
+    const { doc: category } = await requireManagerDoc(ctx, "categories", args.id, "Solo el propietario o un administrador puede eliminar categorías.");
     if (!category) {
       throw new ConvexError("Categoría no encontrada.");
     }

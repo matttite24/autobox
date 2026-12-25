@@ -1,3 +1,5 @@
+import { purchaseTotals } from "./lib/purchaseTax";
+import { docTaxRate } from "./lib/taxes";
 import { query, mutation } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -5,7 +7,8 @@ import type { QueryCtx } from "./_generated/server";
 import { effectiveRoles, hasRole } from "./lib/roles";
 import * as money from "./lib/money";
 import { searchMatcher, normalizeSearch } from "./lib/searchText";
-import { requireOrgAccess, requireDocAccess } from "./access";
+import { requireOrgAccess, requireDocAccess, requireManagerDoc, isManager } from "./access";
+import { publicPerson } from "./lib/people";
 
 type ClientRole = "Cliente" | "Proveedor" | "Trabajador";
 
@@ -14,7 +17,8 @@ function normalizeText(value: string | number | null | undefined) {
 }
 
 /** Returns effective roles for a client, supporting legacy `type` field. */
-const MAX_PEOPLE = 3000;
+/** Personas que se revisan como máximo en una lista o un selector. */
+const LIST_SCAN = 10000;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Campos de texto en los que busca la lista de personas. */
@@ -33,8 +37,11 @@ async function assertValidPerson(
   if (email && !EMAIL_RE.test(email)) throw new ConvexError("El correo no tiene un formato válido.");
   const documentId = data.documentId?.trim();
   if (documentId) {
-    const people = await ctx.db.query("clients").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect();
-    const duplicate = people.find((p) => p._id !== selfId && p.documentId?.trim() === documentId);
+    const people = await ctx.db
+      .query("clients")
+      .withIndex("by_org_and_documentId", (q) => q.eq("orgId", orgId).eq("documentId", documentId))
+      .take(2);
+    const duplicate = people.find((p) => p._id !== selfId);
     if (duplicate) throw new ConvexError(`El RUC/CI ${documentId} ya está registrado para ${duplicate.name}.`);
   }
 }
@@ -51,19 +58,19 @@ export const get = query({
     searchTerm: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    await requireOrgAccess(ctx, args.orgId);
+    const access = await requireOrgAccess(ctx, args.orgId);
     const clients = await ctx.db
       .query("clients")
       .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
       .order("desc")
-      .take(MAX_PEOPLE);
+      .take(LIST_SCAN);
 
     const matches = searchMatcher(args.searchTerm);
-    return clients.filter((c) => (!args.type || hasRole(c, args.type)) && matches(searchableText(c)));
+    return clients
+      .filter((c) => (!args.type || hasRole(c, args.type)) && matches(searchableText(c)))
+      .map((c) => publicPerson(c, isManager(access)));
   },
 });
-
-const LIST_SCAN = 10000;
 
 /** La lista de Personas, por páginas: revisa todas y envía solo las que se ven. */
 export const page = query({
@@ -75,13 +82,13 @@ export const page = query({
     size: v.number(),
   },
   handler: async (ctx, args) => {
-    await requireOrgAccess(ctx, args.orgId);
+    const access = await requireOrgAccess(ctx, args.orgId);
     const all = await ctx.db.query("clients").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).order("desc").take(LIST_SCAN);
     const matches = searchMatcher(args.search);
     const found = all.filter((c) => (!args.type || hasRole(c, args.type)) && matches(searchableText(c)));
     const size = Math.min(Math.max(1, Math.floor(args.size)), 200);
     const page = Math.min(Math.max(1, Math.floor(args.page)), Math.max(1, Math.ceil(found.length / size)));
-    return { rows: found.slice((page - 1) * size, page * size), total: found.length, page, capped: all.length === LIST_SCAN };
+    return { rows: found.slice((page - 1) * size, page * size).map((c) => publicPerson(c, isManager(access))), total: found.length, page, capped: all.length === LIST_SCAN };
   },
 });
 
@@ -90,7 +97,8 @@ export const getById = query({
   args: { id: v.id("clients") },
   handler: async (ctx, args) => {
     if (!(await ctx.db.get(args.id))) return null;
-    return (await requireDocAccess(ctx, "clients", args.id)).doc;
+    const { doc, access } = await requireDocAccess(ctx, "clients", args.id);
+    return publicPerson(doc, isManager(access));
   },
 });
 
@@ -105,25 +113,24 @@ export const getProfileStats = query({
       .query("organization_settings")
       .withIndex("by_org", (q) => q.eq("orgId", doc.orgId))
       .first();
-    const taxRate = settings?.taxRate ?? 15;
     const orders = await ctx.db.query("work_orders").withIndex("by_client", (q) => q.eq("clientId", args.id)).order("desc").collect();
     const sales = await ctx.db.query("sales").withIndex("by_client", (q) => q.eq("clientId", args.id)).order("desc").collect();
 
-    const totalOf = (items: { total: number }[] | undefined) => money.withTax(money.sum((items ?? []).map((i) => i.total)), taxRate).total;
+    const totalOf = (doc: { items?: { total: number; vat?: "iva" | "cero" }[]; taxRate?: number }) => purchaseTotals(doc.items ?? [], docTaxRate(doc, settings)).total;
     const real = orders.filter((o) => o.kind !== "cotizacion" && o.status !== "Cancelada");
     const liveSales = sales.filter((s) => s.status !== "Cancelada");
     const documents = [...real, ...liveSales];
-    const billed = money.sum(documents.map((d) => totalOf(d.items)));
+    const billed = money.sum(documents.map((d) => totalOf(d)));
     // Lo que falta en cada documento: un cobro de más en uno no tapa la deuda de otro
     const balance = money.sum(
       documents.map((d) => {
-        const due = money.sub(totalOf(d.items), money.sum((d.payments ?? []).map((p) => p.amount)));
+        const due = money.sub(totalOf(d), money.sum((d.payments ?? []).map((p) => p.amount)));
         return money.compare(due, 0) > 0 ? due : 0;
       }),
     );
     const recent = [
-      ...real.map((o) => ({ _id: o._id as string, kind: "orden" as const, number: o.number, status: o.status, at: o._creationTime, total: totalOf(o.items) })),
-      ...liveSales.map((s) => ({ _id: s._id as string, kind: "venta" as const, number: s.number, status: s.status, at: s._creationTime, total: totalOf(s.items) })),
+      ...real.map((o) => ({ _id: o._id as string, kind: "orden" as const, number: o.number, status: o.status, at: o._creationTime, total: totalOf(o) })),
+      ...liveSales.map((s) => ({ _id: s._id as string, kind: "venta" as const, number: s.number, status: s.status, at: s._creationTime, total: totalOf(s) })),
     ]
       .sort((a, b) => b.at - a.at)
       .slice(0, 20);
@@ -149,7 +156,7 @@ export const search = query({
     query: v.string()
   },
   handler: async (ctx, args) => {
-    await requireOrgAccess(ctx, args.orgId);
+    const access = await requireOrgAccess(ctx, args.orgId);
     const clients = await ctx.db
       .query("clients")
       .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
@@ -161,9 +168,9 @@ export const search = query({
       if (vehicle.clientId) plates.set(vehicle.clientId, [...(plates.get(vehicle.clientId) ?? []), vehicle.plate]);
     }
     const matches = searchMatcher(args.query);
-    return clients.filter(
-      (c) => (!args.type || hasRole(c, args.type)) && matches(c.name, c.documentId, c.phone, c.email, c.company, ...(plates.get(c._id) ?? [])),
-    );
+    return clients
+      .filter((c) => (!args.type || hasRole(c, args.type)) && matches(c.name, c.documentId, c.phone, c.email, c.company, ...(plates.get(c._id) ?? [])))
+      .map((c) => publicPerson(c, isManager(access)));
   },
 });
 
@@ -189,7 +196,7 @@ export const create = mutation({
     employmentNotes: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    await requireOrgAccess(ctx, args.orgId);
+    const access = await requireOrgAccess(ctx, args.orgId);
     await assertValidPerson(ctx, args.orgId, args);
     const isTrabajador = args.roles.includes("Trabajador");
     const normalized = {
@@ -202,11 +209,11 @@ export const create = mutation({
       company: normalizeText(args.company) || undefined,
       address: normalizeText(args.address) || undefined,
       notes: normalizeText(args.notes) || undefined,
-      baseSalary: isTrabajador ? args.baseSalary ?? 0 : undefined,
+      baseSalary: isTrabajador ? (isManager(access) ? args.baseSalary ?? 0 : 0) : undefined,
       employmentStatus: isTrabajador ? args.employmentStatus ?? "Activo" : undefined,
       hireDate: isTrabajador ? args.hireDate : undefined,
       jobTitle: isTrabajador ? normalizeText(args.jobTitle) || undefined : undefined,
-      employmentNotes: isTrabajador ? normalizeText(args.employmentNotes) || undefined : undefined,
+      employmentNotes: isTrabajador && isManager(access) ? normalizeText(args.employmentNotes) || undefined : undefined,
     };
 
     return await ctx.db.insert("clients", normalized);
@@ -235,8 +242,12 @@ export const update = mutation({
     employmentNotes: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { doc: current } = await requireDocAccess(ctx, "clients", args.id);
+    const { doc: current, access } = await requireDocAccess(ctx, "clients", args.id);
     const { id, ...data } = args;
+    if (!isManager(access)) {
+      delete data.baseSalary;
+      delete data.employmentNotes;
+    }
     await assertValidPerson(ctx, current.orgId, data, id);
     const isTrabajador = data.roles ? data.roles.includes("Trabajador") : undefined;
     return await ctx.db.patch(id, {
@@ -246,10 +257,11 @@ export const update = mutation({
       email: data.email?.trim(),
       phone: data.phone ? normalizeText(data.phone) : data.phone,
       company: data.company ? normalizeText(data.company) : data.company,
-      baseSalary: isTrabajador ? data.baseSalary ?? 0 : data.baseSalary,
+      // Ausente conserva lo guardado
+      ...(isManager(access) ? { baseSalary: isTrabajador ? data.baseSalary ?? 0 : data.baseSalary } : isTrabajador ? { baseSalary: current.baseSalary ?? 0 } : {}),
       employmentStatus: isTrabajador ? data.employmentStatus ?? "Activo" : data.employmentStatus,
       jobTitle: data.jobTitle ? normalizeText(data.jobTitle) : data.jobTitle,
-      employmentNotes: data.employmentNotes ? normalizeText(data.employmentNotes) : data.employmentNotes,
+      ...(data.employmentNotes === undefined ? {} : { employmentNotes: normalizeText(data.employmentNotes) || undefined }),
     });
   },
 });
@@ -345,60 +357,12 @@ export const bulkCreate = mutation({
   },
 });
 
-export const normalizeExistingClients = mutation({
-  args: {
-    orgId: v.id("organizations"),
-  },
-  handler: async (ctx, args) => {
-    await requireOrgAccess(ctx, args.orgId);
-    const clients = await ctx.db
-      .query("clients")
-      .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
-      .collect();
-    let updated = 0;
-
-    for (const client of clients) {
-      const nextDocumentId = normalizeText(client.documentId) || undefined;
-      const nextPhone = normalizeText(client.phone) || undefined;
-      const nextCompany = normalizeText(client.company) || undefined;
-      const nextName = client.name.trim();
-      const nextEmail = client.email?.trim() || undefined;
-      // Migrate legacy type to roles if needed
-      const nextRoles: ClientRole[] = client.roles && client.roles.length > 0
-        ? client.roles
-        : [client.type ?? "Cliente"];
-
-      const needsUpdate =
-        client.documentId !== nextDocumentId ||
-        client.phone !== nextPhone ||
-        client.company !== nextCompany ||
-        client.name !== nextName ||
-        client.email !== nextEmail ||
-        !client.roles;
-
-      if (!needsUpdate) continue;
-
-      await ctx.db.patch(client._id, {
-        name: nextName,
-        email: nextEmail,
-        documentId: nextDocumentId,
-        phone: nextPhone,
-        company: nextCompany,
-        roles: nextRoles,
-      });
-      updated += 1;
-    }
-
-    return { scanned: clients.length, updated };
-  },
-});
-
 export const remove = mutation({
   args: {
     id: v.id("clients"),
   },
   handler: async (ctx, args) => {
-    const { doc, access } = await requireDocAccess(ctx, "clients", args.id);
+    const { doc, access } = await requireManagerDoc(ctx, "clients", args.id, "Solo el propietario o un administrador puede eliminar personas.");
     const orgId = access.membership.orgId;
 
     const roles = effectiveRoles(doc);

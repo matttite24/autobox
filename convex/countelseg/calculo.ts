@@ -1,4 +1,5 @@
 /** Funciones puras: de una venta u orden al JSON que pide COUNTELSEG. */
+import { purchaseTotals } from "../lib/purchaseTax";
 import { ecuadorDayStart } from "../lib/dates";
 import * as money from "../lib/money";
 
@@ -14,7 +15,7 @@ export const LIMITE_CONSUMIDOR_FINAL = 50;
 /** Convex corre en UTC. Ecuador continental es UTC-5 todo el año. */
 export const fechaEcuador = (ms: number) => new Date(ms - 5 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
-export type Linea = { description: string; quantity: number; unitPrice: number; total: number; codigo?: string };
+export type Linea = { description: string; quantity: number; unitPrice: number; total: number; codigo?: string; vat?: "iva" | "cero" };
 
 /** Código estable para lo que no viene del almacén: la API crea el producto la primera vez. */
 export function codigoDe(descripcion: string) {
@@ -56,10 +57,10 @@ export function armarFactura(datos: {
       precio: conRebaja ? linea.unitPrice : linea.total / linea.quantity,
       cantidad: linea.quantity,
       descuento: conRebaja ? Math.round((1 - linea.total / bruto) * 10000) / 100 : 0,
-      codigo_iva: codigoIva,
+      codigo_iva: linea.vat === "cero" ? CODIGO_IVA[0] : codigoIva,
     };
   });
-  const { total } = money.withTax(money.sum(datos.lineas.map((linea) => linea.total)), datos.tasaIva);
+  const { total } = purchaseTotals(datos.lineas, datos.tasaIva);
   if (total <= 0) throw new Error("El total debe ser mayor a cero.");
 
   const documento = datos.cliente?.documentId?.trim() ?? "";
