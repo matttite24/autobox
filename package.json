@@ -26,6 +26,7 @@
     "convex": "^1.40.0",
     "convex-helpers": "^0.1.140",
     "date-fns": "^4.4.0",
+    "driver.js": "^1.14.0",
     "geist": "^1.7.2",
     "hugeicons-react": "^0.4.0",
     "jsbarcode": "^3.12.3",

@@ -4,6 +4,7 @@ import { memo } from "react";
 import type { Doc } from "@convex/_generated/dataModel";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardAction, CardDescription, CardFooter, CardHeader, CardPanel, CardTitle } from "@/components/ui/card";
+import { ORDER_STATUS_ACCENT } from "@/components/ordenes/order-status-badge";
 import { useAssetConfig } from "@/hooks/use-asset-config";
 import { BALANCE_TONE_CLASS, getBalanceDisplay } from "@/lib/balance-display";
 import { daysSince, deliveryUrgency, formatDelivery } from "@/lib/format-delivery";
@@ -84,7 +85,7 @@ export const OrderCard = memo(function OrderCard({
     urgency === "overdue" ? "text-destructive-foreground" : urgency === "today" ? "text-warning-foreground" : "text-muted-foreground";
 
   return (
-    <Card className="transition-shadow duration-150 hover:shadow-md has-[button[data-card-open]:focus-visible]:ring-1 has-[button[data-card-open]:focus-visible]:ring-ring/50">
+    <Card className="group/order transition-shadow duration-150 hover:shadow-md has-[button[data-card-open]:focus-visible]:ring-1 has-[button[data-card-open]:focus-visible]:ring-ring/50">
       <CardHeader className="gap-2 px-4 pb-0 pt-4">
         <CardTitle className="flex min-w-0 items-center gap-2 text-sm">
           <span
@@ -177,6 +178,8 @@ export const OrderCard = memo(function OrderCard({
           </div>
         )}
       </CardFooter>
+      {/* Color de la fase, suave, al pie de la tarjeta */}
+      <span className={`pointer-events-none absolute inset-x-5 bottom-0 h-[3px] rounded-t-full opacity-40 transition-opacity duration-150 group-hover/order:opacity-100 group-has-[button[data-card-open]:focus-visible]/order:opacity-100 ${ORDER_STATUS_ACCENT[order.status]}`} aria-hidden="true" />
     </Card>
   );
 });

@@ -397,3 +397,35 @@
     font-weight: 650;
   }
 }
+
+/* Recorridos de ayuda (driver.js) con los colores de la app */
+.driver-popover.autobox-tour {
+  background: var(--popover);
+  color: var(--popover-foreground);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  max-width: min(320px, calc(100vw - 24px));
+  font-family: inherit;
+}
+.driver-popover.autobox-tour * { font-family: inherit; }
+.driver-popover.autobox-tour .driver-popover-title { font-size: 0.875rem; font-weight: 600; }
+.driver-popover.autobox-tour .driver-popover-description { font-size: 0.8125rem; color: var(--muted-foreground); }
+.driver-popover.autobox-tour .driver-popover-progress-text { color: var(--muted-foreground); }
+.driver-popover.autobox-tour .driver-popover-footer button {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  text-shadow: none;
+  padding: 5px 10px;
+  font-size: 0.75rem;
+}
+.driver-popover.autobox-tour .driver-popover-footer .driver-popover-next-btn {
+  background: var(--foreground);
+  border-color: var(--foreground);
+  color: var(--background);
+}
+.driver-popover.autobox-tour .driver-popover-arrow-side-left { border-left-color: var(--popover); }
+.driver-popover.autobox-tour .driver-popover-arrow-side-right { border-right-color: var(--popover); }
+.driver-popover.autobox-tour .driver-popover-arrow-side-top { border-top-color: var(--popover); }
+.driver-popover.autobox-tour .driver-popover-arrow-side-bottom { border-bottom-color: var(--popover); }

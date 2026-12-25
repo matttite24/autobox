@@ -1,5 +1,7 @@
 "use client";
 
+import { TourButton } from "@/components/help/tour-button";
+import { ORDER_TOUR } from "@/lib/tours";
 import { useEffect, useRef, useState } from "react";
 import { useDeferredOpen } from "@/hooks/use-deferred-open";
 import { useMutation } from "convex/react";
@@ -288,7 +290,12 @@ export function OrderDetailsDrawer({
 
   return (
     <>
-      <Drawer position="right" open={mainOpen} onOpenChange={setMainOpen}>
+      <Drawer
+        position="right"
+        open={mainOpen}
+        // Durante el recorrido de ayuda, pulsar sus botones (fuera del panel) no lo cierra
+        onOpenChange={(next) => { if (next || !document.body.classList.contains("driver-active")) setMainOpen(next); }}
+      >
         {trigger && <DrawerTrigger render={trigger} nativeButton={false} />}
         <DrawerPopup variant="straight" className={`w-full sm:max-w-3xl ${editingClient ? "pointer-events-none !opacity-0" : ""}`}>
         {/* Franja del color del estado actual */}
@@ -298,8 +305,9 @@ export function OrderDetailsDrawer({
         {/* Main Drawer Header */}
         <DrawerHeader className="gap-1 px-6 pb-3 pt-4">
           <div className="flex items-center gap-3">
-            <OrderStatusProgress status={order.status} className="flex-1" onStepClick={flow.canRevert ? (step) => flow.revertTo(step as Parameters<typeof flow.revertTo>[0]) : undefined} />
+            <div data-tour="orden-fases" className="flex min-w-0 flex-1"><OrderStatusProgress status={order.status} className="flex-1" onStepClick={flow.canRevert ? (step) => flow.revertTo(step as Parameters<typeof flow.revertTo>[0]) : undefined} /></div>
             <div className="flex items-center">
+              <TourButton steps={ORDER_TOUR} label="Ayuda del detalle de la orden" onStart={() => { setTab("trabajos"); setEditingItemId(null); }} />
               <DrawerClose
                 render={
                   <Button
@@ -356,6 +364,7 @@ export function OrderDetailsDrawer({
                           variant="ghost"
                           size="icon"
                           aria-label="Editar orden"
+                          data-tour="orden-editar"
                           className="-my-1.5 ml-auto text-muted-foreground"
                           onClick={() => { setMainOpen(false); setIsEditing(true); }}
                         />
@@ -386,7 +395,7 @@ export function OrderDetailsDrawer({
 
         {/* Main Drawer Content */}
         <Tabs value={tab} onValueChange={(value) => setTab(value as string)} className="flex min-h-0 flex-1 flex-col gap-0">
-          <TabsList variant="underline" className="w-full shrink-0 justify-start bg-muted/72 px-4 *:data-active:font-semibold max-md:gap-x-0 max-md:overflow-x-auto max-md:px-0.5 max-md:[scrollbar-width:none] max-md:*:shrink-0 max-md:*:gap-1 max-md:*:px-1 max-md:*:text-xs">
+          <TabsList data-tour="orden-pestanas" variant="underline" className="w-full shrink-0 justify-start bg-muted/72 px-4 *:data-active:font-semibold max-md:gap-x-0 max-md:overflow-x-auto max-md:px-0.5 max-md:[scrollbar-width:none] max-md:*:shrink-0 max-md:*:gap-1 max-md:*:px-1 max-md:*:text-xs">
             <TabsTab value="trabajos" className="grow-0">
               Trabajos
               <Badge variant={shortages.size > 0 ? "warning" : "secondary"} size="sm" className="tabular-nums" title={shortages.size > 0 ? "Hay repuestos que no alcanzan" : undefined}>
@@ -407,7 +416,7 @@ export function OrderDetailsDrawer({
                 </Badge>
               )}
             </TabsTab>
-            <TabsTab value="pagos" className="grow-0">
+            <TabsTab value="pagos" className="grow-0" data-tour="orden-cobros">
               Cobros
               <Badge variant={balance <= 0 && total > 0 ? "success" : "secondary"} size="sm" className="tabular-nums">
                 {payments.length}
@@ -446,6 +455,7 @@ export function OrderDetailsDrawer({
                 </AlertAction>
               </Alert>
             )}
+            <div data-tour="orden-items">
             <ItemSearchBar
               target={{ entityId: order._id, entityType: "order", orgId: order.orgId, items, orderStatus: order.status }}
               disabled={order.status === "Completada" || order.status === "Cancelada" || editingItem !== null}
@@ -514,6 +524,7 @@ export function OrderDetailsDrawer({
               </div>
             )}
             </ItemSearchBar>
+            </div>
           </div>
           
                     </DrawerPanel>
@@ -757,7 +768,7 @@ export function OrderDetailsDrawer({
         )}
 
         {/* Main Drawer Footer */}
-        <DrawerFooter className="border-t py-3">
+        <DrawerFooter className="border-t py-3" data-tour="orden-pie">
           <FinancialSummaryFooter
             layout="inline"
             showTax

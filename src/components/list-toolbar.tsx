@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ComponentType } from "react";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { DashboardSquare01Icon, Menu01Icon } from "hugeicons-react";
 import { cn } from "@/lib/utils";
@@ -17,6 +17,7 @@ export type ChipOption<T extends string> = {
   count?: number;
   /** Punto de color con significado (clase de fondo del token). */
   dot?: string;
+  icon?: ComponentType<{ className?: string }>;
 };
 
 type ChipsProps<T extends string> = {
@@ -67,6 +68,7 @@ export function FilterChips<T extends string>(props: ChipsProps<T>) {
             )}
           >
             {option.dot && <span className={cn("size-1.5 shrink-0 rounded-full", on ? "bg-background" : option.dot)} aria-hidden="true" />}
+            {option.icon && <option.icon className="size-3.5 shrink-0" aria-hidden="true" />}
             {option.label}
             {option.count !== undefined && option.count > 0 && (
               <span className={cn("text-xs tabular-nums", on ? "text-background/70" : "text-muted-foreground")}>{option.count}</span>

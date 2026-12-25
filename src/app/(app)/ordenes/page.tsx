@@ -9,6 +9,8 @@ import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import { useOrg } from "@/components/providers/org-provider";
 import { AppHeader } from "@/components/app-header";
+import { TourButton } from "@/components/help/tour-button";
+import { BOARD_TOUR } from "@/lib/tours";
 import { OrdenForm } from "@/components/ordenes/orden-form";
 import { ORDER_STATUS_ACCENT } from "@/components/ordenes/order-status-badge";
 import { MAX_ORDERS_PER_STATUS } from "@convex/lib/limits";
@@ -16,7 +18,7 @@ import { OrderCard } from "@/components/ordenes/order-card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { type Doc, type Id } from "@convex/_generated/dataModel";
-import { PlusSignIcon } from "hugeicons-react";
+import { ArrowDown02Icon, ArrowUp02Icon, Calendar01Icon, Clock01Icon, HourglassIcon, PlusSignIcon } from "hugeicons-react";
 import { OrderDetailsDrawer } from "@/components/ordenes/order-details-drawer";
 import { FilterChips } from "@/components/list-toolbar";
 import { useNewShortcut } from "@/hooks/use-new-shortcut";
@@ -45,11 +47,11 @@ const STATUSES = [
 ] as const;
 
 const SORT_OPTIONS = [
-  { value: "Recientes", label: "Recientes" },
-  { value: "Antiguas", label: "Antiguas" },
-  { value: "Entrega", label: "Entrega" },
-  { value: "Mayor Monto", label: "Mayor monto" },
-  { value: "Menor Monto", label: "Menor monto" },
+  { value: "Recientes", label: "Recientes", icon: Clock01Icon },
+  { value: "Antiguas", label: "Antiguas", icon: HourglassIcon },
+  { value: "Entrega", label: "Entrega", icon: Calendar01Icon },
+  { value: "Mayor Monto", label: "Mayor monto", icon: ArrowUp02Icon },
+  { value: "Menor Monto", label: "Menor monto", icon: ArrowDown02Icon },
 ] as const;
 
 const ACTIVE_STATUSES = new Set(["Pendiente", "En Progreso", "Listo", "Entregado"]);
@@ -186,9 +188,10 @@ function OrdenesPage() {
         }}
         filtersActive={!!searchTerm.trim()}
         onClearFilters={() => setSearchTerm("")}
-        filters={<FilterChips label="Ordenar órdenes" caption="Ordenar:" value={sortBy} onChange={setSortBy} options={SORT_OPTIONS.map((option) => ({ value: option.value, label: option.label }))} />}
+        filters={<div data-tour="ordenar" className="flex shrink-0"><FilterChips label="Ordenar órdenes" caption="Ordenar:" value={sortBy} onChange={setSortBy} options={[...SORT_OPTIONS]} /></div>}
+        actions={<TourButton steps={BOARD_TOUR} />}
         view={
-          <Button size="sm" className="shrink-0" onClick={() => setIsFormOpen(true)} aria-label="Nueva orden">
+          <Button size="sm" className="shrink-0" onClick={() => setIsFormOpen(true)} aria-label="Nueva orden" data-tour="nueva-orden">
             <PlusSignIcon className="size-4" />
             <span className="hidden sm:inline">Nueva Orden</span>
           </Button>
@@ -206,7 +209,7 @@ function OrdenesPage() {
           </p>
         )}
         <div className="flex-1 min-w-0 snap-x snap-mandatory overflow-x-auto md:snap-none">
-          <div className="flex gap-4 min-w-max h-full pb-0">
+          <div data-tour="columnas" className="flex gap-4 min-w-max h-full pb-0">
             {columns.map(({ status, orders: columnOrders, total: columnTotal, due: columnDue, capped }) => {
               return (
                 <div key={status.id} className="flex min-w-[85vw] flex-1 snap-start flex-col gap-3 sm:min-w-[270px]">
@@ -253,6 +256,7 @@ function OrdenesPage() {
                           <div
                             key={order._id}
                             className="soft-in"
+                            data-tour="tarjeta"
                           >
                             <OrderCard order={order} taxRate={taxRate} onOpen={openOrder} />
                           </div>

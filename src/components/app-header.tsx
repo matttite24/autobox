@@ -76,7 +76,7 @@ function HeaderSearchField({ value, onChange, placeholder = "Buscar...", fixed =
   }
 
   return (
-    <div role="search" className="relative flex w-44 min-w-0 items-center sm:w-80 lg:w-[26rem] motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-2 motion-safe:duration-150">
+    <div role="search" data-tour="buscar" className="relative flex w-44 min-w-0 items-center sm:w-80 lg:w-[26rem] motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-2 motion-safe:duration-150">
       <Search01Icon className="pointer-events-none absolute left-3 size-4 text-muted-foreground" aria-hidden="true" />
       <input
         ref={inputRef}
