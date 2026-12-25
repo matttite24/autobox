@@ -1,7 +1,7 @@
-import { mutation, query, type MutationCtx } from "./_generated/server";
+import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { Id } from "./_generated/dataModel";
-import { api } from "./_generated/api";
+import { internal } from "./_generated/api";
 import { requireOrgAccess, requireDocAccess } from "./access";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { recalcPayment } from "./payroll";
@@ -203,6 +203,7 @@ async function recordPaymentNetworkLiquidation(
   if (!bank || bank.orgId !== args.orgId) {
     throw new ConvexError("La cuenta bancaria no existe.");
   }
+  if (bank.status === "Inactivo") throw new ConvexError("La cuenta bancaria está inactiva.");
 
   const netAmount = Number(args.amount || 0);
   if (netAmount <= 0) {
@@ -251,7 +252,8 @@ async function recordPaymentNetworkLiquidation(
   return txId;
 }
 
-export const recordAutomaticPayment = mutation({
+// Interna: los cobros y pagos entran por su documento, nunca directo desde el navegador
+export const recordAutomaticPayment = internalMutation({
   args: {
     orgId: v.id("organizations"),
     kind: v.union(v.literal("Cobro"), v.literal("Egreso")),
@@ -327,7 +329,7 @@ export const getOpenCashSession = query({
  * - Efectivo de una caja ya cerrada: ese cierre no se toca; la devolución sale de la caja actual como
  *   contrapartida, y ambos quedan enlazados.
  */
-export const reverseTransaction = mutation({
+export const reverseTransaction = internalMutation({
   args: {
     transactionId: v.id("finance_transactions"),
   },
@@ -433,7 +435,7 @@ export const annulMovement = mutation({
         }
       }
     }
-    return await ctx.runMutation(api.finances.reverseTransaction, args);
+    return await ctx.runMutation(internal.finances.reverseTransaction, args);
   },
 });
 
@@ -515,6 +517,9 @@ export const getDashboard = query({
           createdAt: tx.createdAt,
           updatedAt: tx.updatedAt,
           status: tx.status,
+          // Devolución de una caja ya cerrada: el original y su contrapartida quedan sin botón de anular
+          reversed: Boolean(tx.reversedById),
+          reversal: Boolean(tx.reversalOfId) || tx.description.startsWith(REVERSAL_PREFIX),
           color: "",
         })),
     ].filter(isTruthy);
@@ -730,6 +735,7 @@ export const createTransaction = mutation({
   handler: async (ctx, args) => {
     await requireOrgAccess(ctx, args.orgId);
     if (args.amount <= 0) throw new ConvexError("El monto debe ser mayor a cero.");
+    if (!args.description.trim()) throw new ConvexError("Escribe una descripción.");
     if (args.kind === "Anticipo" && !args.workerId) {
       throw new ConvexError("Selecciona el trabajador del anticipo.");
     }
@@ -749,9 +755,12 @@ export const createTransaction = mutation({
     if ((args.method === "Banco" || args.method === "Transferencia") && !args.bankId) {
       throw new ConvexError("Selecciona una cuenta bancaria.");
     }
-    if (args.bankId && (await ctx.db.get(args.bankId))?.orgId !== args.orgId) {
+    const account = args.bankId ? await ctx.db.get(args.bankId) : null;
+    if (args.bankId && account?.orgId !== args.orgId) {
       throw new ConvexError("Cuenta bancaria no válida para este taller.");
     }
+    // Lo que se concilia de una cuenta cerrada (comisiones, intereses) sí se puede registrar
+    if (account?.status === "Inactivo" && args.kind !== "Movimiento bancario") throw new ConvexError("La cuenta bancaria está inactiva.");
     const amount = money.round(args.amount);
     if (args.method === "Efectivo" && args.flow === "Salida") await assertCashAvailable(ctx, args.orgId, session!._id, amount);
     const bankId = args.method === "Efectivo" ? undefined : args.bankId;
@@ -763,7 +772,7 @@ export const createTransaction = mutation({
       flow: args.flow,
       method: args.method,
       amount,
-      description: args.description,
+      description: args.description.trim(),
       source: args.source,
       sourceModule: args.kind === "Anticipo" ? "nomina" : "manual",
       sourceId: undefined,

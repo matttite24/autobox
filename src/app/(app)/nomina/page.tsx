@@ -42,7 +42,8 @@ import {
   DrawerTitle,
 } from "@/components/ui/drawer";
 import { toastManager } from "@/components/ui/toast";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus } from "lucide-react";
+import { ConfirmDeleteButton } from "@/components/ui/confirm-delete-button";
 import * as money from "@convex/lib/money";
 import { format } from "date-fns";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
@@ -63,7 +64,7 @@ type PayrollRun = {
   totalNet: number;
 };
 type Worker = { _id: Id<"clients">; name: string; type?: "Cliente" | "Proveedor" | "Trabajador"; roles?: ("Cliente" | "Proveedor" | "Trabajador")[]; employmentStatus?: "Activo" | "Inactivo" };
-type Bank = { _id: Id<"banks">; name: string };
+type Bank = { _id: Id<"banks">; name: string; status?: "Activo" | "Inactivo" };
 type PayrollAdjustment = { _id: Id<"payroll_adjustments">; kind: "Ingreso" | "Descuento"; concept: string; amount: number };
 type SalaryAdvance = { _id: Id<"salary_advances">; amount: number; status: string; selected?: boolean; transaction?: { description?: string } | null };
 type PayrollPayment = {
@@ -389,8 +390,12 @@ export default function NominaPage() {
                     <div className="flex justify-end gap-2">
                       <Button size="sm" variant="outline" onClick={() => openPayment(payment)}>Abrir</Button>
                       {details.run.status === "Confirmado" && payment.status === "Confirmado" && <Button size="sm" onClick={() => setPayingPaymentId(String(payment._id))}>Pagar</Button>}
-                      {details.run.status === "Confirmado" && payment.status === "Pagado" && <Button size="sm" variant="outline" onClick={() => runAction(() => undoPaidPayment({ paymentId: payment._id }), "Pago revertido")}>Revertir</Button>}
-                      {details.run.status === "Borrador" && <Button size="icon" variant="ghost" onClick={() => runAction(() => removePayment({ paymentId: payment._id }), "Trabajador quitado")}><Trash2 className="size-4" /></Button>}
+                      {details.run.status === "Confirmado" && payment.status === "Pagado" && (
+                        <ConfirmDeleteButton label="Revertir pago" hint="Toca otra vez para revertir" variant="outline" size="sm" armedChildren="Confirmar" onConfirm={() => runAction(() => undoPaidPayment({ paymentId: payment._id }), "Pago revertido")}>
+                          Revertir
+                        </ConfirmDeleteButton>
+                      )}
+                      {details.run.status === "Borrador" && <ConfirmDeleteButton label={`Quitar a ${payment.workerName}`} hint="Toca otra vez para quitar" size="icon" onConfirm={() => runAction(() => removePayment({ paymentId: payment._id }), "Trabajador quitado")} />}
                     </div>
                   </div>
                 ))}
@@ -626,9 +631,7 @@ export default function NominaPage() {
                       ) : null}
                     </div>
                     {item.deletable ? (
-                      <Button size="icon" variant="ghost" onClick={item.onDelete as never}>
-                        <Trash2 className="size-4" />
-                      </Button>
+                      <ConfirmDeleteButton label={`Eliminar ${item.title}`} size="icon" onConfirm={() => void item.onDelete?.()} />
                     ) : null}
                   </div>
                 ))
@@ -668,7 +671,7 @@ export default function NominaPage() {
                     <SelectField
                       label="Banco"
                       value={payBankId}
-                      options={[{ value: "", label: "Selecciona banco" }, ...(details?.banks ?? []).map((item) => ({ value: item._id as string, label: item.name }))]}
+                      options={[{ value: "", label: "Selecciona banco" }, ...(details?.banks ?? []).filter((bank) => bank.status !== "Inactivo").map((item) => ({ value: item._id as string, label: item.name }))]}
                       onChange={setPayBankId}
                     />
                   </div>

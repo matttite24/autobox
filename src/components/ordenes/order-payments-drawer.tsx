@@ -222,13 +222,13 @@ export function OrderPaymentsPanel({ entityId, entityType = "order", payments, s
                   <Select
                     value={newPayment.bankId || null}
                     onValueChange={(val) => setNewPayment({ ...newPayment, bankId: (val as string | null) ?? "" })}
-                    items={(banks ?? []).map((bank) => ({ value: bank._id, label: bank.name }))}
+                    items={(banks ?? []).filter((bank) => bank.status !== "Inactivo").map((bank) => ({ value: bank._id, label: bank.name }))}
                   >
                     <SelectTrigger>
                       <SelectValue placeholder="Selecciona un banco" />
                     </SelectTrigger>
                     <SelectContent>
-                      {banks?.map((bank) => (
+                      {banks?.filter((bank) => bank.status !== "Inactivo").map((bank) => (
                         <SelectItem key={bank._id} value={bank._id}>
                           {bank.name}
                         </SelectItem>

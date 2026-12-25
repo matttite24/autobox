@@ -1,7 +1,7 @@
 import { mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
-import { api } from "./_generated/api";
+import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireOrgAccess, requireDocAccess } from "./access";
 import * as money from "./lib/money";
@@ -277,7 +277,7 @@ function validatePayment(payment: Pick<PurchasePayment, "amount" | "method" | "b
 
 /** Egreso en finanzas por un pago a proveedor. */
 async function recordPurchasePayment(ctx: MutationCtx, purchase: Doc<"purchases">, payment: PurchasePayment) {
-  await ctx.runMutation(api.finances.recordAutomaticPayment, {
+  await ctx.runMutation(internal.finances.recordAutomaticPayment, {
     orgId: purchase.orgId,
     kind: "Egreso",
     flow: "Salida",
@@ -367,7 +367,7 @@ export const removePayment = mutation({
     if (!payments.some((payment) => payment.id === args.paymentId)) throw new ConvexError("Pago no encontrado.");
 
     for (const tx of await confirmedTransactions(ctx, purchase, args.paymentId)) {
-      await ctx.runMutation(api.finances.reverseTransaction, { transactionId: tx._id });
+      await ctx.runMutation(internal.finances.reverseTransaction, { transactionId: tx._id });
     }
     const remaining = payments.filter((payment) => payment.id !== args.paymentId);
     const totals = await getPurchaseTotals(ctx, purchase, purchase.items ?? [], remaining);
@@ -778,7 +778,7 @@ export const remove = mutation({
     if (purchase.status === "Recibida") await revertReceipt(ctx, purchase);
 
     for (const tx of await confirmedTransactions(ctx, purchase)) {
-      await ctx.runMutation(api.finances.reverseTransaction, { transactionId: tx._id });
+      await ctx.runMutation(internal.finances.reverseTransaction, { transactionId: tx._id });
     }
 
     await ctx.db.delete(args.id);
@@ -797,7 +797,7 @@ export const cancel = mutation({
 
     // Los pagos se anulan con la compra: se revierten sus egresos y el registro queda sin saldo ni pagos
     for (const tx of await confirmedTransactions(ctx, purchase)) {
-      await ctx.runMutation(api.finances.reverseTransaction, { transactionId: tx._id });
+      await ctx.runMutation(internal.finances.reverseTransaction, { transactionId: tx._id });
     }
 
     return await ctx.db.patch(args.id, {

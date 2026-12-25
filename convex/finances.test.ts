@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import schema from "./schema";
 
@@ -97,7 +97,7 @@ describe("quitar o anular pagos", () => {
     await s.pay([], "Efectivo");
     expect((await s.totals()).closing).toBe(before - 50);
     expect((await s.t.run((ctx) => ctx.db.get(original._id)))!.status).toBe("Confirmada");
-    await expect(s.as.mutation(api.finances.reverseTransaction, { transactionId: original._id })).rejects.toThrow("ya fue anulado");
+    await expect(s.as.mutation(internal.finances.reverseTransaction, { transactionId: original._id })).rejects.toThrow("ya fue anulado");
 
     // Eliminar la orden no vuelve a devolver ni "devuelve la devolución"
     await s.as.mutation(api.work_orders.remove, { id: s.orderId });

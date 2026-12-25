@@ -6,7 +6,7 @@ import { listSymptoms, remapMarks } from "./lib/symptoms";
 import { searchMatcher } from "./lib/searchText";
 import { itemChanges, logOrder, reasonChanges, STATUS_NAMES, type LogEntry } from "./lib/orderLog";
 import { mutation, query } from "./_generated/server";
-import { api } from "./_generated/api";
+import { internal } from "./_generated/api";
 import { requireOrgAccess, requireDocAccess } from "./access";
 import * as money from "./lib/money";
 import { isLiveTransaction } from "./lib/transactions";
@@ -850,7 +850,7 @@ export const updatePayments = mutation({
         .collect()
         .then((rows) => rows.find(isLiveTransaction));
       if (tx) {
-        await ctx.runMutation(api.finances.reverseTransaction, { transactionId: tx._id });
+        await ctx.runMutation(internal.finances.reverseTransaction, { transactionId: tx._id });
       }
     }
     await ctx.db.patch(args.id, {
@@ -860,7 +860,7 @@ export const updatePayments = mutation({
     await syncCredit(ctx, order, order.items ?? [], nextPayments);
     // auto finance movements
     for (const payment of addedPayments) {
-      await ctx.runMutation(api.finances.recordAutomaticPayment, {
+      await ctx.runMutation(internal.finances.recordAutomaticPayment, {
         orgId: order.orgId,
         kind: "Cobro",
         flow: "Ingreso",
@@ -966,7 +966,7 @@ export const remove = mutation({
       )
       .collect();
     for (const tx of txs.filter(isLiveTransaction)) {
-      await ctx.runMutation(api.finances.reverseTransaction, { transactionId: tx._id });
+      await ctx.runMutation(internal.finances.reverseTransaction, { transactionId: tx._id });
     }
     // Restaurar stock solo si estaba en fase activa (no Pendiente ni Cancelada)
     if (isStockActive(order.status)) {

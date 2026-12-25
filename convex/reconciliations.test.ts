@@ -67,3 +67,14 @@ test("anular desde Finanzas: la liquidación devuelve el saldo a la red y lo de 
   expect(await balance()).toBe(100);
   await expect(owner.mutation(api.finances.annulMovement, { transactionId: ids.purchaseTx })).rejects.toThrow("ese documento");
 });
+
+test("un movimiento exige descripción y una cuenta activa, salvo lo que se concilia", async () => {
+  const { t, owner, orgId, bankId } = await setup();
+  const move = (kind: "Egreso" | "Movimiento bancario", description: string) =>
+    owner.mutation(api.finances.createTransaction, { orgId, kind, flow: "Salida", method: "Banco", amount: 5, description, source: "Banco", bankId });
+
+  await expect(move("Egreso", "  ")).rejects.toThrow("descripción");
+  await t.run((ctx) => ctx.db.patch(bankId, { status: "Inactivo" }));
+  await expect(move("Egreso", "Luz")).rejects.toThrow("inactiva");
+  await move("Movimiento bancario", "Comisión");
+});

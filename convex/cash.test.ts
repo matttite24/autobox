@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import { ecuadorDayStart } from "./lib/dates";
 import schema from "./schema";
 
@@ -56,7 +56,7 @@ describe("caja diaria", () => {
     await s.open();
     const txId = await s.move("Ingreso", 50);
     await s.close();
-    await expect(s.as.mutation(api.finances.reverseTransaction, { transactionId: txId })).rejects.toThrow(/Abre la caja/);
+    await expect(s.as.mutation(internal.finances.reverseTransaction, { transactionId: txId })).rejects.toThrow(/Abre la caja/);
   });
 
   test("solo avisa de la caja sin cerrar si se abrió un día anterior en Ecuador", async () => {

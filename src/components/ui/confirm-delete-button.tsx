@@ -13,6 +13,7 @@ export function ConfirmDeleteButton({
   children = <Delete02Icon />,
   armedChildren = <Delete02Icon />,
   className,
+  hint = "Toca otra vez para borrar",
   ...props
 }: Omit<ComponentProps<typeof Button>, "onClick" | "children"> & {
   onConfirm: () => void;
@@ -20,6 +21,7 @@ export function ConfirmDeleteButton({
   label: string;
   children?: ReactNode;
   armedChildren?: ReactNode;
+  hint?: string;
 }) {
   const [armed, setArmed] = useState(false);
 
@@ -57,7 +59,7 @@ export function ConfirmDeleteButton({
           </Button>
         }
       />
-      <TooltipPopup>Toca otra vez para borrar</TooltipPopup>
+      <TooltipPopup>{hint}</TooltipPopup>
     </Tooltip>
   );
 }

@@ -15,6 +15,7 @@ import {
   SheetFooter,
 } from "@/components/ui/sheet";
 import { Badge } from "@/components/ui/badge";
+import { ConfirmDeleteButton } from "@/components/ui/confirm-delete-button";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import * as money from "@convex/lib/money";
@@ -40,6 +41,8 @@ type FinanceTransaction = {
   sourceId?: string;
   confirmedAt: number;
   status: "Confirmada" | "Anulada";
+  reversed?: boolean;
+  reversal?: boolean;
   color: string;
 };
 
@@ -67,7 +70,7 @@ export function TransactionDetailsSheet({
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="secondary">{transaction.kind}</Badge>
-                  <Badge variant="outline">{transaction.status}</Badge>
+                  <Badge variant="outline">{transaction.reversed ? "Anulado" : transaction.status}</Badge>
                   <span className="rounded-full px-2 py-0.5 text-xs font-medium bg-muted">
                     {transaction.method}
                     {transaction.method === "Banco" && transaction.bankName ? ` · ${transaction.bankName}` : ""}
@@ -139,66 +142,11 @@ export function TransactionDetailsSheet({
                 </div>
               </div>
 
-              <div className="space-y-3">
-                <h3 className="text-sm font-semibold">Asiento sugerido</h3>
-                <div className="space-y-2 rounded-2xl border bg-background p-4">
-                  <div className="flex items-start justify-between gap-4 text-sm">
-                    <div>
-                      <p className="font-medium">Cuenta principal</p>
-                      <p className="text-muted-foreground">
-                        {transaction.method === "Tarjeta"
-                          ? "Red de cobro / liquidación"
-                          : "Caja / Banco según medio"}
-                      </p>
-                    </div>
-                    <p className={transaction.flow === "Ingreso" ? "font-semibold text-success-foreground" : "font-semibold text-destructive-foreground"}>
-                      {transaction.flow === "Ingreso" ? "Debe" : "Haber"} {formatMoney(transaction.amount)}
-                    </p>
-                  </div>
-                  <div className="flex items-start justify-between gap-4 text-sm">
-                    <div>
-                      <p className="font-medium">Contrapartida</p>
-                      <p className="text-muted-foreground">{transaction.kind} desde {transaction.source}</p>
-                    </div>
-                    <p className={transaction.flow === "Ingreso" ? "font-semibold text-destructive-foreground" : "font-semibold text-success-foreground"}>
-                      {transaction.flow === "Ingreso" ? "Haber" : "Debe"} {formatMoney(transaction.amount)}
-                    </p>
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    El asiento es preliminar. Cuando conectemos contabilidad real, este detalle se sustituye por el asiento contable definitivo.
-                  </p>
-                </div>
-              </div>
-
-              <div className="space-y-3">
-                <h3 className="text-sm font-semibold">Vinculación</h3>
-                <div className="rounded-2xl border bg-muted/20 p-4 text-sm">
-                  <p className="text-muted-foreground">Módulo origen</p>
-                  <p className="font-medium">{transaction.sourceModule ?? "manual"}</p>
-                  {transaction.sourceId ? (
-                    <>
-                      <p className="mt-3 text-muted-foreground">Referencia</p>
-                      <p className="font-medium font-mono text-xs break-all">{transaction.sourceId}</p>
-                      {transaction.sourceModule && transaction.sourceId ? (
-                        <Link
-                          href={
-                            transaction.sourceModule === "ordenes"
-                              ? `/ordenes?orderId=${encodeURIComponent(transaction.sourceId)}`
-                              : transaction.sourceModule === "ventas"
-                                ? `/ventas?saleId=${encodeURIComponent(transaction.sourceId)}`
-                                : transaction.sourceModule === "compras"
-                                  ? `/compras?purchaseId=${encodeURIComponent(transaction.sourceId)}`
-                                  : "#"
-                          }
-                          className={cn(buttonVariants({ variant: "outline", size: "sm" }), "mt-4 w-full")}
-                        >
-                          Ver documento origen
-                        </Link>
-                      ) : null}
-                    </>
-                  ) : null}
-                </div>
-              </div>
+              {sourceHref(transaction) && (
+                <Link href={sourceHref(transaction)!} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "w-full")}>
+                  Ver documento origen
+                </Link>
+              )}
             </SheetPanel>
 
             <SheetFooter variant="bare">
@@ -218,9 +166,20 @@ export function TransactionDetailsSheet({
   );
 }
 
+/** Pantalla del documento que generó el movimiento. La caja y las liquidaciones no tienen una. */
+function sourceHref(tx: FinanceTransaction) {
+  if (tx.sourceModule === "nomina") return tx.sourceId ? "/nomina" : null;
+  if (!tx.sourceId) return null;
+  const id = encodeURIComponent(tx.sourceId);
+  if (tx.sourceModule === "ordenes") return `/ordenes?orderId=${id}`;
+  if (tx.sourceModule === "ventas") return `/ventas?saleId=${id}`;
+  if (tx.sourceModule === "compras") return `/compras/${id}`;
+  return null;
+}
+
 /** Solo lo registrado en Finanzas: lo demás se anula desde su documento. */
 function canAnnul(tx: FinanceTransaction) {
-  if (tx.status === "Anulada" || tx.description.startsWith("Reversa de:")) return false;
+  if (tx.status === "Anulada" || tx.reversed || tx.reversal) return false;
   if (tx.sourceModule && ["ordenes", "ventas", "compras"].includes(tx.sourceModule)) return false;
   // Pagos de nómina y apertura/cierre de caja llevan referencia; los movimientos manuales y anticipos, no
   return tx.kind === "Liquidación" || !tx.sourceId;
@@ -243,8 +202,17 @@ function ReversalButton({ transactionId }: { transactionId: string }) {
   };
 
   return (
-    <Button type="button" variant="destructive" disabled={reversing} onClick={handleReverse}>
+    <ConfirmDeleteButton
+      label="Anular movimiento"
+      hint="Toca otra vez para anular"
+      variant="destructive"
+      size="default"
+      className="text-white hover:text-white"
+      disabled={reversing}
+      onConfirm={handleReverse}
+      armedChildren="Confirmar anulación"
+    >
       {reversing ? "Anulando..." : "Anular"}
-    </Button>
+    </ConfirmDeleteButton>
   );
 }

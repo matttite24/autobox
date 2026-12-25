@@ -1,6 +1,6 @@
 import { mutation, query } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
-import { api } from "./_generated/api";
+import { internal } from "./_generated/api";
 import { requireOrgAccess, requireDocAccess } from "./access";
 import * as money from "./lib/money";
 import { isLiveTransaction } from "./lib/transactions";
@@ -324,7 +324,7 @@ export const updatePayments = mutation({
         .collect()
         .then((rows) => rows.find(isLiveTransaction));
       if (tx) {
-        await ctx.runMutation(api.finances.reverseTransaction, { transactionId: tx._id });
+        await ctx.runMutation(internal.finances.reverseTransaction, { transactionId: tx._id });
       }
     }
 
@@ -334,7 +334,7 @@ export const updatePayments = mutation({
     });
 
     for (const payment of addedPayments) {
-      await ctx.runMutation(api.finances.recordAutomaticPayment, {
+      await ctx.runMutation(internal.finances.recordAutomaticPayment, {
         orgId: sale.orgId,
         kind: "Cobro",
         flow: "Ingreso",
@@ -378,7 +378,7 @@ export const remove = mutation({
       )
       .collect();
     for (const tx of txs.filter(isLiveTransaction)) {
-      await ctx.runMutation(api.finances.reverseTransaction, { transactionId: tx._id });
+      await ctx.runMutation(internal.finances.reverseTransaction, { transactionId: tx._id });
     }
     if (sale.status !== "Cancelada") {
       await applyStockDelta(ctx, sale.items ?? [], [], saleOrigin(sale));

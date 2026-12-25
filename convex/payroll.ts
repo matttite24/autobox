@@ -3,7 +3,7 @@ import { v, ConvexError } from "convex/values";
 import { Id } from "./_generated/dataModel";
 import { requireOrgAccess, requireDocAccess } from "./access";
 import * as money from "./lib/money";
-import { api } from "./_generated/api";
+import { internal } from "./_generated/api";
 import { hasRole } from "./lib/roles";
 import { assertCashAvailable } from "./lib/cash";
 
@@ -41,7 +41,7 @@ async function adjustBankBalance(ctx: MutationCtx, bankId: Id<"banks">, delta: n
   const bank = await ctx.db.get(bankId);
   if (!bank) throw new ConvexError("La cuenta bancaria no existe.");
   await ctx.db.patch(bankId, {
-    currentBalance: (bank.currentBalance ?? bank.initialBalance ?? 0) + delta,
+    currentBalance: money.add(bank.currentBalance ?? bank.initialBalance ?? 0, delta),
     updatedAt: Date.now(),
   });
 }
@@ -379,7 +379,9 @@ export const payPayment = mutation({
     if (payment.status !== "Confirmado") throw new ConvexError("Este pago no está pendiente.");
     let financeTransactionId: Id<"finance_transactions"> | undefined;
     const bankId = args.method === "Efectivo" ? undefined : args.bankId;
-    if (bankId && (await ctx.db.get(bankId))?.orgId !== payment.orgId) throw new ConvexError("Cuenta bancaria no válida para este taller.");
+    const account = bankId ? await ctx.db.get(bankId) : null;
+    if (bankId && account?.orgId !== payment.orgId) throw new ConvexError("Cuenta bancaria no válida para este taller.");
+    if (account?.status === "Inactivo") throw new ConvexError("La cuenta bancaria está inactiva.");
     if (payment.netAmount > 0) {
       if (!args.method) throw new ConvexError("Selecciona método de pago.");
       const sessionId = await getOpenSessionId(ctx, payment.orgId);
@@ -452,7 +454,7 @@ export const undoPaidPayment = mutation({
         if (tx.method === "Efectivo" && !(await getOpenSessionId(ctx, tx.orgId))) {
           throw new ConvexError("Abre la caja para revertir un pago en efectivo.");
         }
-        await ctx.runMutation(api.finances.reverseTransaction, { transactionId: tx._id });
+        await ctx.runMutation(internal.finances.reverseTransaction, { transactionId: tx._id });
       }
     }
     const advances = await ctx.db.query("salary_advances").withIndex("by_workerId", (q) => q.eq("workerId", payment.workerId)).collect();

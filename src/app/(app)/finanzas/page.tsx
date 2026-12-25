@@ -76,6 +76,9 @@ type FinanceTransaction = {
   sourceId?: string;
   confirmedAt: number;
   status: "Confirmada" | "Anulada";
+  bookkeeping: boolean;
+  reversed: boolean;
+  reversal: boolean;
   color: string;
 };
 
@@ -170,6 +173,9 @@ export default function FinanzasPage() {
   const openCashSession = useMutation(api.finances.openCashSession);
   const closeCashSession = useMutation(api.finances.closeCashSession);
   const createTransaction = useMutation(api.finances.createTransaction);
+  const currentUser = useQuery(api.users.currentUser);
+  const [savingMovement, setSavingMovement] = useState(false);
+  const activeBanks = (banks ?? []).filter((bank) => bank.status === "Activo");
   const liquidatePaymentNetwork = useMutation(api.finances.liquidatePaymentNetwork);
 
   useNewShortcut(() => {
@@ -233,6 +239,21 @@ export default function FinanzasPage() {
       }
     : { open: false, openingAmount: 0 };
 
+  // Totales de lo que se ve. El fondo y el retiro de caja no son ingreso ni gasto; una liquidación solo
+  // cuenta al mirar un banco (el cobro con tarjeta ya se sumó); una devolución resta de su lado.
+  const periodTotals = filteredTransactions.reduce(
+    (acc, tx) => {
+      if (tx.bookkeeping || (tx.kind === "Liquidación" && !selectedBankId)) return acc;
+      if (tx.reversal) {
+        if (tx.flow === "Salida") acc.ingresos = money.sub(acc.ingresos, tx.amount);
+        else acc.gastos = money.sub(acc.gastos, tx.amount);
+      } else if (tx.flow === "Ingreso") acc.ingresos = money.add(acc.ingresos, tx.amount);
+      else acc.gastos = money.add(acc.gastos, tx.amount);
+      return acc;
+    },
+    { ingresos: 0, gastos: 0 },
+  );
+
   const selectedTransaction = transactions.find((tx) => tx.id === selectedTransactionId) ?? null;
   const bankNameById = useMemo(() => {
     return new Map((banks ?? []).map((bank) => [bank._id, bank.name] as const));
@@ -279,6 +300,7 @@ export default function FinanzasPage() {
   const startOpenCash = () => {
     // Fecha local de hoy, aunque la pantalla lleve abierta desde ayer
     setOpeningDate(format(new Date(), "yyyy-MM-dd"));
+    setOpenedBy((current) => current || currentUser?.name || "");
     setCashDrawer(true);
   };
 
@@ -323,7 +345,11 @@ export default function FinanzasPage() {
 
   const handleMovementSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!orgId) return;
+    if (!orgId || savingMovement) return;
+    if (movementMode !== "Liquidación" && movementMode !== "Anticipo" && !movementDescription.trim()) {
+      toastManager.add({ type: "error", title: "Escribe una descripción" });
+      return;
+    }
     if (movementMode === "Liquidación") {
       if (!movementPaymentNetworkId || !movementLiquidationBankId) return;
       const amount = Number(movementAmount || "0");
@@ -343,6 +369,7 @@ export default function FinanzasPage() {
         });
         return;
       }
+      setSavingMovement(true);
       try {
         await liquidatePaymentNetwork({
           orgId,
@@ -368,11 +395,14 @@ export default function FinanzasPage() {
           title: "No se pudo liquidar",
           description: message,
         });
+      } finally {
+        setSavingMovement(false);
       }
       return;
     }
     if (movementSource === "Caja diaria" && !cashSessionState.open) return;
     if (movementSource === "Banco" && !movementBankId) return;
+    setSavingMovement(true);
     try {
       await createTransaction({
         orgId,
@@ -397,6 +427,8 @@ export default function FinanzasPage() {
     } catch (error) {
       const message = errorMessage(error, "No se pudo registrar el movimiento.");
       toastManager.add({ type: "error", title: "Error", description: message });
+    } finally {
+      setSavingMovement(false);
     }
   };
 
@@ -456,11 +488,11 @@ export default function FinanzasPage() {
               )}
               role="button"
               tabIndex={0}
-              onClick={() =>
-                setSelectedSource((current) =>
-                  current === "Caja diaria" ? null : "Caja diaria",
-                )
-              }
+              onClick={() => {
+                setSelectedBankId(null);
+                setSelectedPaymentNetworkId(null);
+                setSelectedSource((current) => (current === "Caja diaria" ? null : "Caja diaria"));
+              }}
             >
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <p className="text-xs uppercase tracking-[0.24em] text-muted-foreground">Caja diaria</p>
@@ -513,6 +545,7 @@ export default function FinanzasPage() {
                   type="button"
                   onClick={() => {
                     setSelectedSource(null);
+                    setSelectedPaymentNetworkId(null);
                     setSelectedBankId((current) => (current === bank._id ? null : bank._id));
                   }}
                   className={cn(
@@ -648,6 +681,14 @@ export default function FinanzasPage() {
             <h2 className="text-sm font-semibold">{activeFilterTitle}</h2>
             <p className="text-sm text-muted-foreground">{dateLabel}</p>
           </div>
+          <dl className="grid shrink-0 grid-cols-3 gap-3 border-b px-4 py-2 sm:px-5">
+            {([["Ingresos", periodTotals.ingresos], ["Egresos", periodTotals.gastos], ["Neto", money.sub(periodTotals.ingresos, periodTotals.gastos)]] as const).map(([label, value]) => (
+              <div key={label}>
+                <dt className="text-xs text-muted-foreground">{label}</dt>
+                <dd className="text-base font-semibold tabular-nums">{formatMoney(value)}</dd>
+              </div>
+            ))}
+          </dl>
           <div className="min-h-0 flex-1 overflow-auto">
             <div className="divide-y">
               {(pagedTransactions ?? []).map((tx) => (
@@ -663,6 +704,7 @@ export default function FinanzasPage() {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge variant="secondary">{tx.kind}</Badge>
+                      {tx.reversed && <Badge variant="outline">Anulado</Badge>}
                       <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", tx.color)}>
                         {methodLabel(tx.method)}
                         {tx.method === "Banco" && tx.bankId ? ` · ${bankNameById.get(tx.bankId) ?? "Cuenta"}` : ""}
@@ -678,7 +720,7 @@ export default function FinanzasPage() {
                     </div>
                     <p className="mt-2 truncate font-medium">{tx.description}</p>
                     <p className="text-sm text-muted-foreground">
-                      {tx.source} · {tx.status} · {tx.sourceModule ?? "manual"}
+                      {tx.source}
                     </p>
                   </div>
                   <div className="flex items-center justify-between gap-4 sm:justify-end">
@@ -868,7 +910,7 @@ export default function FinanzasPage() {
                     <SelectField
                       id="movementLiquidationBankId"
                       value={movementLiquidationBankId}
-                      options={[{ value: "", label: "Selecciona un banco" }, ...(banks ?? []).map((item) => ({ value: item._id as string, label: item.name }))]}
+                      options={[{ value: "", label: "Selecciona un banco" }, ...activeBanks.map((item) => ({ value: item._id as string, label: item.name }))]}
                       onChange={setMovementLiquidationBankId}
                     />
                   </div>
@@ -938,7 +980,7 @@ export default function FinanzasPage() {
                       <SelectField
                         id="movementBankId"
                         value={movementBankId}
-                        options={[{ value: "", label: "Selecciona un banco" }, ...(banks ?? []).map((item) => ({ value: item._id as string, label: item.name }))]}
+                        options={[{ value: "", label: "Selecciona un banco" }, ...activeBanks.map((item) => ({ value: item._id as string, label: item.name }))]}
                         onChange={setMovementBankId}
                       />
                     </div>
@@ -967,6 +1009,7 @@ export default function FinanzasPage() {
               <DrawerClose render={<Button variant="outline" type="button">Cancelar</Button>} />
               <Button
                 type="submit"
+                loading={savingMovement}
                 disabled={
                   (movementMode !== "Liquidación" && movementSource === "Caja diaria" && !cashSessionState.open) ||
                   (movementMode === "Anticipo" && !movementWorkerId) ||
