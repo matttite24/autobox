@@ -18,7 +18,7 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { CallIcon, Cancel01Icon, Mail01Icon, PencilEdit01Icon, PlusSignIcon, WhatsappIcon } from "hugeicons-react";
+import { PhoneIcon, CloseIcon, MailIcon, PencilIcon, PlusIcon, WhatsappIcon } from "@/components/icons";
 import * as money from "@convex/lib/money";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
@@ -115,7 +115,7 @@ export function ClientDetailsSheet({ client, open, onOpenChange }: ClientDetails
                   </div>
                 </div>
                 <DrawerClose render={<Button type="button" variant="ghost" size="icon" aria-label="Cerrar panel" className="text-muted-foreground" />}>
-                  <Cancel01Icon className="size-5" />
+                  <CloseIcon className="size-5" />
                 </DrawerClose>
               </div>
 
@@ -124,7 +124,7 @@ export function ClientDetailsSheet({ client, open, onOpenChange }: ClientDetails
                 <div className="flex flex-wrap gap-2">
                   {client.phone && (
                     <a href={`tel:${client.phone}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
-                      <CallIcon className="size-4" aria-hidden="true" />
+                      <PhoneIcon className="size-4" aria-hidden="true" />
                       <span className="tabular-nums">{client.phone}</span>
                     </a>
                   )}
@@ -136,7 +136,7 @@ export function ClientDetailsSheet({ client, open, onOpenChange }: ClientDetails
                   )}
                   {client.email && (
                     <a href={`mailto:${client.email}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
-                      <Mail01Icon className="size-4" aria-hidden="true" />
+                      <MailIcon className="size-4" aria-hidden="true" />
                       <span className="max-w-48 truncate">{client.email}</span>
                     </a>
                   )}
@@ -240,7 +240,7 @@ export function ClientDetailsSheet({ client, open, onOpenChange }: ClientDetails
                         onOpenChange={setChildOpen}
                         trigger={
                           <Button type="button" variant="outline" size="sm" className="gap-1.5">
-                            <PlusSignIcon className="size-4" />
+                            <PlusIcon className="size-4" />
                             Añadir {config.assetLabel.toLowerCase()}
                           </Button>
                         }
@@ -373,7 +373,7 @@ export function ClientDetailsSheet({ client, open, onOpenChange }: ClientDetails
                 onOpenChange={setChildOpen}
                 trigger={
                   <Button variant="outline" className="gap-2">
-                    <PencilEdit01Icon className="size-4" />
+                    <PencilIcon className="size-4" />
                     Editar perfil
                   </Button>
                 }

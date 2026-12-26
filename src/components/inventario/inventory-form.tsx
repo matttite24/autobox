@@ -30,7 +30,7 @@ import {
 import { toastManager } from "@/components/ui/toast";
 import { useOrg } from "@/components/providers/org-provider";
 import { useDeferredOpen } from "@/hooks/use-deferred-open";
-import { PlusSignIcon } from "hugeicons-react";
+import { PlusIcon } from "@/components/icons";
 import * as money from "@convex/lib/money";
 import { UNITS } from "@convex/lib/units";
 import { SelectField } from "@/components/ui/select-field";
@@ -250,7 +250,7 @@ export function InventoryForm({
           render={
             trigger ?? (
               <Button className="gap-2">
-                <PlusSignIcon className="size-4" />
+                <PlusIcon className="size-4" />
                 Nuevo Producto
               </Button>
             )

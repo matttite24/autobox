@@ -19,7 +19,7 @@ import { OrderCard } from "@/components/ordenes/order-card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { type Doc, type Id } from "@convex/_generated/dataModel";
-import { ArrowDown02Icon, ArrowUp02Icon, Calendar01Icon, Clock01Icon, HourglassIcon, PlusSignIcon } from "hugeicons-react";
+import { ArrowDownIcon, ArrowUpIcon, CalendarIcon, ClockIcon, HourglassIcon, PlusIcon } from "@/components/icons";
 import { OrderDetailsDrawer } from "@/components/ordenes/order-details-drawer";
 import { FilterChips } from "@/components/list-toolbar";
 import { useNewShortcut } from "@/hooks/use-new-shortcut";
@@ -48,11 +48,11 @@ const STATUSES = [
 ] as const;
 
 const SORT_OPTIONS = [
-  { value: "Recientes", label: "Recientes", icon: Clock01Icon },
+  { value: "Recientes", label: "Recientes", icon: ClockIcon },
   { value: "Antiguas", label: "Antiguas", icon: HourglassIcon },
-  { value: "Entrega", label: "Entrega", icon: Calendar01Icon },
-  { value: "Mayor Monto", label: "Mayor monto", icon: ArrowUp02Icon },
-  { value: "Menor Monto", label: "Menor monto", icon: ArrowDown02Icon },
+  { value: "Entrega", label: "Entrega", icon: CalendarIcon },
+  { value: "Mayor Monto", label: "Mayor monto", icon: ArrowUpIcon },
+  { value: "Menor Monto", label: "Menor monto", icon: ArrowDownIcon },
 ] as const;
 
 const ACTIVE_STATUSES = new Set(["Pendiente", "En Progreso", "Listo", "Entregado"]);
@@ -193,7 +193,7 @@ function OrdenesPage() {
         actions={<TourButton steps={BOARD_TOUR} />}
         view={
           <Button size="sm" className="shrink-0" onClick={() => setIsFormOpen(true)} aria-label="Nueva orden" data-tour="nueva-orden">
-            <PlusSignIcon className="size-4" />
+            <PlusIcon className="size-4" />
             <span className="hidden sm:inline">Nueva Orden</span>
           </Button>
         }

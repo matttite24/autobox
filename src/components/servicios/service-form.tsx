@@ -23,7 +23,7 @@ import {
   DrawerTitle,
 } from "@/components/ui/drawer";
 import { toastManager } from "@/components/ui/toast";
-import { PlusSignIcon } from "hugeicons-react";
+import { PlusIcon } from "@/components/icons";
 import { useDeferredOpen } from "@/hooks/use-deferred-open";
 import { useOrg } from "@/components/providers/org-provider";
 import * as money from "@convex/lib/money";
@@ -127,7 +127,7 @@ export function ServiceForm({ service, trigger, open: openProp, onOpenChange, cu
           render={
             trigger ?? (
               <Button className="gap-2">
-                <PlusSignIcon className="size-4" />
+                <PlusIcon className="size-4" />
                 Nuevo Servicio
               </Button>
             )

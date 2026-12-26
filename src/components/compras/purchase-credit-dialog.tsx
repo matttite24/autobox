@@ -14,7 +14,7 @@ import { toastManager } from "@/components/ui/toast";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 import { PAYMENT_METHODS } from "@/components/compras/payment-method-fields";
 import { equalPlan, type Installment } from "@convex/lib/installments";
-import { Delete02Icon, PlusSignIcon } from "hugeicons-react";
+import { TrashIcon, PlusIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import * as money from "@convex/lib/money";
 
@@ -218,7 +218,7 @@ export function PurchaseCreditDialog({ purchase, total, open, onOpenChange }: { 
                         </Select>
                       </div>
                       <Button type="button" variant="ghost" size="icon-sm" aria-label={`Quitar cuota ${i + 1}`} className="justify-self-end text-muted-foreground hover:text-destructive-foreground" disabled={rows.length === 1} onClick={() => setRows((current) => current.filter((r) => r.id !== row.id))}>
-                        <Delete02Icon className="size-4" />
+                        <TrashIcon className="size-4" />
                       </Button>
                     </li>
                   );
@@ -226,7 +226,7 @@ export function PurchaseCreditDialog({ purchase, total, open, onOpenChange }: { 
               </ol>
 
               <Button type="button" variant="outline" size="sm" onClick={addRow} disabled={rows.length >= 24}>
-                <PlusSignIcon className="size-4" /> Añadir cuota
+                <PlusIcon className="size-4" /> Añadir cuota
               </Button>
             </div>
           </DialogPanel>

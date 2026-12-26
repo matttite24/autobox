@@ -21,7 +21,7 @@ import {
 import { toastManager } from "@/components/ui/toast";
 import { ConfirmDeleteButton } from "@/components/ui/confirm-delete-button";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
-import { Calendar01Icon, Tag01Icon } from "hugeicons-react";
+import { CalendarIcon, TagIcon } from "@/components/icons";
 import { useOrg } from "@/components/providers/org-provider";
 import * as money from "@convex/lib/money";
 
@@ -253,8 +253,8 @@ export function OrderPaymentsPanel({ entityId, entityType = "order", payments, s
                           </span>
                         </div>
                         <div className="flex items-center gap-2 mt-1 text-xs text-muted-foreground">
-                          <span className="flex items-center gap-1"><Calendar01Icon className="h-3 w-3" /> {new Date(payment.date).toLocaleDateString()}</span>
-                          {payment.reference && <span className="flex items-center gap-1 truncate max-w-[120px]" title={payment.reference}><Tag01Icon className="h-3 w-3" /> {payment.reference}</span>}
+                          <span className="flex items-center gap-1"><CalendarIcon className="h-3 w-3" /> {new Date(payment.date).toLocaleDateString()}</span>
+                          {payment.reference && <span className="flex items-center gap-1 truncate max-w-[120px]" title={payment.reference}><TagIcon className="h-3 w-3" /> {payment.reference}</span>}
                         </div>
                       </div>
                       {!readOnly && (

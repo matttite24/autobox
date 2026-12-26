@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuthActions } from "@convex-dev/auth/react";
-import { Store01Icon } from "hugeicons-react";
+import { StoreIcon } from "@/components/icons";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
@@ -85,7 +85,7 @@ export default function OnboardingPage() {
             <InputGroup>
               <Input id="org-name" placeholder="Ej: Taller Martínez" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required autoFocus />
               <InputGroupAddon>
-                <Store01Icon aria-hidden="true" />
+                <StoreIcon aria-hidden="true" />
               </InputGroupAddon>
             </InputGroup>
           </div>

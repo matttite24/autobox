@@ -39,10 +39,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import {
-  Calendar1,
-  Plus,
-} from "lucide-react";
+import { CalendarIcon, PlusIcon } from "@/components/icons";
 import { useNewShortcut } from "@/hooks/use-new-shortcut";
 import { useDebounce } from "@/hooks/use-debounce";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
@@ -458,7 +455,7 @@ export default function FinanzasPage() {
             <PopoverTrigger
               render={
                 <Button variant="outline" size="sm" className="px-3">
-                  <Calendar1 className="size-4" />
+                  <CalendarIcon className="size-4" />
                 </Button>
               }
             />
@@ -471,7 +468,7 @@ export default function FinanzasPage() {
             </PopoverContent>
           </Popover>
           <Button onClick={() => setMovementDrawer(true)} size="sm">
-            <Plus className="size-4" />
+            <PlusIcon className="size-4" />
             <span className="hidden sm:inline">Movimiento</span>
           </Button>
         </div>
@@ -764,7 +761,7 @@ export default function FinanzasPage() {
                   <PopoverTrigger
                     render={
                       <Button variant="outline" type="button" className="w-full justify-start">
-                        <Calendar1 className="size-4" />
+                        <CalendarIcon className="size-4" />
                         <span>{format(new Date(`${openingDate}T00:00:00`), "dd/MM/yyyy")}</span>
                       </Button>
                     }

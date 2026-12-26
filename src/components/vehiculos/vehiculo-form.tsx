@@ -27,7 +27,7 @@ import { useDebounce } from "@/hooks/use-debounce";
 import { useDeferredOpen } from "@/hooks/use-deferred-open";
 import { VEHICLE_COLORS } from "@/lib/vehicle-colors";
 import { cn } from "@/lib/utils";
-import { Search01Icon, UserAdd01Icon } from "hugeicons-react";
+import { SearchIcon, UserPlusIcon } from "@/components/icons";
 
 export type VehicleDoc = {
   _id: Id<"vehicles">;
@@ -259,7 +259,7 @@ export function VehiculoForm({ vehicle, trigger, open: openProp, onOpenChange, o
               ) : (
                 <div className="space-y-2">
                   <div className="relative">
-                    <Search01Icon className="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
+                    <SearchIcon className="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
                     <Input
                       className="pl-9"
                       placeholder="Buscar por nombre, cédula o teléfono"
@@ -295,7 +295,7 @@ export function VehiculoForm({ vehicle, trigger, open: openProp, onOpenChange, o
                     <p className="px-1 text-sm text-muted-foreground">Sin resultados para «{term}».</p>
                   )}
                   <Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={() => setNewClient({ name: clientSearch.trim(), phone: "", email: "" })}>
-                    <UserAdd01Icon className="size-4" />
+                    <UserPlusIcon className="size-4" />
                     {clientSearch.trim() ? `Crear cliente «${clientSearch.trim()}»` : "Nuevo cliente"}
                   </Button>
                 </div>

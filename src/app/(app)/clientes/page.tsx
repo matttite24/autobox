@@ -24,9 +24,7 @@ import { usePageSize } from "@/hooks/use-page-size";
 import { PaginationBar } from "@/components/pagination-bar";
 import { useDebounce } from "@/hooks/use-debounce";
 import { useStableQuery } from "@/hooks/use-stable-query";
-import { PencilEdit01Icon, UserGroupIcon } from "hugeicons-react";
-import { HoverIcon } from "@/components/icons/hover-icon";
-import { Add01Icon as AnimatedAddIcon } from "@/components/icons/add-0-1";
+import { PencilIcon, UsersIcon, PlusIcon, UserIcon, TruckIcon, WrenchIcon } from "@/components/icons";
 import { Badge } from "@/components/ui/badge";
 import { FilterChips, type ChipOption } from "@/components/list-toolbar";
 import { ContactActions, MobileCard, MobileList } from "@/components/mobile-list";
@@ -35,10 +33,10 @@ import { ImportPeopleDialog } from "@/components/clientes/import-people-dialog";
 type TypeFilter = "Cliente" | "Proveedor" | "Trabajador" | "Todos";
 
 const TYPE_OPTIONS: ChipOption<TypeFilter>[] = [
-  { value: "Todos", label: "Todos" },
-  { value: "Cliente", label: "Clientes" },
-  { value: "Proveedor", label: "Proveedores" },
-  { value: "Trabajador", label: "Trabajadores" },
+  { value: "Todos", label: "Todos", icon: UsersIcon },
+  { value: "Cliente", label: "Clientes", icon: UserIcon },
+  { value: "Proveedor", label: "Proveedores", icon: TruckIcon },
+  { value: "Trabajador", label: "Trabajadores", icon: WrenchIcon },
 ];
 
 export default function ClientesPage() {
@@ -98,7 +96,7 @@ export default function ClientesPage() {
           <>
             {orgId && <ImportPeopleDialog orgId={orgId} />}
             <Button size="sm" className="shrink-0" onClick={() => setNewFormOpen(true)} aria-label="Nueva persona">
-              <HoverIcon icon={AnimatedAddIcon} size={16} />
+              <PlusIcon className="size-4" />
               <span className="hidden sm:inline">Nueva Persona</span>
             </Button>
           </>
@@ -166,7 +164,7 @@ export default function ClientesPage() {
                       </>
                     ) : (
                       <>
-                        <UserGroupIcon className="size-8 opacity-30" />
+                        <UsersIcon className="size-8 opacity-30" />
                         <p>Aún no hay personas registradas.</p>
                         <Button variant="outline" size="sm" onClick={() => setNewFormOpen(true)}>Registrar la primera persona</Button>
                       </>
@@ -206,7 +204,7 @@ export default function ClientesPage() {
                       client={client}
                       trigger={
                         <Button variant="ghost" size="icon" aria-label={`Editar ${client.name}`} title="Editar">
-                          <PencilEdit01Icon className="size-4 text-muted-foreground" />
+                          <PencilIcon className="size-4 text-muted-foreground" />
                         </Button>
                       }
                     />

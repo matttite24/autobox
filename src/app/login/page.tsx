@@ -3,7 +3,7 @@
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuthActions } from "@convex-dev/auth/react";
-import { LockPasswordIcon, Mail01Icon, UserIcon, ViewIcon, ViewOffSlashIcon } from "hugeicons-react";
+import { LockIcon, MailIcon, UserIcon, EyeIcon, EyeOffIcon } from "@/components/icons";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -96,7 +96,7 @@ function LoginPage() {
                 required
               />
               <InputGroupAddon>
-                <Mail01Icon aria-hidden="true" />
+                <MailIcon aria-hidden="true" />
               </InputGroupAddon>
             </InputGroup>
           </div>
@@ -114,7 +114,7 @@ function LoginPage() {
                 required
               />
               <InputGroupAddon>
-                <LockPasswordIcon aria-hidden="true" />
+                <LockIcon aria-hidden="true" />
               </InputGroupAddon>
               <InputGroupAddon align="inline-end">
                 <Button
@@ -125,7 +125,7 @@ function LoginPage() {
                   aria-pressed={showPassword}
                   onClick={() => setShowPassword((value) => !value)}
                 >
-                  {showPassword ? <ViewOffSlashIcon /> : <ViewIcon />}
+                  {showPassword ? <EyeOffIcon /> : <EyeIcon />}
                 </Button>
               </InputGroupAddon>
             </InputGroup>

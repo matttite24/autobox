@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useDeferredOpen } from "@/hooks/use-deferred-open";
 import { useDebounce } from "@/hooks/use-debounce";
-import { Search01Icon, UserAdd01Icon, UserIcon } from "hugeicons-react";
+import { SearchIcon, UserPlusIcon, UserIcon } from "@/components/icons";
 
 export type ClientChoice = { clientId?: Id<"clients">; clientName: string };
 
@@ -42,7 +42,7 @@ export function ClientPicker({ onPick, busy, onCreating }: { onPick: (choice: Cl
   return (
     <div className="space-y-2">
       <div className="relative">
-        <Search01Icon className="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
+        <SearchIcon className="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
           autoFocus
           aria-label="Buscar cliente"
@@ -77,7 +77,7 @@ export function ClientPicker({ onPick, busy, onCreating }: { onPick: (choice: Cl
 
       <div className="flex flex-wrap gap-2 pt-1">
         <Button type="button" variant="outline" size="sm" className="gap-1.5" disabled={busy} onClick={() => { setVersion((v) => v + 1); toggle(true); }}>
-          <UserAdd01Icon className="size-4" />
+          <UserPlusIcon className="size-4" />
           Crear cliente
         </Button>
         {search.trim() && (

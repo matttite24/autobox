@@ -26,7 +26,7 @@ import { useDebounce } from "@/hooks/use-debounce";
 import { documentLabel } from "@/lib/purchase-document";
 import { buildPurchaseRow, daysText, dueWithinWeek, type PurchaseRow, type SortKey, type StatusFilter } from "@/lib/purchase-view";
 import { cn } from "@/lib/utils";
-import { Alert01Icon, ArrowDown01Icon, ArrowUp01Icon, Calendar01Icon, Cancel01Icon, Clock01Icon, File01Icon, MoneyBag01Icon, PackageReceiveIcon, PlusSignIcon, ShoppingCart01Icon } from "hugeicons-react";
+import { AlertCircleIcon, ChevronDownIcon, ChevronUpIcon, CalendarIcon, CloseIcon, ClockIcon, FileIcon, MoneyBagIcon, PackageDownIcon, PlusIcon, ShoppingCartIcon } from "@/components/icons";
 import * as money from "@convex/lib/money";
 
 type Section = "compras" | "proveedores" | "agenda";
@@ -75,7 +75,7 @@ function SortHead({ label, k, sort, onSort, align }: { label: string; k: SortKey
         className={cn("inline-flex items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50", align === "right" && "flex-row-reverse")}
       >
         {label}
-        {active && (sort.dir === "asc" ? <ArrowUp01Icon className="size-3.5" /> : <ArrowDown01Icon className="size-3.5" />)}
+        {active && (sort.dir === "asc" ? <ChevronUpIcon className="size-3.5" /> : <ChevronDownIcon className="size-3.5" />)}
       </button>
     </TableHead>
   );
@@ -152,10 +152,10 @@ export default function ComprasPage() {
     dueSoon: money.sum(owed.map((row) => dueWithinWeek(row, now))),
   };
   const cards: { id: StatusFilter; label: string; value: string; hint?: string; icon: React.ReactNode; tone?: "danger" }[] = [
-    { id: "borradores", label: "Por cargar", value: String(drafts), hint: drafts === 1 ? "borrador sin cargar" : "borradores sin cargar", icon: <PackageReceiveIcon className="size-5" /> },
-    { id: "porpagar", label: "Deuda con proveedores", value: money.format(totals.balance), hint: rows ? `${suppliersOwed} ${suppliersOwed === 1 ? "proveedor" : "proveedores"}` : undefined, icon: <MoneyBag01Icon className="size-5" /> },
-    { id: "porvencer", label: "Vence en 7 días", value: money.format(totals.dueSoon), icon: <Clock01Icon className="size-5 text-warning-foreground" /> },
-    { id: "vencidas", label: "Deuda vencida", value: money.format(totals.overdue), icon: <Alert01Icon className="size-5" />, tone: "danger" },
+    { id: "borradores", label: "Por cargar", value: String(drafts), hint: drafts === 1 ? "borrador sin cargar" : "borradores sin cargar", icon: <PackageDownIcon className="size-5" /> },
+    { id: "porpagar", label: "Deuda con proveedores", value: money.format(totals.balance), hint: rows ? `${suppliersOwed} ${suppliersOwed === 1 ? "proveedor" : "proveedores"}` : undefined, icon: <MoneyBagIcon className="size-5" /> },
+    { id: "porvencer", label: "Vence en 7 días", value: money.format(totals.dueSoon), icon: <ClockIcon className="size-5 text-warning-foreground" /> },
+    { id: "vencidas", label: "Deuda vencida", value: money.format(totals.overdue), icon: <AlertCircleIcon className="size-5" />, tone: "danger" },
   ];
 
   return (
@@ -175,7 +175,7 @@ export default function ComprasPage() {
                 <PopoverTrigger
                   render={
                     <Button variant={dateRange?.from ? "secondary" : "outline"} size="sm" className="gap-1.5 rounded-full px-3 before:rounded-full" aria-label="Filtrar por fecha">
-                      <Calendar01Icon className="size-4" />
+                      <CalendarIcon className="size-4" />
                       {dateRange?.from ? (
                         <span className="text-xs tabular-nums">
                           {format(dateRange.from, "d MMM", { locale: es })}
@@ -193,7 +193,7 @@ export default function ComprasPage() {
               </Popover>
               {dateRange?.from && (
                 <Button type="button" variant="ghost" size="icon-sm" aria-label="Quitar filtro de fecha" className="text-muted-foreground" onClick={() => setDateRange(undefined)}>
-                  <Cancel01Icon className="size-4" />
+                  <CloseIcon className="size-4" />
                 </Button>
               )}
             </div>
@@ -203,11 +203,11 @@ export default function ComprasPage() {
           <>
             {section === "compras" && <ViewToggle value={view} onChange={setView} />}
             <Button size="sm" variant="outline" className="shrink-0" render={<Link href="/compras/importar" />} aria-label="Importar factura XML">
-              <File01Icon className="size-4" />
+              <FileIcon className="size-4" />
               <span className="hidden sm:inline">Importar XML</span>
             </Button>
             <Button size="sm" className="shrink-0" onClick={() => setNewOpen(true)} aria-label="Nueva compra">
-              <PlusSignIcon className="size-4" />
+              <PlusIcon className="size-4" />
               <span className="hidden sm:inline">Nueva Compra</span>
             </Button>
           </>
@@ -353,7 +353,7 @@ export default function ComprasPage() {
                         )}
                         <div className="mt-auto flex items-end justify-between border-t pt-3">
                           <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                            <ShoppingCart01Icon className="size-3" />
+                            <ShoppingCartIcon className="size-3" />
                             {(purchase.items ?? []).length} {(purchase.items ?? []).length === 1 ? "ítem" : "ítems"}
                           </span>
                           <span className="text-right">
@@ -366,7 +366,7 @@ export default function ComprasPage() {
                   })
                 ) : (
                   <div className="col-span-full flex flex-col items-center justify-center rounded-xl border border-dashed bg-card py-12 text-muted-foreground">
-                    <ShoppingCart01Icon className="mb-3 size-12 opacity-20" />
+                    <ShoppingCartIcon className="mb-3 size-12 opacity-20" />
                     <p>{filtering ? "No hay compras con estos filtros." : "Aún no hay compras."}</p>
                   </div>
                 )}

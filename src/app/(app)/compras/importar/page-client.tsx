@@ -16,7 +16,7 @@ import { toastManager } from "@/components/ui/toast";
 import { ClienteForm } from "@/components/clientes/cliente-form";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 import { parseSriXml, codesInText, type SriInvoice } from "@/lib/sri-xml";
-import { Alert01Icon, ArrowLeft01Icon, File01Icon, UserAdd01Icon } from "hugeicons-react";
+import { AlertCircleIcon, ChevronLeftIcon, FileIcon, UserPlusIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import * as money from "@convex/lib/money";
 import { vatFromRate } from "@convex/lib/purchaseTax";
@@ -149,7 +149,7 @@ export default function PurchaseXmlImportPage() {
         mobileTitle="Cargar XML"
         actions={
           <Button variant="ghost" size="sm" render={<Link href="/compras" />}>
-            <ArrowLeft01Icon className="size-4" />
+            <ChevronLeftIcon className="size-4" />
             Compras
           </Button>
         }
@@ -167,7 +167,7 @@ export default function PurchaseXmlImportPage() {
               onDrop={(e) => { e.preventDefault(); setDragging(false); void readFile(e.dataTransfer.files[0]); }}
               className={cn("flex w-full flex-col items-center gap-2 rounded-xl border-2 border-dashed p-16 text-center transition-colors hover:bg-muted/40", dragging && "border-primary bg-primary/5")}
             >
-              <File01Icon className="size-8 text-muted-foreground" />
+              <FileIcon className="size-8 text-muted-foreground" />
               <span className="text-sm font-medium">Arrastra el XML del SRI o haz clic para elegirlo</span>
               <span className="text-xs text-muted-foreground">Se crea la compra en borrador.</span>
             </button>
@@ -182,7 +182,7 @@ export default function PurchaseXmlImportPage() {
                   size="sm"
                   onClick={() => addSupplierRole({ id: person._id }).catch((e: unknown) => setError(errorMessage(e, "No se pudo marcar como proveedor.")))}
                 >
-                  <UserAdd01Icon className="size-4" />
+                  <UserPlusIcon className="size-4" />
                   Marcar como proveedor
                 </Button>
                 <Button size="sm" variant="ghost" onClick={reset}>Elegir otro archivo</Button>
@@ -194,7 +194,7 @@ export default function PurchaseXmlImportPage() {
               <p><span className="font-medium">{parsed.invoice.supplier.name}</span> · RUC {parsed.invoice.supplier.ruc}</p>
               <div className="flex gap-2">
                 <Button size="sm" onClick={() => setSupplierOpen(true)}>
-                  <UserAdd01Icon className="size-4" />
+                  <UserPlusIcon className="size-4" />
                   Crear proveedor
                 </Button>
                 <Button size="sm" variant="ghost" onClick={reset}>Elegir otro archivo</Button>
@@ -203,7 +203,7 @@ export default function PurchaseXmlImportPage() {
           )}
           {error && (
             <p role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-              <Alert01Icon className="mt-0.5 size-4 shrink-0" />
+              <AlertCircleIcon className="mt-0.5 size-4 shrink-0" />
               {error}
             </p>
           )}

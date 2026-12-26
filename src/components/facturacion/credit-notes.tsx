@@ -17,7 +17,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { toastManager } from "@/components/ui/toast";
-import { Alert02Icon } from "hugeicons-react";
+import { AlertTriangleIcon } from "@/components/icons";
 
 /** Notas de crédito de una factura autorizada: historial y emisión. */
 export function CreditNotes({ invoiceId, isOwner }: { invoiceId: Id<"countelseg_invoices">; isOwner: boolean }) {
@@ -77,7 +77,7 @@ export function CreditNotes({ invoiceId, isOwner }: { invoiceId: Id<"countelseg_
           {nota.mensaje && <p className="text-xs text-muted-foreground">{nota.mensaje}</p>}
           {nota.porRevisar && (
             <Alert variant="warning">
-              <Alert02Icon />
+              <AlertTriangleIcon />
               <AlertTitle>Revisa stock y dinero</AlertTitle>
               <AlertDescription>La devolución no se ha registrado en Autobox.</AlertDescription>
               <AlertAction>

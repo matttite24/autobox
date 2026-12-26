@@ -5,9 +5,7 @@ import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
 import { Drawer, DrawerClose, DrawerFooter, DrawerHeader, DrawerPanel, DrawerPopup, DrawerTitle } from "@/components/ui/drawer";
 import { FiltersInSheet } from "@/components/list-toolbar";
 import { Button } from "@/components/ui/button";
-import { Cancel01Icon, FilterHorizontalIcon, Search01Icon } from "hugeicons-react";
-import { HoverIcon } from "@/components/icons/hover-icon";
-import { SearchIcon as AnimatedSearchIcon } from "@/components/icons/search";
+import { CloseIcon, ListFilterIcon, SearchIcon } from "@/components/icons";
 import { createPortal } from "react-dom";
 import { useTopbar, useTopbarActive } from "@/components/app-shell";
 import { cn } from "@/lib/utils";
@@ -72,14 +70,14 @@ function HeaderSearchField({ value, onChange, placeholder = "Buscar...", fixed =
           requestAnimationFrame(() => inputRef.current?.focus());
         }}
       >
-        <HoverIcon icon={AnimatedSearchIcon} />
+        <SearchIcon className="size-5" />
       </Button>
     );
   }
 
   return (
     <div role="search" data-tour="buscar" className="relative flex w-44 min-w-0 items-center sm:w-80 lg:w-[26rem] motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-2 motion-safe:duration-150">
-      <Search01Icon className="pointer-events-none absolute left-3 size-4 text-muted-foreground" aria-hidden="true" />
+      <SearchIcon className="pointer-events-none absolute left-3 size-4 text-muted-foreground" aria-hidden="true" />
       <input
         ref={inputRef}
         // En el teléfono, el buscador fijo no debe abrir el teclado al entrar a la pantalla
@@ -101,7 +99,7 @@ function HeaderSearchField({ value, onChange, placeholder = "Buscar...", fixed =
       />
       {value || !fixed ? (
         <Button type="button" variant="ghost" size="icon-xs" aria-label="Cerrar búsqueda" className="absolute right-1.5 text-muted-foreground" onMouseDown={(e) => e.preventDefault()} onClick={close}>
-          <Cancel01Icon className="size-3.5" />
+          <CloseIcon className="size-3.5" />
         </Button>
       ) : (
         <kbd aria-hidden="true" className="pointer-events-none absolute right-2.5 hidden rounded border bg-muted px-1.5 text-2xs font-medium text-muted-foreground sm:block">/</kbd>
@@ -233,7 +231,7 @@ function StackedHeader({ title, mobileTitle, filters, filtersActive, onClearFilt
               filters
             ) : hasFilters ? (
               <Button type="button" variant="outline" size="sm" className="shrink-0 gap-1.5" aria-haspopup="dialog" onClick={() => setSheetOpen(true)}>
-                <FilterHorizontalIcon className="size-4" />
+                <ListFilterIcon className="size-4" />
                 {filtersLabel}
                 {filtersActive && <span className="size-1.5 rounded-full bg-foreground" aria-label="(hay filtros aplicados)" />}
               </Button>

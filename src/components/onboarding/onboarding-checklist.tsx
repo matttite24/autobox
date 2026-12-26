@@ -6,15 +6,7 @@ import { Id } from "@convex/_generated/dataModel";
 import { useOrg } from "@/components/providers/org-provider";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
-import {
-  ContactBookIcon,
-  PackageIcon,
-  ShoppingCartAdd01Icon,
-  BankIcon,
-  Cash02Icon,
-  CheckmarkCircle01Icon,
-  ArrowRight01Icon,
-} from "hugeicons-react";
+import { ContactsIcon, PackageIcon, ShoppingCartPlusIcon, BankIcon, BanknoteIcon, CheckCircleIcon, ChevronRightIcon } from "@/components/icons";
 
 type OnboardingStatus = {
   hasClient: boolean;
@@ -38,7 +30,7 @@ const STEPS: Step[] = [
     label: "Añade un cliente o proveedor",
     description: "Registra tu primera persona de contacto.",
     href: "/clientes?new=1",
-    icon: ContactBookIcon,
+    icon: ContactsIcon,
   },
   {
     key: "hasProduct",
@@ -52,7 +44,7 @@ const STEPS: Step[] = [
     label: "Registra tu primera compra",
     description: "Lleva el control de tus compras a proveedores.",
     href: "/compras",
-    icon: ShoppingCartAdd01Icon,
+    icon: ShoppingCartPlusIcon,
   },
   {
     key: "hasBank",
@@ -66,7 +58,7 @@ const STEPS: Step[] = [
     label: "Abre tu primera caja del día",
     description: "Inicia el control de efectivo diario.",
     href: "/finanzas",
-    icon: Cash02Icon,
+    icon: BanknoteIcon,
   },
 ];
 
@@ -123,13 +115,13 @@ export function OnboardingChecklist() {
                   done ? "bg-success/10 text-success-foreground" : "bg-muted text-muted-foreground",
                 )}
               >
-                {done ? <CheckmarkCircle01Icon className="size-4" aria-hidden="true" /> : <Icon className="size-4" aria-hidden="true" />}
+                {done ? <CheckCircleIcon className="size-4" aria-hidden="true" /> : <Icon className="size-4" aria-hidden="true" />}
               </span>
               <span className="min-w-0 flex-1">
                 <span className={cn("block truncate text-sm font-medium", done && "text-muted-foreground line-through")}>{step.label}</span>
                 {!done && <span className="block truncate text-xs text-muted-foreground">{step.description}</span>}
               </span>
-              {!done && <ArrowRight01Icon className="size-4 shrink-0 text-muted-foreground/60 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />}
+              {!done && <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground/60 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />}
             </>
           );
           return (

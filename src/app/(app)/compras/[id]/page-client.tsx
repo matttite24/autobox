@@ -26,7 +26,7 @@ import { PurchaseDetailsDialog } from "@/components/compras/purchase-details-dia
 import { PurchaseItemAdder } from "@/components/compras/purchase-item-adder";
 import { PurchasePaymentsPanel } from "@/components/compras/purchase-payments-panel";
 import { useOrg } from "@/components/providers/org-provider";
-import { ArrowLeft01Icon, Delete01Icon, PackageReceiveIcon, CreditCardIcon, PencilEdit01Icon } from "hugeicons-react";
+import { ChevronLeftIcon, TrashIcon, PackageDownIcon, CreditCardIcon, PencilIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import * as money from "@convex/lib/money";
 import { purchaseTotals } from "@convex/lib/purchaseTax";
@@ -64,7 +64,7 @@ export default function PurchaseClientPage() {
 
   const back = (
     <Button variant="ghost" size="sm" render={<Link href="/compras" />}>
-      <ArrowLeft01Icon className="size-4" />
+      <ChevronLeftIcon className="size-4" />
       Compras
     </Button>
   );
@@ -172,12 +172,12 @@ export default function PurchaseClientPage() {
             {back}
             {isDraft && (
               <Button variant="ghost" size="icon-sm" aria-label="Editar datos de la compra" title="Editar datos de la compra" className="text-muted-foreground" onClick={() => setEditOpen(true)}>
-                <PencilEdit01Icon className="size-4" />
+                <PencilIcon className="size-4" />
               </Button>
             )}
             {isDraft && (
               <Button size="sm" variant="success" disabled={items.length === 0} render={<Link href={`/compras/${purchase._id}/cargar`} />}>
-                <PackageReceiveIcon className="size-4" />
+                <PackageDownIcon className="size-4" />
                 Cargar compra
               </Button>
             )}
@@ -309,7 +309,7 @@ export default function PurchaseClientPage() {
 
             {(canDelete || !isCanceled) && (
               <Button variant="destructive-outline" className="w-full" onClick={() => setConfirmOpen(true)}>
-                <Delete01Icon className="size-4" />
+                <TrashIcon className="size-4" />
                 {!canDelete ? "Anular compra" : "Anular o eliminar compra"}
               </Button>
             )}

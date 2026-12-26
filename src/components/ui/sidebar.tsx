@@ -3,7 +3,7 @@
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { cva, type VariantProps } from "class-variance-authority";
-import { PanelLeftCloseIcon, PanelLeftOpenIcon } from "lucide-react";
+import { PanelCloseIcon, PanelOpenIcon } from "@/components/icons";
 import * as React from "react";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
@@ -295,7 +295,7 @@ export function SidebarTrigger({
       variant="ghost"
       {...props}
     >
-      {state === "expanded" ? <PanelLeftCloseIcon /> : <PanelLeftOpenIcon />}
+      {state === "expanded" ? <PanelCloseIcon /> : <PanelOpenIcon />}
       <span className="sr-only">Mostrar u ocultar menú lateral</span>
     </Button>
   );

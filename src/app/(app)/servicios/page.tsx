@@ -29,9 +29,7 @@ import { FilterChips, ToolbarDivider, ViewToggle, useStoredView, type ChipOption
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 import { usePagination } from "@/hooks/use-pagination";
 import { PaginationBar } from "@/components/pagination-bar";
-import { Briefcase01Icon, Delete02Icon } from "hugeicons-react";
-import { HoverIcon } from "@/components/icons/hover-icon";
-import { Add01Icon as AnimatedAddIcon } from "@/components/icons/add-0-1";
+import { BriefcaseIcon, TrashIcon, PlusIcon } from "@/components/icons";
 import * as money from "@convex/lib/money";
 
 type BillingFilter = "all" | "unit" | "hour";
@@ -112,7 +110,7 @@ export default function ServiciosPage() {
           <>
             <ViewToggle value={view} onChange={setView} />
             <Button size="sm" className="shrink-0" onClick={() => setNewFormOpen(true)} aria-label="Nuevo servicio">
-              <HoverIcon icon={AnimatedAddIcon} size={16} />
+              <PlusIcon className="size-4" />
               <span className="hidden sm:inline">Nuevo Servicio</span>
             </Button>
           </>
@@ -135,7 +133,7 @@ export default function ServiciosPage() {
                     </>
                   ) : (
                     <>
-                      <Briefcase01Icon className="size-8 opacity-30" />
+                      <BriefcaseIcon className="size-8 opacity-30" />
                       <p>Aún no hay servicios registrados.</p>
                       <Button variant="outline" size="sm" onClick={() => setNewFormOpen(true)}>Crear el primer servicio</Button>
                     </>
@@ -209,7 +207,7 @@ export default function ServiciosPage() {
                             aria-label={`Eliminar ${service.name}`}
                             onClick={() => setToDelete(service)}
                           >
-                            <Delete02Icon className="size-4" />
+                            <TrashIcon className="size-4" />
                           </Button>
                         </TableCell>
                       </TableRow>
@@ -226,7 +224,7 @@ export default function ServiciosPage() {
                           </>
                         ) : (
                           <>
-                            <Briefcase01Icon className="size-8 opacity-30" />
+                            <BriefcaseIcon className="size-8 opacity-30" />
                             <p>Aún no hay servicios registrados.</p>
                             <Button variant="outline" size="sm" onClick={() => setNewFormOpen(true)}>Crear el primer servicio</Button>
                           </>

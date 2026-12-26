@@ -7,7 +7,7 @@ import { usePeople } from "@/hooks/use-people";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { autoMapVehicles, buildVehicles, VEHICLE_FIELDS, type VehicleFieldKey, type VehicleMapping } from "@convex/lib/importVehicles";
-import { FileDownloadIcon, Upload01Icon } from "hugeicons-react";
+import { FileDownIcon, UploadIcon } from "@/components/icons";
 import { ColumnMapper } from "@/components/import/column-mapper";
 import { FileDrop } from "@/components/import/file-drop";
 import { SelectField } from "@/components/ui/select-field";
@@ -213,7 +213,7 @@ function ImportVehicles({ orgId, onClose }: { orgId: Id<"organizations">; onClos
             const csv = [fields.map((f) => f.label), fields.map((f) => sample[f.key] ?? "")].map((line) => line.join(",")).join("\n");
             downloadCsvTemplate(csv, `plantilla_${plural}.csv`);
           }}>
-            <FileDownloadIcon className="size-4" /> Plantilla de ejemplo
+            <FileDownIcon className="size-4" /> Plantilla de ejemplo
           </Button>
         )}
         {(step === "map" || step === "review") && (
@@ -249,7 +249,7 @@ export function ImportVehiclesDialog({ orgId }: { orgId: Id<"organizations"> }) 
       <DialogTrigger
         render={
           <Button variant="outline" size="sm" className="shrink-0 gap-2" aria-label="Importar">
-            <Upload01Icon className="size-4" />
+            <UploadIcon className="size-4" />
             <span className="hidden sm:inline">Importar</span>
           </Button>
         }

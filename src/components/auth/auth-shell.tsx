@@ -1,12 +1,12 @@
-import { Invoice01Icon, PackageIcon, Settings03Icon, ShoppingCartAdd01Icon, Task01Icon, UserGroupIcon, Wallet01Icon } from "hugeicons-react";
+import { FileTextIcon, PackageIcon, SettingsIcon, ShoppingCartPlusIcon, ClipboardListIcon, UsersIcon, WalletIcon } from "@/components/icons";
 
 const MODULES = [
-  { icon: Task01Icon, label: "Órdenes" },
+  { icon: ClipboardListIcon, label: "Órdenes" },
   { icon: PackageIcon, label: "Almacén" },
-  { icon: Invoice01Icon, label: "Ventas" },
-  { icon: ShoppingCartAdd01Icon, label: "Compras" },
-  { icon: UserGroupIcon, label: "Clientes" },
-  { icon: Wallet01Icon, label: "Finanzas" },
+  { icon: FileTextIcon, label: "Ventas" },
+  { icon: ShoppingCartPlusIcon, label: "Compras" },
+  { icon: UsersIcon, label: "Clientes" },
+  { icon: WalletIcon, label: "Finanzas" },
 ];
 
 /** Cuadrícula de puntos de todo el fondo. */
@@ -27,7 +27,7 @@ function Brand() {
   return (
     <div className="flex items-center gap-3.5">
       <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-red-600 text-white">
-        <Settings03Icon className="size-6" />
+        <SettingsIcon className="size-6" />
       </span>
       <div>
         <p className="text-2xl font-semibold leading-tight tracking-tight">Autobox</p>

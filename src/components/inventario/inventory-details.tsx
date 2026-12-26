@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/drawer";
 import { PrintTemplateButton } from "@/components/documentos/print-template-button";
 import { useOrg } from "@/components/providers/org-provider";
-import { Cancel01Icon, PencilEdit01Icon, SlidersHorizontalIcon } from "hugeicons-react";
+import { CloseIcon, PencilIcon, SlidersIcon } from "@/components/icons";
 import { stockLevel } from "@convex/lib/stockLevel";
 import { cn } from "@/lib/utils";
 import * as money from "@convex/lib/money";
@@ -121,7 +121,7 @@ export function InventoryDetails({
               <p className="mt-0.5 font-mono text-xs text-muted-foreground">{[item.sku, item.code].filter(Boolean).join(" · ")}</p>
             </div>
             <DrawerClose render={<Button type="button" variant="ghost" size="icon" aria-label="Cerrar panel" className="text-muted-foreground" />}>
-              <Cancel01Icon className="size-5" />
+              <CloseIcon className="size-5" />
             </DrawerClose>
           </div>
         </DrawerHeader>
@@ -254,11 +254,11 @@ export function InventoryDetails({
           )}
           <div className="flex items-center gap-2">
             <Button type="button" variant="outline" className="gap-1.5" onClick={() => onAdjust(item)}>
-              <SlidersHorizontalIcon className="size-4" />
+              <SlidersIcon className="size-4" />
               Ajustar stock
             </Button>
             <Button type="button" className="gap-1.5" onClick={() => onEdit(item)}>
-              <PencilEdit01Icon className="size-4" />
+              <PencilIcon className="size-4" />
               Editar
             </Button>
           </div>

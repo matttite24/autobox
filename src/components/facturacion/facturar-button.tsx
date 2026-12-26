@@ -7,7 +7,7 @@ import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { creditDay } from "@convex/lib/credit";
 import * as money from "@convex/lib/money";
-import { PencilEdit02Icon } from "hugeicons-react";
+import { PencilIcon } from "@/components/icons";
 import { ClienteForm } from "@/components/clientes/cliente-form";
 import { InvoiceCard, invoiceLabel } from "@/components/facturacion/invoice-card";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
@@ -93,7 +93,7 @@ export function FacturarButton({ orgId, sourceType, sourceId, label, summary, ca
                   <p className="min-w-0 truncate font-medium">{comprador?.name ?? "Consumidor final"}</p>
                   {comprador && (
                     <Button type="button" variant="outline" size="sm" className="shrink-0 gap-1.5" onClick={abrirCliente}>
-                      <PencilEdit02Icon className="size-4" /> Editar datos
+                      <PencilIcon className="size-4" /> Editar datos
                     </Button>
                   )}
                 </div>

@@ -1,7 +1,7 @@
 import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import { useOrg } from "@/components/providers/org-provider";
-import { Bicycle01Icon, Bus01Icon, Car01Icon, ComputerIcon, Motorbike01Icon, PackageIcon, TruckIcon } from "hugeicons-react";
+import { BikeIcon, BusIcon, CarIcon, MonitorIcon, MotorbikeIcon, PackageIcon, TruckIcon } from "@/components/icons";
 
 export type AssetConfig = {
   assetLabel: string;
@@ -33,16 +33,16 @@ export const DEFAULT_ASSET_CONFIG: AssetConfig = {
   useMileage: true,
   useEngineSize: false,
   useTireSize: false,
-  AssetIcon: Car01Icon,
+  AssetIcon: CarIcon,
 };
 
 const ICON_MAP: Record<string, React.ElementType> = {
-  "car": Car01Icon,
-  "motorbike": Motorbike01Icon,
+  "car": CarIcon,
+  "motorbike": MotorbikeIcon,
   "truck": TruckIcon,
-  "bus": Bus01Icon,
-  "bicycle": Bicycle01Icon,
-  "computer": ComputerIcon,
+  "bus": BusIcon,
+  "bicycle": BikeIcon,
+  "computer": MonitorIcon,
   "package": PackageIcon,
 };
 
@@ -61,6 +61,6 @@ export function useAssetConfig(): AssetConfig {
   return {
     ...DEFAULT_ASSET_CONFIG,
     ...baseConfig,
-    AssetIcon: ICON_MAP[savedIcon] || Car01Icon,
+    AssetIcon: ICON_MAP[savedIcon] || CarIcon,
   };
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation } from "convex/react";
+import { PlusIcon } from "@/components/icons";
 import { useQuery } from "convex-helpers/react/cache";
 import type { OrderPrefill } from "@/components/ordenes/orden-form";
 import { api } from "@convex/_generated/api";
@@ -29,8 +30,6 @@ import { usePageSize } from "@/hooks/use-page-size";
 import { useStableQuery } from "@/hooks/use-stable-query";
 import { useDebounce } from "@/hooks/use-debounce";
 import { PaginationBar } from "@/components/pagination-bar";
-import { HoverIcon } from "@/components/icons/hover-icon";
-import { Add01Icon as AnimatedAddIcon } from "@/components/icons/add-0-1";
 import { toastManager } from "@/components/ui/toast";
 import { Suspense, useState, useEffect } from "react";
 import { useAssetConfig } from "@/hooks/use-asset-config";
@@ -179,7 +178,7 @@ function VehiculosPageContent() {
               <ViewToggle value={view} onChange={setView} />
               {orgId && <ImportVehiclesDialog orgId={orgId} />}
               <Button size="sm" className="shrink-0" onClick={() => setNewFormOpen(true)} aria-label={`Nuevo ${config.assetLabel}`}>
-                <HoverIcon icon={AnimatedAddIcon} size={16} />
+                <PlusIcon className="size-4" />
                 <span className="hidden sm:inline">Nuevo {config.assetLabel}</span>
               </Button>
             </>

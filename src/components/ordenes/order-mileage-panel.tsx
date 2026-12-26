@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { toastManager } from "@/components/ui/toast";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
-import { Alert01Icon, Delete02Icon, PencilEdit01Icon } from "hugeicons-react";
+import { AlertCircleIcon, TrashIcon, PencilIcon } from "@/components/icons";
 
 interface OrderMileagePanelProps {
   orderId: Id<"work_orders">;
@@ -78,7 +78,7 @@ export function OrderMileagePanel({ orderId, currentMileage, nextMileage, disabl
             <Label>Kilometraje actual</Label>
             {!isEditingCurrent && !disabled && (
               <Button type="button" variant="ghost" size="xs" className="text-muted-foreground" onClick={() => setIsEditingCurrent(true)}>
-                <PencilEdit01Icon className="h-3 w-3" /> Editar
+                <PencilIcon className="h-3 w-3" /> Editar
               </Button>
             )}
           </div>
@@ -113,7 +113,7 @@ export function OrderMileagePanel({ orderId, currentMileage, nextMileage, disabl
             <Button type="button" variant="secondary" size="sm" className="flex-1" onClick={() => handleAdd(10000)} disabled={disabled}>+10,000</Button>
           </div>
           <p className="text-xs text-muted-foreground flex items-center gap-1.5">
-            <Alert01Icon className="h-3 w-3" />
+            <AlertCircleIcon className="h-3 w-3" />
             Se usa para notificar al cliente sobre su próximo servicio.
           </p>
         </div>
@@ -140,7 +140,7 @@ export function OrderMileagePanel({ orderId, currentMileage, nextMileage, disabl
                 aria-label="Eliminar recordatorio"
                 onClick={() => setConfirmDeleteOpen(true)}
               >
-                <Delete02Icon className="h-4 w-4" />
+                <TrashIcon className="h-4 w-4" />
               </Button>
             )}
           </div>

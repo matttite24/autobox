@@ -9,7 +9,7 @@ import { autoMapItems, buildItems, groupItems, ITEM_FIELDS, type ItemMapping } f
 /** Productos por tanda: por debajo del tope del servidor, para no acercarse al límite de tiempo. */
 const BATCH = 100;
 import * as money from "@convex/lib/money";
-import { FileDownloadIcon, Upload01Icon } from "hugeicons-react";
+import { FileDownIcon, UploadIcon } from "@/components/icons";
 import { ColumnMapper } from "@/components/import/column-mapper";
 import { FileDrop } from "@/components/import/file-drop";
 import { SelectField } from "@/components/ui/select-field";
@@ -174,7 +174,7 @@ function ImportInventory({ orgId, onClose }: { orgId: Id<"organizations">; onClo
       <DialogFooter>
         {step === "file" && (
           <Button variant="ghost" className="sm:me-auto" onClick={() => downloadCsvTemplate(TEMPLATE, "plantilla_productos.csv")}>
-            <FileDownloadIcon className="size-4" /> Plantilla de ejemplo
+            <FileDownIcon className="size-4" /> Plantilla de ejemplo
           </Button>
         )}
         {(step === "map" || step === "review") && (
@@ -209,7 +209,7 @@ export function ImportInventoryDialog({ orgId }: { orgId: Id<"organizations"> })
       <DialogTrigger
         render={
           <Button variant="outline" size="sm" className="shrink-0 gap-2" aria-label="Importar productos">
-            <Upload01Icon className="size-4" />
+            <UploadIcon className="size-4" />
             <span className="hidden sm:inline">Importar</span>
           </Button>
         }

@@ -25,19 +25,7 @@ import {
   DrawerDescription,
   DrawerFooter,
 } from "@/components/ui/drawer";
-import {
-  UserCircleIcon,
-  Task01Icon,
-  ArrowRight01Icon,
-  ArrowDown01Icon,
-  Copy01Icon,
-  DashboardSpeed01Icon,
-  Tick02Icon,
-  ToolsIcon,
-  Delete02Icon,
-  PencilEdit01Icon,
-  PlusSignIcon,
-} from "hugeicons-react";
+import { CircleUserIcon, ClipboardListIcon, ChevronRightIcon, ChevronDownIcon, CopyIcon, GaugeIcon, CheckIcon, WrenchIcon, TrashIcon, PencilIcon, PlusIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { useState } from "react";
 import { ClientDoc } from "../clientes/cliente-form";
@@ -133,13 +121,13 @@ function OrderRow({ order, onNavigate }: { order: HistoryOrder; onNavigate: (id:
             <p className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
               {order.mileage !== undefined && (
                 <span className="inline-flex items-center gap-1 tabular-nums">
-                  <DashboardSpeed01Icon className="size-3" aria-hidden="true" />
+                  <GaugeIcon className="size-3" aria-hidden="true" />
                   {order.mileage.toLocaleString()} km
                 </span>
               )}
               {order.workerName && (
                 <span className="inline-flex items-center gap-1">
-                  <ToolsIcon className="size-3" aria-hidden="true" />
+                  <WrenchIcon className="size-3" aria-hidden="true" />
                   {order.workerName}
                 </span>
               )}
@@ -155,7 +143,7 @@ function OrderRow({ order, onNavigate }: { order: HistoryOrder; onNavigate: (id:
               </p>
             )}
           </div>
-          <ArrowDown01Icon className={cn("mt-0.5 size-4 text-muted-foreground transition-transform", expanded && "rotate-180")} aria-hidden="true" />
+          <ChevronDownIcon className={cn("mt-0.5 size-4 text-muted-foreground transition-transform", expanded && "rotate-180")} aria-hidden="true" />
         </div>
       </button>
 
@@ -181,7 +169,7 @@ function OrderRow({ order, onNavigate }: { order: HistoryOrder; onNavigate: (id:
           )}
           <Button size="sm" variant="ghost" className="gap-1.5 text-xs text-muted-foreground" onClick={() => onNavigate(order._id)}>
             Ver orden completa
-            <ArrowRight01Icon className="size-3.5" />
+            <ChevronRightIcon className="size-3.5" />
           </Button>
         </div>
       )}
@@ -262,7 +250,7 @@ export function VehicleDetailsSheet({ vehicle, client, open, onOpenChange, actio
                         className="inline-flex items-center rounded-md bg-secondary px-2 py-0.5 font-mono text-sm tracking-widest outline-none transition-colors hover:bg-secondary/80 focus-visible:ring-2 focus-visible:ring-ring/50"
                       >
                         {vehicle.plate}
-                        {copiedField === "plate" ? <Tick02Icon className="size-3 ml-1.5 text-success-foreground" /> : <Copy01Icon className="size-3 ml-1.5 opacity-50" />}
+                        {copiedField === "plate" ? <CheckIcon className="size-3 ml-1.5 text-success-foreground" /> : <CopyIcon className="size-3 ml-1.5 opacity-50" />}
                       </button>
                     )}
                     {config.useColor && vehicle.color && (
@@ -285,7 +273,7 @@ export function VehicleDetailsSheet({ vehicle, client, open, onOpenChange, actio
               {client && (
                 <div className="flex items-center gap-3 p-3 bg-muted/30 rounded-xl border">
                   <div className="h-9 w-9 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-                    <UserCircleIcon className="size-5 text-primary" />
+                    <CircleUserIcon className="size-5 text-primary" />
                   </div>
                   <div>
                     <p className="font-medium text-sm">{client.name}</p>
@@ -312,7 +300,7 @@ export function VehicleDetailsSheet({ vehicle, client, open, onOpenChange, actio
               {/* Título + Stats + KM */}
               <div className="space-y-3">
                 <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide flex items-center gap-2">
-                  <Task01Icon className="size-4" />
+                  <ClipboardListIcon className="size-4" />
                   Historial del {config.assetLabel.toLowerCase()}
                 </h3>
 
@@ -329,7 +317,7 @@ export function VehicleDetailsSheet({ vehicle, client, open, onOpenChange, actio
                 {config.useMileage && vehicle.mileage !== undefined && (
                   <div className="flex items-center justify-between p-3 bg-muted/40 rounded-xl border">
                     <div className="flex items-center gap-2">
-                      <DashboardSpeed01Icon className="size-4 text-muted-foreground" />
+                      <GaugeIcon className="size-4 text-muted-foreground" />
                       <div>
                         <p className="text-xs text-muted-foreground">Kilometraje actual</p>
                         <p className="text-sm font-semibold tabular-nums">{vehicle.mileage.toLocaleString()} km</p>
@@ -382,7 +370,7 @@ export function VehicleDetailsSheet({ vehicle, client, open, onOpenChange, actio
               <DrawerFooter className="shrink-0 flex-row items-center justify-between gap-2 border-t px-5 py-3">
                 {isManager && (
                 <Button type="button" variant="ghost" size="icon" aria-label={`Eliminar ${config.assetLabel.toLowerCase()}`} className="text-destructive-foreground" onClick={() => setConfirmDelete(true)}>
-                  <Delete02Icon className="size-4" />
+                  <TrashIcon className="size-4" />
                 </Button>
                 )}
                 <div className="flex flex-wrap justify-end gap-2">
@@ -391,14 +379,14 @@ export function VehicleDetailsSheet({ vehicle, client, open, onOpenChange, actio
                     onOpenChange={setEditing}
                     trigger={
                       <Button type="button" variant="outline" className="gap-1.5">
-                        <PencilEdit01Icon className="size-4" />
+                        <PencilIcon className="size-4" />
                         {vehicle.clientId ? "Editar" : "Asignar propietario"}
                       </Button>
                     }
                   />
                   {vehicle.clientId && (
                     <Button type="button" className="gap-1.5" onClick={() => setNewOrder(true)}>
-                      <PlusSignIcon className="size-4" />
+                      <PlusIcon className="size-4" />
                       Nueva orden
                     </Button>
                   )}

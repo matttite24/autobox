@@ -2,7 +2,7 @@
 
 import { Button } from "@/components/ui/button";
 import { toastManager } from "@/components/ui/toast";
-import { Copy01Icon } from "hugeicons-react";
+import { CopyIcon } from "@/components/icons";
 
 const PRINTER_STEPS = [
   "Instala el controlador del fabricante de la impresora térmica.",
@@ -55,7 +55,7 @@ export function ImpresionSettingsSection({ visible }: { visible: boolean }) {
         <p>En el escritorio: clic derecho → Nuevo → Acceso directo. Pega esta línea y ponle el nombre «Autobox Tickets».</p>
         <code className="block select-all break-all rounded-lg border bg-background p-3 font-mono text-xs text-foreground">{target}</code>
         <Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={copy}>
-          <Copy01Icon className="size-4" /> Copiar
+          <CopyIcon className="size-4" /> Copiar
         </Button>
       </Block>
 

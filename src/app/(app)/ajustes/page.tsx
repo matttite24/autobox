@@ -19,7 +19,7 @@ import { ActivoSettingsSection } from "@/components/ajustes/activo-settings-sect
 import { ImpresionSettingsSection } from "@/components/ajustes/impresion-settings-section";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { FloppyDiskIcon } from "hugeicons-react";
+import { SaveIcon } from "@/components/icons";
 import { useAssetConfig } from "@/hooks/use-asset-config";
 
 function AjustesPage() {
@@ -74,7 +74,7 @@ function AjustesPage() {
       <AppHeader title="Ajustes" mobileTitle="Ajustes">
         {activeFormId && editable ? (
           <Button type="submit" form={activeFormId} size="sm" className="shrink-0 gap-2">
-            <FloppyDiskIcon className="size-4" />
+            <SaveIcon className="size-4" />
             <span className="hidden sm:inline">Guardar</span>
           </Button>
         ) : null}

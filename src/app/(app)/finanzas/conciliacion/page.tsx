@@ -5,7 +5,7 @@ import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import * as money from "@convex/lib/money";
-import { Add01Icon } from "hugeicons-react";
+import { PlusIcon } from "@/components/icons";
 import { AppHeader } from "@/components/app-header";
 import { useOrg } from "@/components/providers/org-provider";
 import { NewReconciliationDialog } from "@/components/finanzas/new-reconciliation-dialog";
@@ -24,7 +24,7 @@ export default function ConciliacionPage() {
     <div className="flex h-[100dvh] w-full min-w-0 flex-col overflow-hidden">
       <AppHeader title="Conciliación" mobileTitle="Conciliación">
         <Button size="sm" onClick={() => setCreating(true)}>
-          <Add01Icon className="size-4" />
+          <PlusIcon className="size-4" />
           <span className="hidden sm:inline">Nueva conciliación</span>
         </Button>
       </AppHeader>

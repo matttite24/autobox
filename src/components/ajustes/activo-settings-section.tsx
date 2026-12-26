@@ -5,7 +5,7 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { toastManager } from "@/components/ui/toast";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
-import { Car01Icon, Motorbike01Icon, TruckIcon, Bus01Icon, Bicycle01Icon, ComputerIcon, PackageIcon } from "hugeicons-react";
+import { CarIcon, MotorbikeIcon, TruckIcon, BusIcon, BikeIcon, MonitorIcon, PackageIcon } from "@/components/icons";
 import type { AssetConfig } from "@/hooks/use-asset-config";
 
 type Props = {
@@ -70,12 +70,12 @@ export function ActivoSettingsSection({ visible, formId, title, description, ass
             <Label>Ícono del Activo</Label>
             <div className="flex flex-wrap gap-2">
               {[
-                { id: "car", icon: Car01Icon, label: "Automóvil" },
-                { id: "motorbike", icon: Motorbike01Icon, label: "Motocicleta" },
+                { id: "car", icon: CarIcon, label: "Automóvil" },
+                { id: "motorbike", icon: MotorbikeIcon, label: "Motocicleta" },
                 { id: "truck", icon: TruckIcon, label: "Camión" },
-                { id: "bus", icon: Bus01Icon, label: "Bus" },
-                { id: "bicycle", icon: Bicycle01Icon, label: "Bicicleta" },
-                { id: "computer", icon: ComputerIcon, label: "Electrónica" },
+                { id: "bus", icon: BusIcon, label: "Bus" },
+                { id: "bicycle", icon: BikeIcon, label: "Bicicleta" },
+                { id: "computer", icon: MonitorIcon, label: "Electrónica" },
                 { id: "package", icon: PackageIcon, label: "General" },
               ].map((ic) => {
                 const isActive = config.assetIcon === ic.id || (!config.assetIcon && ic.id === "car");

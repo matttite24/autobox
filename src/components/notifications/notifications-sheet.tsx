@@ -15,18 +15,7 @@ import {
   SheetFooter,
 } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
-import {
-  Alert01Icon,
-  InformationCircleIcon,
-  CheckmarkCircle02Icon,
-  ArrowRight01Icon,
-  Calendar01Icon,
-  PackageIcon,
-  Task01Icon,
-  ShoppingCartAdd01Icon,
-  AddMoneyCircleIcon,
-  Cancel01Icon,
-} from "hugeicons-react";
+import { AlertCircleIcon, InfoIcon, CheckCircleIcon, ChevronRightIcon, CalendarIcon, PackageIcon, ClipboardListIcon, ShoppingCartPlusIcon, CoinsPlusIcon, CloseIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
 
 // ── Dismissed storage ─────────────────────────────────────────────────────────
@@ -63,28 +52,28 @@ function relativeTime(ts: number): string {
 
 const SEVERITY_STYLES: Record<NotificationSeverity, { icon: React.ReactNode; ring: string; dot: string }> = {
   error: {
-    icon: <Alert01Icon className="size-4 text-destructive-foreground" />,
+    icon: <AlertCircleIcon className="size-4 text-destructive-foreground" />,
     ring: "border-destructive/20 bg-destructive/5",
     dot: "bg-destructive",
   },
   warning: {
-    icon: <Alert01Icon className="size-4 text-warning-foreground" />,
+    icon: <AlertCircleIcon className="size-4 text-warning-foreground" />,
     ring: "border-warning/20 bg-warning/5",
     dot: "bg-warning",
   },
   info: {
-    icon: <InformationCircleIcon className="size-4 text-info-foreground" />,
+    icon: <InfoIcon className="size-4 text-info-foreground" />,
     ring: "border-info/20 bg-info/5",
     dot: "bg-info",
   },
 };
 
 const KIND_ICON: Record<AppNotification["kind"], React.ReactNode> = {
-  caja_abierta:      <AddMoneyCircleIcon className="size-4 text-muted-foreground" />,
-  orden_sin_iniciar: <Task01Icon className="size-4 text-muted-foreground" />,
-  orden_lista:       <Task01Icon className="size-4 text-muted-foreground" />,
-  credito:           <Calendar01Icon className="size-4 text-muted-foreground" />,
-  compra_vencida:    <ShoppingCartAdd01Icon className="size-4 text-muted-foreground" />,
+  caja_abierta:      <CoinsPlusIcon className="size-4 text-muted-foreground" />,
+  orden_sin_iniciar: <ClipboardListIcon className="size-4 text-muted-foreground" />,
+  orden_lista:       <ClipboardListIcon className="size-4 text-muted-foreground" />,
+  credito:           <CalendarIcon className="size-4 text-muted-foreground" />,
+  compra_vencida:    <ShoppingCartPlusIcon className="size-4 text-muted-foreground" />,
   stock_bajo:        <PackageIcon className="size-4 text-muted-foreground" />,
 };
 
@@ -136,9 +125,9 @@ function NotificationItem({
           onClick={() => onDismiss(notification.id)}
           className="rounded-md p-1 text-muted-foreground/40 opacity-0 transition-opacity hover:bg-muted hover:text-muted-foreground group-hover:opacity-100"
         >
-          <Cancel01Icon className="size-3.5" />
+          <CloseIcon className="size-3.5" />
         </button>
-        <ArrowRight01Icon
+        <ChevronRightIcon
           onClick={() => onNavigate(notification.href)}
           className="size-4 cursor-pointer text-muted-foreground/40 transition-transform hover:translate-x-0.5"
         />
@@ -222,7 +211,7 @@ export function NotificationsSheet({
             // Empty state
             <div className="flex flex-col items-center gap-3 py-16 text-center">
               <div className="flex size-14 items-center justify-center rounded-full bg-success/10">
-                <CheckmarkCircle02Icon className="size-7 text-success-foreground" />
+                <CheckCircleIcon className="size-7 text-success-foreground" />
               </div>
               <div className="space-y-1">
                 <p className="text-sm font-semibold">Todo en orden</p>

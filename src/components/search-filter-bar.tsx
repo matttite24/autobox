@@ -9,7 +9,7 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group";
 import { cn } from "@/lib/utils";
-import { Cancel01Icon, Search01Icon } from "hugeicons-react";
+import { CloseIcon, SearchIcon } from "@/components/icons";
 
 export type SearchFilterOption = {
   label: string;
@@ -61,7 +61,7 @@ export function SearchFilterBar({
     <div className={cn("relative w-full max-w-md min-w-0 mx-auto", className)}>
       <InputGroup>
         <InputGroupAddon>
-          <Search01Icon />
+          <SearchIcon />
           {selected ? (
             <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-accent px-2 py-0.5 text-xs font-medium text-accent-foreground">
               {selected.label}
@@ -72,7 +72,7 @@ export function SearchFilterBar({
                   onClick={() => onSelectOption("")}
                   type="button"
                 >
-                  <Cancel01Icon className="h-3 w-3" />
+                  <CloseIcon className="h-3 w-3" />
                 </button>
               ) : null}
             </span>
@@ -103,7 +103,7 @@ export function SearchFilterBar({
               type="button"
               variant="ghost"
             >
-              <Cancel01Icon />
+              <CloseIcon />
             </Button>
           </InputGroupAddon>
         ) : null}

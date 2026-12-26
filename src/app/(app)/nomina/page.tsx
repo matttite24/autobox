@@ -43,7 +43,7 @@ import {
   DrawerTitle,
 } from "@/components/ui/drawer";
 import { toastManager } from "@/components/ui/toast";
-import { Plus } from "lucide-react";
+import { PlusIcon } from "@/components/icons";
 import { ConfirmDeleteButton } from "@/components/ui/confirm-delete-button";
 import * as money from "@convex/lib/money";
 import { format } from "date-fns";
@@ -251,7 +251,7 @@ export default function NominaPage() {
             }, "Nómina creada")}
             disabled={runExistsForSelection}
           >
-            <Plus className="size-4" />
+            <PlusIcon className="size-4" />
             <span className="hidden sm:inline">Crear</span>
           </Button>
         </div>

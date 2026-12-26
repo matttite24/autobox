@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { PrinterIcon } from "hugeicons-react";
+import { PrinterIcon } from "@/components/icons";
 import { DropdownMenu, DropdownMenuItem, DropdownMenuPopup, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
 const FORMATS = [

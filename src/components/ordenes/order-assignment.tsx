@@ -12,7 +12,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toastManager } from "@/components/ui/toast";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
-import { Calendar01Icon, Clock01Icon } from "hugeicons-react";
+import { CalendarIcon, ClockIcon } from "@/components/icons";
 
 const NONE = "__none__";
 const NO_TIME = "__no_time__";
@@ -125,7 +125,7 @@ export function AssignmentFields({
           <PopoverTrigger
             render={
               <Button type="button" variant="outline" disabled={disabled} className="w-full min-w-0 justify-start gap-2 font-normal">
-                <Calendar01Icon className="size-4 shrink-0 text-muted-foreground" />
+                <CalendarIcon className="size-4 shrink-0 text-muted-foreground" />
                 <span className={date ? "truncate" : "truncate text-muted-foreground"}>
                   {date ? date.toLocaleDateString("es-EC", { weekday: "short", day: "2-digit", month: "short", year: "numeric" }) : "Seleccionar fecha"}
                 </span>
@@ -159,7 +159,7 @@ export function AssignmentFields({
           disabled={disabled || !date}
         >
           <SelectTrigger>
-            <Clock01Icon className="size-4 shrink-0 text-muted-foreground" />
+            <ClockIcon className="size-4 shrink-0 text-muted-foreground" />
             <SelectValue placeholder="Sin hora" />
           </SelectTrigger>
           <SelectContent>

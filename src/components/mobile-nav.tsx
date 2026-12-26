@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Menu01Icon, PackageIcon, Task01Icon, UserGroupIcon, Car01Icon } from "hugeicons-react";
+import { KanbanIcon, MenuIcon, PackageIcon, UsersIcon } from "@/components/icons";
 import { useSidebar } from "@/components/ui/sidebar";
 import { useAssetConfig } from "@/hooks/use-asset-config";
 import { cn } from "@/lib/utils";
@@ -13,11 +13,11 @@ const itemClass = "flex min-w-0 flex-1 flex-col items-center justify-center gap-
 export function MobileNav() {
   const pathname = usePathname();
   const { setOpenMobile } = useSidebar();
-  const { assetLabelPlural } = useAssetConfig();
+  const { assetLabelPlural, AssetIcon } = useAssetConfig();
   const links = [
-    { href: "/ordenes", label: "Tablero", icon: Task01Icon },
-    { href: "/vehiculos", label: assetLabelPlural, icon: Car01Icon },
-    { href: "/clientes", label: "Personas", icon: UserGroupIcon },
+    { href: "/ordenes", label: "Tablero", icon: KanbanIcon },
+    { href: "/vehiculos", label: assetLabelPlural, icon: AssetIcon },
+    { href: "/clientes", label: "Personas", icon: UsersIcon },
     { href: "/inventario", label: "Almacén", icon: PackageIcon },
   ];
   return (
@@ -26,13 +26,13 @@ export function MobileNav() {
         const active = pathname === href || pathname.startsWith(`${href}/`);
         return (
           <Link key={href} href={href} prefetch aria-current={active ? "page" : undefined} className={cn(itemClass, active ? "text-foreground" : "text-muted-foreground")}>
-            <Icon className="size-5" aria-hidden="true" />
+            <Icon size={20} fill={active ? "filled" : "outlined"} aria-hidden="true" />
             <span className="max-w-full truncate px-1">{label}</span>
           </Link>
         );
       })}
       <button type="button" onClick={() => setOpenMobile(true)} className={cn(itemClass, "text-muted-foreground")}>
-        <Menu01Icon className="size-5" aria-hidden="true" />
+        <MenuIcon size={20} aria-hidden="true" />
         Más
       </button>
     </nav>

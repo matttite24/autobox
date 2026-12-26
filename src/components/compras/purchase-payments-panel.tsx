@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDeleteButton } from "@/components/ui/confirm-delete-button";
 import { toastManager } from "@/components/ui/toast";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
-import { Calendar01Icon, PlusSignIcon, Tag01Icon } from "hugeicons-react";
+import { CalendarIcon, PlusIcon, TagIcon } from "@/components/icons";
 import * as money from "@convex/lib/money";
 
 /** Lista de pagos de la factura; «Añadir pago» pide al padre abrir el modal de pago. */
@@ -40,8 +40,8 @@ export function PurchasePaymentsPanel({ purchase, balance, disabledReason, onAdd
                   <span className="rounded-sm bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">{payment.method}</span>
                 </div>
                 <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-                  <span className="flex items-center gap-1"><Calendar01Icon className="size-3" /> {new Date(payment.date).toLocaleDateString("es-EC")}</span>
-                  {payment.reference && <span className="flex max-w-[120px] items-center gap-1 truncate" title={payment.reference}><Tag01Icon className="size-3" /> {payment.reference}</span>}
+                  <span className="flex items-center gap-1"><CalendarIcon className="size-3" /> {new Date(payment.date).toLocaleDateString("es-EC")}</span>
+                  {payment.reference && <span className="flex max-w-[120px] items-center gap-1 truncate" title={payment.reference}><TagIcon className="size-3" /> {payment.reference}</span>}
                 </div>
               </div>
               <ConfirmDeleteButton label={`Eliminar pago de ${money.format(payment.amount)}`} className="shrink-0" onConfirm={() => remove(payment.id)} />
@@ -51,7 +51,7 @@ export function PurchasePaymentsPanel({ purchase, balance, disabledReason, onAdd
       )}
 
       <Button type="button" variant="outline" className="w-full" disabled={Boolean(disabledReason) || balance <= 0} onClick={onAdd}>
-        <PlusSignIcon className="size-4" />
+        <PlusIcon className="size-4" />
         {balance <= 0 && !disabledReason ? "Factura pagada" : "Añadir pago"}
       </Button>
       {disabledReason && payments.length > 0 && <p className="text-center text-xs text-muted-foreground">{disabledReason}</p>}

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useConvex, useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
 import readXlsxFile from "read-excel-file/browser";
-import { Delete02Icon, Upload01Icon } from "hugeicons-react";
+import { TrashIcon, UploadIcon } from "@/components/icons";
 import { usePeople } from "@/hooks/use-people";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
@@ -137,7 +137,7 @@ function ImportLegacy({ orgId, hasOrders, onClose }: { orgId: Id<"organizations"
       <DialogFooter>
         {!parsed && !result && hasOrders && (
           <Button variant="ghost" className="sm:me-auto" loading={busy} onClick={() => (confirmRemove ? handleRemove() : setConfirmRemove(true))}>
-            <Delete02Icon className="size-4" /> {confirmRemove ? "Sí, borrar todas las importadas" : "Borrar importación"}
+            <TrashIcon className="size-4" /> {confirmRemove ? "Sí, borrar todas las importadas" : "Borrar importación"}
           </Button>
         )}
         {parsed && !result && (
@@ -159,7 +159,7 @@ export function ImportLegacyDialog({ orgId, hasOrders }: { orgId: Id<"organizati
       <DialogTrigger
         render={
           <Button variant="outline" size="sm" className="shrink-0 gap-2" aria-label="Importar">
-            <Upload01Icon className="size-4" />
+            <UploadIcon className="size-4" />
             <span className="hidden sm:inline">Importar</span>
           </Button>
         }

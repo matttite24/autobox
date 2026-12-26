@@ -1,4 +1,4 @@
-import { Briefcase01Icon, PackageIcon, PencilEdit01Icon } from "hugeicons-react";
+import { BriefcaseIcon, PackageIcon, PencilIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import type { OrderItem } from "./types";
 
@@ -6,8 +6,8 @@ export type ItemKind = "inventory" | "service" | "manual";
 
 const KINDS = {
   inventory: { Icon: PackageIcon, label: "Inventario" },
-  service: { Icon: Briefcase01Icon, label: "Servicio" },
-  manual: { Icon: PencilEdit01Icon, label: "Ítem manual" },
+  service: { Icon: BriefcaseIcon, label: "Servicio" },
+  manual: { Icon: PencilIcon, label: "Ítem manual" },
 } as const;
 
 /** Clasifica una línea del documento: producto de inventario, servicio o ítem manual. */

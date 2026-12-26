@@ -5,10 +5,7 @@ import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
-import {
-  BankIcon, Bicycle01Icon, Call02Icon, Car01Icon, CheckmarkCircle02Icon, CircleIcon, ComputerIcon, CreditCardIcon,
-  IdentificationIcon, Location01Icon, Money03Icon, Motorbike01Icon, PercentIcon, Store01Icon, TruckIcon,
-} from "hugeicons-react";
+import { BankIcon, BikeIcon, PhoneIcon, CarIcon, CheckCircleIcon, CircleIcon, MonitorIcon, CreditCardIcon, IdCardIcon, MapPinIcon, BanknoteIcon, MotorbikeIcon, PercentIcon, StoreIcon, TruckIcon } from "@/components/icons";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 import { useOrg } from "@/components/providers/org-provider";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -21,14 +18,14 @@ import { cn } from "@/lib/utils";
 
 const STEPS = ["Datos del taller", "¿Qué atiendes?", "Cobros", "Cuenta bancaria"];
 const ASSETS = [
-  { id: "car", label: "Autos", icon: Car01Icon },
-  { id: "motorbike", label: "Motos", icon: Motorbike01Icon },
+  { id: "car", label: "Autos", icon: CarIcon },
+  { id: "motorbike", label: "Motos", icon: MotorbikeIcon },
   { id: "truck", label: "Camiones", icon: TruckIcon },
-  { id: "bicycle", label: "Bicicletas", icon: Bicycle01Icon },
-  { id: "computer", label: "Electrónica", icon: ComputerIcon },
+  { id: "bicycle", label: "Bicicletas", icon: BikeIcon },
+  { id: "computer", label: "Electrónica", icon: MonitorIcon },
 ] as const;
 const METHODS = [
-  { id: "Efectivo", icon: Money03Icon },
+  { id: "Efectivo", icon: BanknoteIcon },
   { id: "Transferencia", icon: BankIcon },
   { id: "Tarjeta", icon: CreditCardIcon },
 ] as const;
@@ -113,12 +110,12 @@ function SetupForm({ orgId, orgName }: { orgId: Id<"organizations">; orgName: st
 
           {step === 0 && (
             <>
-              <Field id="setup-name" label="Nombre comercial" icon={Store01Icon} {...bind("commercialName")} required />
+              <Field id="setup-name" label="Nombre comercial" icon={StoreIcon} {...bind("commercialName")} required />
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field id="setup-ruc" label="RUC" icon={IdentificationIcon} inputMode="numeric" {...bind("ruc")} />
-                <Field id="setup-contact" label="Teléfono" icon={Call02Icon} type="tel" {...bind("contact")} />
+                <Field id="setup-ruc" label="RUC" icon={IdCardIcon} inputMode="numeric" {...bind("ruc")} />
+                <Field id="setup-contact" label="Teléfono" icon={PhoneIcon} type="tel" {...bind("contact")} />
               </div>
-              <Field id="setup-address" label="Dirección" icon={Location01Icon} {...bind("address")} />
+              <Field id="setup-address" label="Dirección" icon={MapPinIcon} {...bind("address")} />
             </>
           )}
 
@@ -144,7 +141,7 @@ function SetupForm({ orgId, orgName }: { orgId: Id<"organizations">; orgName: st
                       <button key={id} type="button" aria-pressed={active} onClick={() => setMethods(active ? methods.filter((m) => m !== id) : [...methods, id])} className={cn(choice(active), "flex w-full items-center gap-3 px-3 py-2.5 text-left")}>
                         <Icon className="size-4.5" aria-hidden="true" />
                         <span className="flex-1">{id}</span>
-                        {active ? <CheckmarkCircle02Icon className="size-4.5" aria-hidden="true" /> : <CircleIcon className="size-4.5" aria-hidden="true" />}
+                        {active ? <CheckCircleIcon className="size-4.5" aria-hidden="true" /> : <CircleIcon className="size-4.5" aria-hidden="true" />}
                       </button>
                     );
                   })}

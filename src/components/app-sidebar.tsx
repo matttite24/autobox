@@ -30,14 +30,7 @@ import {
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { Notification03Icon,
-  UserCircleIcon,
-  Moon02Icon,
-  Sun01Icon,
-  ComputerIcon,
-  ArrowDown01Icon,
-  Settings03Icon,
-} from "hugeicons-react";
+import { BellIcon, BriefcaseIcon, ChevronDownIcon, CircleUserIcon, ClockIcon, HomeIcon, KanbanIcon, MonitorIcon, MoonIcon, PackageIcon, ReceiptIcon, SettingsIcon, ShoppingCartPlusIcon, SunIcon, UsersIcon, WalletIcon, type IconComponent } from "@/components/icons";
 import Link from "next/link";
 import { NEW_SHORTCUT_EVENT } from "@/lib/shortcuts";
 import { useOrg } from "@/components/providers/org-provider";
@@ -46,30 +39,15 @@ import { useTheme } from "@/components/theme-provider";
 import { flushSync } from "react-dom";
 import { NotificationsSheet, useNotificationCount } from "@/components/notifications/notifications-sheet";
 import { useAssetConfig } from "@/hooks/use-asset-config";
-import { HoverIcon, NudgeIcon } from "@/components/icons/hover-icon";
-import { Home01Icon as AnimatedHomeIcon } from "@/components/icons/home-0-1";
-import { Task01Icon as AnimatedTaskIcon } from "@/components/icons/task-0-1";
-import { Clock01Icon as AnimatedClockIcon } from "@/components/icons/clock-0-1";
-import { ReceiptIcon as AnimatedReceiptIcon } from "@/components/icons/receipt";
-import { ShoppingCartAdd01Icon as AnimatedCartIcon } from "@/components/icons/shopping-cart-add-0-1";
-import { PackageDeliveredIcon as AnimatedPackageIcon } from "@/components/icons/package-delivered";
-import { UserGroupIcon as AnimatedUsersIcon } from "@/components/icons/user-group";
-import { Wallet01Icon as AnimatedWalletIcon } from "@/components/icons/wallet-0-1";
-import { Settings01Icon as AnimatedSettingsIcon } from "@/components/icons/settings-0-1";
-import { Briefcase01Icon as AnimatedBriefcaseIcon } from "@/components/icons/briefcase-0-1";
 
-/**
- * Íconos animados del menú (se mueven al pasar el cursor sobre toda la fila). El ícono de activo configurable (auto, moto…) no tiene versión animada en el pack: lleva un
- * movimiento ligero propio (NudgeIcon).
- */
-const ANIMATED_NAV_ICONS: Record<string, React.ComponentProps<typeof HoverIcon>["icon"]> = {
-  "/inicio": AnimatedHomeIcon,
-  "/ordenes": AnimatedTaskIcon,
-  "/servicios": AnimatedBriefcaseIcon,
-  "/ventas": AnimatedReceiptIcon,
-  "/compras": AnimatedCartIcon,
-  "/inventario": AnimatedPackageIcon,
-  "/clientes": AnimatedUsersIcon,
+const NAV_ICONS: Record<string, IconComponent> = {
+  "/inicio": HomeIcon,
+  "/ordenes": KanbanIcon,
+  "/servicios": BriefcaseIcon,
+  "/ventas": ReceiptIcon,
+  "/compras": ShoppingCartPlusIcon,
+  "/inventario": PackageIcon,
+  "/clientes": UsersIcon,
 };
 
 
@@ -96,9 +74,6 @@ const SETTINGS_SECTIONS = [
   { title: "Bitácora",    url: "/ajustes?section=bitacora" },
   { title: "Perfil",      url: "/ajustes?section=perfil" },
 ];
-
-/** Ícono de 18px (alineado con la etiqueta de 14px) en una caja de 20px: el centrado al colapsar no cambia. Trazo 1.5. */
-const SIDEBAR_ICON_BOX = "size-5 items-center justify-center [&_svg]:[stroke-width:1.5]";
 
 /**
  * Misma geometría con el sidebar expandido o colapsado: el icono siempre está a 12px del borde del botón.
@@ -273,8 +248,8 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
               <span className="max-w-40 overflow-hidden whitespace-nowrap transition-[max-width,opacity] duration-200 ease-out group-data-[collapsible=icon]:duration-100 group-data-[collapsible=icon]:max-w-0 group-data-[collapsible=icon]:opacity-0">
                 {label}
               </span>
-              <ArrowDown01Icon
-                strokeWidth={1.75}
+              <ChevronDownIcon
+                size={16}
                 // Fuera del flujo (absolute): así no desplaza al icono cuando el botón se centra al colapsar
                 className={cn(
                   "absolute right-3 top-1/2 size-4 -translate-y-1/2 transition-all duration-200 ease-linear",
@@ -318,17 +293,15 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
 
   /** Enlace simple del menú: ícono animado si existe, o el ícono de activo configurable con su movimiento ligero. */
   const renderLink = (url: string, title: string, active: boolean) => {
-    const Animated = ANIMATED_NAV_ICONS[url];
+    const Icon = NAV_ICONS[url];
     return (
       <SidebarMenuItem>
         {renderButton(
           <>
-            {Animated ? (
-              <HoverIcon icon={Animated} size={18} className={SIDEBAR_ICON_BOX} />
+            {Icon ? (
+              <Icon size={18} fill={active ? "filled" : "outlined"} className="m-px shrink-0" />
             ) : (
-              <NudgeIcon variant="drive">
-                <config.AssetIcon className="m-px size-[18px] shrink-0" strokeWidth={1.5} />
-              </NudgeIcon>
+              <config.AssetIcon size={18} fill={active ? "filled" : "outlined"} className="m-px shrink-0" />
             )}
             <span className="transition-[max-width,opacity] duration-200 ease-out group-data-[collapsible=icon]:duration-100 whitespace-nowrap overflow-hidden max-w-40 group-data-[collapsible=icon]:max-w-0 group-data-[collapsible=icon]:opacity-0">
               {title}
@@ -355,13 +328,13 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
                 render={
                   <button type="button" className={cn(getButtonClass(false), "relative")} aria-label={`Taller ${org?.name ?? ""}. Cambiar de taller`}>
                     <div className="relative m-px flex aspect-square size-[18px] shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
-                      <Settings03Icon className="size-2.5" strokeWidth={1.75} />
+                      <SettingsIcon size={10} />
                     </div>
                     <span className="min-w-0 flex-1 truncate pr-5 text-left font-semibold text-[14px] transition-[max-width,opacity] duration-200 ease-out group-data-[collapsible=icon]:duration-100 whitespace-nowrap overflow-hidden max-w-40 group-data-[collapsible=icon]:max-w-0 group-data-[collapsible=icon]:opacity-0">
                       {org?.name ?? "Autobox"}
                     </span>
-                    <ArrowDown01Icon
-                      strokeWidth={1.75}
+                    <ChevronDownIcon
+                      size={16}
                       className="absolute right-3 top-1/2 size-4 -translate-y-1/2 group-data-[collapsible=icon]:hidden"
                     />
                   </button>
@@ -413,7 +386,7 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
                 active: isHistorialActive,
                 open: historialOpen,
                 onToggle: () => setHistorialOpen((o) => !o),
-                icon: <HoverIcon icon={AnimatedClockIcon} size={18} className={SIDEBAR_ICON_BOX} />,
+                icon: <ClockIcon size={18} fill={isHistorialActive ? "filled" : "outlined"} className="m-px shrink-0" />,
                 items: HISTORIAL_SUB.map((sub) => ({ key: sub.title, url: sub.url, title: sub.title, active: pathname === sub.url, badge: null })),
               })}
               {renderLink("/ventas", "Ventas", pathname === "/ventas")}
@@ -431,7 +404,7 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
                 active: isFinanzasActive,
                 open: finanzasOpen,
                 onToggle: () => setFinanzasOpen((o) => !o),
-                icon: <HoverIcon icon={AnimatedWalletIcon} size={18} className={cn(SIDEBAR_ICON_BOX, "transition-colors", openCashSession ? "text-success-foreground" : "")} />,
+                icon: <WalletIcon size={18} fill={isFinanzasActive ? "filled" : "outlined"} className={cn("m-px shrink-0 transition-colors", openCashSession ? "text-success-foreground" : "")} />,
                 items: FINANZAS_SUB.filter((sub) => isManager || !sub.managerOnly).map((sub) => ({
                   key: sub.title,
                   url: sub.url,
@@ -450,7 +423,7 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
                   setSettingsOpen(opening);
                   if (opening) router.push("/ajustes");
                 },
-                icon: <HoverIcon icon={AnimatedSettingsIcon} size={18} className={SIDEBAR_ICON_BOX} />,
+                icon: <SettingsIcon size={18} fill={isSettingsActive ? "filled" : "outlined"} className="m-px shrink-0" />,
                 items: SETTINGS_SECTIONS.map((item) => ({
                   key: item.title,
                   url: item.url,
@@ -472,7 +445,7 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
             {renderButton(
               <>
                 <div className="relative flex size-5 shrink-0 items-center justify-center">
-                  <Notification03Icon strokeWidth={1.5} className="size-[18px]" />
+                  <BellIcon size={18} />
                   {notificationCount > 0 && (
                     <span className="absolute -right-1.5 -top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-destructive px-1 text-[9px] font-bold leading-none text-white" aria-hidden="true">
                       {notificationCount > 9 ? "9+" : notificationCount}
@@ -494,9 +467,9 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
             {renderButton(
               <>
                 <div className="relative flex size-5 shrink-0 items-center justify-center">
-                  <Sun01Icon strokeWidth={1.5} className={cn("absolute size-[18px] transition-all duration-200", mounted && theme === "light" ? "scale-100 rotate-0" : "scale-0 -rotate-90")} />
-                  <Moon02Icon strokeWidth={1.5} className={cn("absolute size-[18px] transition-all duration-200", mounted && theme === "dark" ? "scale-100 rotate-0" : "scale-0 rotate-90")} />
-                  <ComputerIcon strokeWidth={1.5} className={cn("absolute size-[18px] transition-all duration-200", !mounted || theme === "system" ? "scale-100 rotate-0" : "scale-0 rotate-90")} />
+                  <SunIcon size={18} className={cn("absolute transition-all duration-200", mounted && theme === "light" ? "scale-100 rotate-0" : "scale-0 -rotate-90")} />
+                  <MoonIcon size={18} className={cn("absolute transition-all duration-200", mounted && theme === "dark" ? "scale-100 rotate-0" : "scale-0 rotate-90")} />
+                  <MonitorIcon size={18} className={cn("absolute transition-all duration-200", !mounted || theme === "system" ? "scale-100 rotate-0" : "scale-0 rotate-90")} />
                 </div>
                 <span className="capitalize transition-[max-width,opacity] duration-200 ease-out group-data-[collapsible=icon]:duration-100 whitespace-nowrap overflow-hidden max-w-40 group-data-[collapsible=icon]:max-w-0 group-data-[collapsible=icon]:opacity-0">
                   Modo{" "}{mounted ? (theme === "system" ? "sistema" : theme === "dark" ? "oscuro" : "claro") : "sistema"}
@@ -511,7 +484,7 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
           <SidebarMenuItem>
             {renderButton(
               <>
-                <UserCircleIcon className="m-px size-[18px] shrink-0" strokeWidth={1.5} />
+                <CircleUserIcon size={18} className="m-px shrink-0" />
                 <span className="truncate text-sm font-medium transition-[max-width,opacity] duration-200 ease-out group-data-[collapsible=icon]:duration-100 whitespace-nowrap overflow-hidden max-w-40 group-data-[collapsible=icon]:max-w-0 group-data-[collapsible=icon]:opacity-0">
                   {/* Solo el nombre: si la cuenta guardó el correo como nombre, se corta antes de la arroba */}
                   {(currentUser?.name || currentUser?.email || "Usuario").split("@")[0]}

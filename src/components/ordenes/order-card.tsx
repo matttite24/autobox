@@ -10,7 +10,7 @@ import { BALANCE_TONE_CLASS, getBalanceDisplay } from "@/lib/balance-display";
 import { daysSince, deliveryUrgency, formatDelivery } from "@/lib/format-delivery";
 import { listSymptoms } from "@convex/lib/symptoms";
 import * as money from "@convex/lib/money";
-import { Alert01Icon, Calendar01Icon, Clock01Icon, UserIcon, UserSettings01Icon } from "hugeicons-react";
+import { AlertCircleIcon, CalendarIcon, CalendarXIcon, ClockIcon, UserIcon, UserSettingsIcon } from "@/components/icons";
 
 export type OrderCardOrder = Doc<"work_orders"> & {
   clientName: string;
@@ -116,7 +116,7 @@ export const OrderCard = memo(function OrderCard({
           </Badge>
         </CardAction>
         <CardDescription className="col-span-2 flex items-start gap-1.5 text-xs leading-relaxed">
-          <Alert01Icon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+          <AlertCircleIcon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
           <span className="line-clamp-2">
             {symptoms.total > 0 && symptoms.done === symptoms.total ? "✓ Todos los motivos completados" : symptoms.text || "—"}
           </span>
@@ -136,13 +136,13 @@ export const OrderCard = memo(function OrderCard({
               className={`flex items-center gap-1 ${deliveryTone} ${urgency === "overdue" ? "font-medium" : ""}`}
               title={urgency === "overdue" ? "Entrega vencida" : urgency === "today" ? "Entrega hoy" : "Fecha de entrega"}
             >
-              <Calendar01Icon className="size-3.5" />
+              {urgency === "overdue" ? <CalendarXIcon className="size-3.5" /> : <CalendarIcon className="size-3.5" />}
               {urgency === "overdue" ? `Vencida · ${delivery}` : delivery}
             </span>
           )}
           {order.assignedWorkerData && (
             <span className="flex items-center gap-1">
-              <UserSettings01Icon className="size-3.5" />
+              <UserSettingsIcon className="size-3.5" />
               {order.assignedWorkerData.name}
             </span>
           )}
@@ -151,7 +151,7 @@ export const OrderCard = memo(function OrderCard({
               className={`ml-auto flex items-center gap-1 ${ageDays >= 7 ? "font-medium text-destructive-foreground" : ageDays >= 3 ? "text-warning-foreground" : ""}`}
               title={`Lleva ${ageDays} ${ageDays === 1 ? "día" : "días"} en este estado`}
             >
-              <Clock01Icon className="size-3.5" />
+              <ClockIcon className="size-3.5" />
               {ageDays} d
             </span>
           )}

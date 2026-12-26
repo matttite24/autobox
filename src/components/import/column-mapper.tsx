@@ -1,4 +1,4 @@
-import { ArrowRight01Icon } from "hugeicons-react";
+import { ChevronRightIcon } from "@/components/icons";
 import { SelectField } from "@/components/ui/select-field";
 import type { SourceSheet } from "@/lib/import-file";
 
@@ -36,7 +36,7 @@ export function ColumnMapper<K extends string>({
               />
               {column >= 0 && <p className="mt-1 truncate text-xs text-muted-foreground">Ej: {sample(column) || "vacío"}</p>}
             </div>
-            <ArrowRight01Icon className="size-4 text-muted-foreground" aria-hidden="true" />
+            <ChevronRightIcon className="size-4 text-muted-foreground" aria-hidden="true" />
             <span className="text-sm font-medium">
               {field.label}
               {field.required && <span className="text-destructive-foreground"> *</span>}

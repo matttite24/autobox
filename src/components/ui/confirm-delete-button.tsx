@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
-import { Delete02Icon } from "hugeicons-react";
+import { TrashIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
@@ -10,8 +10,8 @@ import { cn } from "@/lib/utils";
 export function ConfirmDeleteButton({
   onConfirm,
   label,
-  children = <Delete02Icon />,
-  armedChildren = <Delete02Icon />,
+  children = <TrashIcon />,
+  armedChildren = <TrashIcon />,
   className,
   hint = "Toca otra vez para borrar",
   ...props

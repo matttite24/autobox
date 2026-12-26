@@ -39,7 +39,7 @@ import { errorMessage } from "./add-item/use-items-target";
 import type { OrderItem } from "./add-item/types";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@/components/ui/menu";
 import { toastManager } from "@/components/ui/toast";
-import { Alert01Icon, ArrowRight01Icon, Cancel01Icon, Delete02Icon, MoreHorizontalIcon, PencilEdit01Icon, UserIcon } from "hugeicons-react";
+import { AlertCircleIcon, ChevronRightIcon, CloseIcon, TrashIcon, MoreHorizontalIcon, PencilIcon, UserIcon } from "@/components/icons";
 import { OrdenForm } from "@/components/ordenes/orden-form";
 import { PrintTemplateButton } from "@/components/documentos/print-template-button";
 import { useAssetConfig } from "@/hooks/use-asset-config";
@@ -195,12 +195,12 @@ export function CotizacionDetailsDrawer({ order, trigger, onConverted, open: con
 
               <div className="flex items-center gap-1">
                 <Button type="button" variant="ghost" size="icon" aria-label="Editar cotización" title="Editar cotización" className="text-muted-foreground" onClick={edit}>
-                  <PencilEdit01Icon className="size-5" />
+                  <PencilIcon className="size-5" />
                 </Button>
                 <DrawerClose
                   render={<Button type="button" variant="ghost" size="icon" aria-label="Cerrar panel" className="text-muted-foreground" />}
                 >
-                  <Cancel01Icon className="size-5" />
+                  <CloseIcon className="size-5" />
                 </DrawerClose>
               </div>
             </div>
@@ -211,7 +211,7 @@ export function CotizacionDetailsDrawer({ order, trigger, onConverted, open: con
             {(order.symptoms || order.inspection) && (
               <div className="rounded-lg border bg-muted/30 p-3 text-sm">
                 <p className="mb-2 flex items-center gap-1 font-medium">
-                  <Alert01Icon className="h-4 w-4" /> Motivo / descripción
+                  <AlertCircleIcon className="h-4 w-4" /> Motivo / descripción
                 </p>
                 <div className="space-y-1.5 text-muted-foreground">
                   {order.symptoms?.split("\n").map((s, i) => {
@@ -275,7 +275,7 @@ export function CotizacionDetailsDrawer({ order, trigger, onConverted, open: con
                 </MenuTrigger>
                 <MenuPopup align="start" side="top">
                   <MenuItem variant="destructive" onClick={() => setDeleteDialogOpen(true)}>
-                    <Delete02Icon /> Eliminar cotización
+                    <TrashIcon /> Eliminar cotización
                   </MenuItem>
                 </MenuPopup>
               </Menu>}
@@ -283,7 +283,7 @@ export function CotizacionDetailsDrawer({ order, trigger, onConverted, open: con
                 <PrintTemplateButton kind="cotizacion" id={String(order._id)} label="Imprimir" variant="outline" />
               </div>
               <Button type="button" className="gap-1.5" onClick={() => setConvertDialogOpen(true)}>
-                Convertir a ODT <ArrowRight01Icon className="h-4 w-4" />
+                Convertir a ODT <ChevronRightIcon className="h-4 w-4" />
               </Button>
             </FinancialSummaryFooter>
           </DrawerFooter>

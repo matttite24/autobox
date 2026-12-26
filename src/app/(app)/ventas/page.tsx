@@ -22,7 +22,7 @@ import { useStableQuery } from "@/hooks/use-stable-query";
 import { InvoiceStatus } from "@/components/facturacion/invoice-status";
 import { PaginationBar } from "@/components/pagination-bar";
 import { useDebounce } from "@/hooks/use-debounce";
-import { Calendar01Icon, Cancel01Icon, PlusSignIcon, ReceiptDollarIcon } from "hugeicons-react";
+import { CalendarIcon, CloseIcon, PlusIcon, ReceiptIcon } from "@/components/icons";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
@@ -114,7 +114,7 @@ export default function VentasPage() {
                 <PopoverTrigger
                   render={
                     <Button variant={dateRange?.from ? "secondary" : "outline"} size="sm" className="gap-1.5 rounded-full px-3 before:rounded-full" aria-label="Filtrar por fecha">
-                      <Calendar01Icon className="size-4" />
+                      <CalendarIcon className="size-4" />
                       {dateRange?.from ? (
                         <span className="text-xs tabular-nums">
                           {format(dateRange.from, "d MMM", { locale: es })}
@@ -132,7 +132,7 @@ export default function VentasPage() {
               </Popover>
               {dateRange?.from && (
                 <Button type="button" variant="ghost" size="icon-sm" aria-label="Quitar filtro de fecha" className="text-muted-foreground" onClick={() => setDateRange(undefined)}>
-                  <Cancel01Icon className="size-4" />
+                  <CloseIcon className="size-4" />
                 </Button>
               )}
             </div>
@@ -140,7 +140,7 @@ export default function VentasPage() {
         }
         view={
           <Button size="sm" className="shrink-0" onClick={() => setNewFormOpen(true)} aria-label="Nueva venta">
-            <PlusSignIcon className="size-4" />
+            <PlusIcon className="size-4" />
             <span className="hidden sm:inline">Nueva Venta</span>
           </Button>
         }
@@ -265,7 +265,7 @@ export default function VentasPage() {
                           </>
                         ) : (
                           <>
-                            <ReceiptDollarIcon className="size-8 text-muted-foreground/50" />
+                            <ReceiptIcon className="size-8 text-muted-foreground/50" />
                             <p>Aún no hay ventas.</p>
                             <Button variant="outline" size="sm" onClick={() => setNewFormOpen(true)}>Crear la primera venta</Button>
                           </>

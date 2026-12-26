@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { CallIcon, WhatsappIcon } from "hugeicons-react";
+import { PhoneIcon, WhatsappIcon } from "@/components/icons";
 import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { contactLinks } from "@/lib/contact";
@@ -34,7 +34,7 @@ export function ContactActions({ phone, name }: { phone?: string; name: string }
     <>
       {tel && (
         <a href={tel} className={buttonVariants({ variant: "outline", size: "sm" })} aria-label={`Llamar a ${name}`}>
-          <CallIcon className="size-4" aria-hidden="true" /> Llamar
+          <PhoneIcon className="size-4" aria-hidden="true" /> Llamar
         </a>
       )}
       {whatsapp && (

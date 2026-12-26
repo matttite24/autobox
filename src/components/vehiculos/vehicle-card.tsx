@@ -4,7 +4,7 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "@convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@/components/ui/menu";
-import { Delete02Icon, MoreHorizontalIcon, PencilEdit01Icon } from "hugeicons-react";
+import { TrashIcon, MoreHorizontalIcon, PencilIcon } from "@/components/icons";
 import { useAssetConfig } from "@/hooks/use-asset-config";
 import { ORDER_STATUS_ACCENT, ORDER_STATUS_LABELS } from "@/components/ordenes/order-status-badge";
 import { daysSince, formatDelivery } from "@/lib/format-delivery";
@@ -179,11 +179,11 @@ export function VehicleCard({
           </MenuTrigger>
           <MenuPopup align="end" side="top">
             <MenuItem onClick={() => onEdit(vehicle)}>
-              <PencilEdit01Icon /> Editar
+              <PencilIcon /> Editar
             </MenuItem>
             {onDelete && (
               <MenuItem variant="destructive" onClick={() => onDelete(vehicle)}>
-                <Delete02Icon /> Eliminar
+                <TrashIcon /> Eliminar
               </MenuItem>
             )}
           </MenuPopup>

@@ -36,14 +36,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@/components/ui/menu";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Cancel01Icon,
-  CheckmarkCircle01Icon,
-  Delete02Icon,
-  MoreHorizontalIcon,
-  PencilEdit01Icon,
-  UserIcon,
-} from "hugeicons-react";
+import { CloseIcon, CheckCircleIcon, TrashIcon, MoreHorizontalIcon, PencilIcon, UserIcon } from "@/components/icons";
 import { toastManager } from "@/components/ui/toast";
 import { FinancialSummaryFooter } from "@/components/ui/financial-summary-footer";
 import { OrderPaymentsPanel } from "@/components/ordenes/order-payments-drawer";
@@ -185,7 +178,7 @@ export function SaleDetailsDrawer({ sale, open, onOpenChange }: SaleDetailsDrawe
               onStepClick={sale?.status === "Completada" && !isFacturada ? () => setConfirm("reopen") : undefined}
             />
             <DrawerClose render={<Button type="button" variant="ghost" size="icon" aria-label="Cerrar panel" className="text-muted-foreground" />}>
-              <Cancel01Icon className="size-5" />
+              <CloseIcon className="size-5" />
             </DrawerClose>
           </div>
           {sale && (
@@ -198,7 +191,7 @@ export function SaleDetailsDrawer({ sale, open, onOpenChange }: SaleDetailsDrawe
                 <Button type="button" variant="outline" size="xs" className="gap-1.5" onClick={() => setChangingClient(true)} aria-label={`Cambiar cliente: ${sale.clientName}`}>
                   <UserIcon className="size-3.5" />
                   <span className="max-w-48 truncate font-medium text-foreground">{sale.clientName}</span>
-                  <PencilEdit01Icon className="size-3.5" />
+                  <PencilIcon className="size-3.5" />
                 </Button>
               ) : (
                 <span className="flex items-center gap-1">
@@ -326,12 +319,12 @@ export function SaleDetailsDrawer({ sale, open, onOpenChange }: SaleDetailsDrawe
                   <MenuPopup align="start" side="top">
                     {!isCancelled && (
                       <MenuItem onClick={() => setConfirm("cancel")}>
-                        <Cancel01Icon /> Anular venta
+                        <CloseIcon /> Anular venta
                       </MenuItem>
                     )}
                     {canDelete && isManager && (
                       <MenuItem variant="destructive" onClick={() => setConfirm("delete")}>
-                        <Delete02Icon /> Eliminar venta
+                        <TrashIcon /> Eliminar venta
                       </MenuItem>
                     )}
                   </MenuPopup>
@@ -365,7 +358,7 @@ export function SaleDetailsDrawer({ sale, open, onOpenChange }: SaleDetailsDrawe
                   disabled={money.compare(balance, 0) > 0 || items.length === 0}
                   title={money.compare(balance, 0) > 0 ? "Registra el pago completo para completar la venta" : undefined}
                 >
-                  <CheckmarkCircle01Icon className="h-4 w-4" />
+                  <CheckCircleIcon className="h-4 w-4" />
                   Completar →
                 </Button>
               )}

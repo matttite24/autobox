@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft01Icon, ArrowRight01Icon } from "hugeicons-react";
+import { ChevronLeftIcon, ChevronRightIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { usePageSize } from "@/hooks/use-page-size";
@@ -50,7 +50,7 @@ export function PaginationBar({ page, totalPages, onPageChange, total = 0, pageS
 
       <nav aria-label="Paginación" className="ml-auto flex items-center gap-1">
         <Button size="icon-sm" variant="outline" aria-label="Página anterior" disabled={page <= 1} onClick={() => onPageChange(page - 1)}>
-          <ArrowLeft01Icon className="size-4" />
+          <ChevronLeftIcon className="size-4" />
         </Button>
         {pageNumbers(page, pages).map((number, i) =>
           number === null ? (
@@ -71,7 +71,7 @@ export function PaginationBar({ page, totalPages, onPageChange, total = 0, pageS
         )}
         <span className="px-2 text-sm tabular-nums text-muted-foreground sm:hidden">{page} / {pages}</span>
         <Button size="icon-sm" variant="outline" aria-label="Página siguiente" disabled={page >= pages} onClick={() => onPageChange(page + 1)}>
-          <ArrowRight01Icon className="size-4" />
+          <ChevronRightIcon className="size-4" />
         </Button>
       </nav>
     </div>

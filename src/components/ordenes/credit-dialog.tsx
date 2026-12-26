@@ -15,7 +15,7 @@ import {
   AlertDialogPopup,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Calendar01Icon } from "hugeicons-react";
+import { CalendarIcon } from "@/components/icons";
 import * as money from "@convex/lib/money";
 import { creditDay } from "@convex/lib/credit";
 
@@ -80,7 +80,7 @@ export function CreditDialog({
               <PopoverTrigger
                 render={
                   <Button type="button" variant="outline" className="w-full justify-start gap-2 font-normal">
-                    <Calendar01Icon className="size-4 text-muted-foreground" />
+                    <CalendarIcon className="size-4 text-muted-foreground" />
                     {date.toLocaleDateString("es-EC", { weekday: "short", day: "2-digit", month: "short", year: "numeric" })}
                   </Button>
                 }

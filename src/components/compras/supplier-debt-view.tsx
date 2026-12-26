@@ -12,7 +12,7 @@ import { Dialog, DialogClose, DialogFooter, DialogHeader, DialogPanel, DialogPop
 import { toastManager } from "@/components/ui/toast";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 import { emptyPaymentDraft, paymentDraftArgs, paymentDraftInvalid, PaymentMethodFields } from "@/components/compras/payment-method-fields";
-import { ArrowDown01Icon, ArrowRight01Icon } from "hugeicons-react";
+import { ChevronDownIcon, ChevronRightIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { documentLabel } from "@/lib/purchase-document";
 import * as money from "@convex/lib/money";
@@ -128,7 +128,7 @@ export function SupplierDebtView({ debt, search }: { debt: Debt | undefined; sea
             <div key={supplier.supplierId}>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
                 <button type="button" aria-expanded={open} onClick={() => setOpenId(open ? null : supplier.supplierId)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
-                  {open ? <ArrowDown01Icon className="size-4 shrink-0 text-muted-foreground" /> : <ArrowRight01Icon className="size-4 shrink-0 text-muted-foreground" />}
+                  {open ? <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" /> : <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />}
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-semibold">{supplier.supplierName}</span>
                     <span className="block text-xs text-muted-foreground">{supplier.invoices.length} {supplier.invoices.length === 1 ? "factura" : "facturas"} con saldo</span>

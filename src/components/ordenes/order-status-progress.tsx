@@ -1,4 +1,4 @@
-import { Tick02Icon } from "hugeicons-react";
+import { CheckIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { ORDER_STATUS_ACCENT, ORDER_STATUS_LABELS as DEFAULT_LABELS } from "./order-status-badge";
 
@@ -64,7 +64,7 @@ export function OrderStatusProgress({
                 );
                 const content = (
                   <>
-                    {done && <Tick02Icon className="size-3" />}
+                    {done && <CheckIcon className="size-3" />}
                     {active && <span className="size-1.5 rounded-full bg-primary-foreground" />}
                   </>
                 );

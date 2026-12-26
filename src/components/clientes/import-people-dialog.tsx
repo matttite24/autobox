@@ -6,7 +6,7 @@ import { usePeople } from "@/hooks/use-people";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { autoMap, buildPeople, PERSON_FIELDS, type Mapping, type Role } from "@convex/lib/importPeople";
-import { FileDownloadIcon, Upload01Icon } from "hugeicons-react";
+import { FileDownIcon, UploadIcon } from "@/components/icons";
 import { ColumnMapper } from "@/components/import/column-mapper";
 import { FileDrop } from "@/components/import/file-drop";
 import { SelectField } from "@/components/ui/select-field";
@@ -195,7 +195,7 @@ function ImportPeople({ orgId, onClose }: { orgId: Id<"organizations">; onClose:
       <DialogFooter>
         {step === "file" && (
           <Button variant="ghost" className="sm:me-auto" onClick={() => downloadCsvTemplate(TEMPLATE, "plantilla_personas.csv")}>
-            <FileDownloadIcon className="size-4" /> Plantilla de ejemplo
+            <FileDownIcon className="size-4" /> Plantilla de ejemplo
           </Button>
         )}
         {(step === "map" || step === "review") && (
@@ -230,7 +230,7 @@ export function ImportPeopleDialog({ orgId }: { orgId: Id<"organizations"> }) {
       <DialogTrigger
         render={
           <Button variant="outline" size="sm" className="shrink-0 gap-2" aria-label="Importar personas">
-            <Upload01Icon className="size-4" />
+            <UploadIcon className="size-4" />
             <span className="hidden sm:inline">Importar</span>
           </Button>
         }

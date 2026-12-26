@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toastManager } from "@/components/ui/toast";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
-import { UserCircleIcon, Logout01Icon, Mail01Icon, Tick02Icon } from "hugeicons-react";
+import { CircleUserIcon, LogOutIcon, MailIcon, CheckIcon } from "@/components/icons";
 
 type Props = { visible: boolean };
 
@@ -34,12 +34,12 @@ export function PerfilSettingsSection({ visible }: Props) {
       <div className="rounded-xl border bg-card p-6 space-y-4">
         <div className="flex items-center gap-4">
           <div className="flex size-14 items-center justify-center rounded-full bg-primary/10 text-primary">
-            <UserCircleIcon className="size-8" />
+            <CircleUserIcon className="size-8" />
           </div>
           <div className="min-w-0">
             <p className="font-semibold text-base truncate">{displayName}</p>
             <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
-              <Mail01Icon className="size-3.5 shrink-0" />
+              <MailIcon className="size-3.5 shrink-0" />
               <span className="truncate">{email}</span>
             </div>
           </div>
@@ -63,7 +63,7 @@ export function PerfilSettingsSection({ visible }: Props) {
             window.location.assign("/login");
           }}
         >
-          <Logout01Icon className="size-4" />
+          <LogOutIcon className="size-4" />
           Cerrar sesión
         </Button>
       </div>
@@ -97,7 +97,7 @@ function NameForm({ current }: { current: string }) {
       <div className="flex gap-2">
         <Input id="profile-name" autoComplete="name" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
         <Button type="submit" disabled={saving || !changed}>
-          <Tick02Icon className="size-4" />
+          <CheckIcon className="size-4" />
           {saving ? "Guardando..." : "Guardar"}
         </Button>
       </div>

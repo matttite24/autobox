@@ -49,7 +49,7 @@ import { FinancialSummaryFooter } from "@/components/ui/financial-summary-footer
 import { toastManager } from "@/components/ui/toast";
 import { FacturarButton } from "@/components/facturacion/facturar-button";
 import { PrintTemplateButton } from "@/components/documentos/print-template-button";
-import { Cancel01Icon, MoreHorizontalIcon, Delete02Icon, FloppyDiskIcon, Note01Icon, NoteEditIcon, PencilEdit01Icon, PlusSignIcon, UserIcon, UserSettings01Icon, ArrowTurnBackwardIcon } from "hugeicons-react";
+import { CloseIcon, MoreHorizontalIcon, TrashIcon, SaveIcon, StickyNoteIcon, EditIcon, PencilIcon, PlusIcon, UserIcon, UserSettingsIcon, UndoIcon } from "@/components/icons";
 import { InsetPanel } from "@/components/ordenes/inset-panel";
 import { ORDER_STATUS_ACCENT, ORDER_STATUS_ACTION } from "@/components/ordenes/order-status-badge";
 import { OrderStatusProgress } from "./order-status-progress";
@@ -316,7 +316,7 @@ export function OrderDetailsDrawer({
                   />
                 }
               >
-                <Cancel01Icon className="size-5" />
+                <CloseIcon className="size-5" />
               </DrawerClose>
             </div>
           </div>
@@ -367,7 +367,7 @@ export function OrderDetailsDrawer({
                         />
                       }
                     >
-                      <PencilEdit01Icon className="size-5" />
+                      <PencilIcon className="size-5" />
                     </TooltipTrigger>
                     <TooltipPopup>Editar orden</TooltipPopup>
                   </Tooltip>
@@ -536,7 +536,7 @@ export function OrderDetailsDrawer({
               {/* Asignación */}
               <section className="space-y-3">
                 <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  <UserSettings01Icon className="h-3.5 w-3.5" /> Asignación
+                  <UserSettingsIcon className="h-3.5 w-3.5" /> Asignación
                 </p>
                 <OrderAssignment
                   orderId={order._id}
@@ -551,11 +551,11 @@ export function OrderDetailsDrawer({
               <div>
                 <div className="flex items-center justify-between mb-3">
                   <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    <Note01Icon className="h-3.5 w-3.5" /> Motivos de ingreso
+                    <StickyNoteIcon className="h-3.5 w-3.5" /> Motivos de ingreso
                   </p>
                   {order.status !== "Cancelada" && !isAddingSymptom && (
                     <Button type="button" variant="ghost" size="xs" className="text-muted-foreground" onClick={() => setIsAddingSymptom(true)}>
-                      <PlusSignIcon className="h-3.5 w-3.5" /> Añadir
+                      <PlusIcon className="h-3.5 w-3.5" /> Añadir
                     </Button>
                   )}
                 </div>
@@ -627,7 +627,7 @@ export function OrderDetailsDrawer({
                         autoFocus
                       />
                       <Button size="icon" variant="ghost" className="h-8 w-8 shrink-0" onClick={() => { setIsAddingSymptom(false); setNewSymptomText(""); }}>
-                        <Cancel01Icon className="h-4 w-4" />
+                        <CloseIcon className="h-4 w-4" />
                       </Button>
                       <Button size="sm" className="h-8 shrink-0" onClick={handleAddSymptom}>OK</Button>
                     </div>
@@ -639,11 +639,11 @@ export function OrderDetailsDrawer({
               <div className="border-t pt-5">
                 <div className="flex items-center justify-between mb-3">
                   <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    <NoteEditIcon className="h-3.5 w-3.5" /> Inspección inicial
+                    <EditIcon className="h-3.5 w-3.5" /> Inspección inicial
                   </p>
                   {order.status !== "Cancelada" && !isEditingInspection && (
                     <Button type="button" variant="ghost" size="xs" className="text-muted-foreground" onClick={() => { setInspectionText(order.inspection || ""); setIsEditingInspection(true); }}>
-                      <PencilEdit01Icon className="h-3.5 w-3.5" /> Editar
+                      <PencilIcon className="h-3.5 w-3.5" /> Editar
                     </Button>
                   )}
                 </div>
@@ -671,7 +671,7 @@ export function OrderDetailsDrawer({
                           toastManager.add({ type: "error", title: "No se pudo guardar la inspección", description: errorMessage(error, "Inténtalo de nuevo.") });
                         }
                       }}>
-                        <FloppyDiskIcon className="h-3.5 w-3.5" /> Guardar
+                        <SaveIcon className="h-3.5 w-3.5" /> Guardar
                       </Button>
                     </div>
                   </div>
@@ -745,7 +745,7 @@ export function OrderDetailsDrawer({
           <div className="shrink-0 flex flex-wrap items-center gap-x-4 gap-y-1 border-t bg-muted/72 px-4 py-2 text-xs">
             {order.assignedWorkerData && (
               <span className="flex items-center gap-1 text-muted-foreground">
-                <UserSettings01Icon className="h-3.5 w-3.5 shrink-0" />
+                <UserSettingsIcon className="h-3.5 w-3.5 shrink-0" />
                 <span>Técnico:</span>
                 <span className="font-medium text-foreground">{order.assignedWorkerData.name}</span>
               </span>
@@ -784,14 +784,14 @@ export function OrderDetailsDrawer({
               </MenuTrigger>
               <MenuPopup align="start" side="top">
                 {order.status === "Completada" && order.facturacionStatus !== "enviada" && order.facturacionStatus !== "enviando" && (
-                  <MenuItem onClick={() => setReopenOpen(true)}><ArrowTurnBackwardIcon /> Devolver al tablero</MenuItem>
+                  <MenuItem onClick={() => setReopenOpen(true)}><UndoIcon /> Devolver al tablero</MenuItem>
                 )}
                 {(order.status !== "Cancelada" || (isManager && canDelete)) && (
                 <MenuItem variant="destructive" onClick={() => setConfirmOpen(true)}>
                   {order.status === "Cancelada" ? (
-                    <><Delete02Icon /> Eliminar orden</>
+                    <><TrashIcon /> Eliminar orden</>
                   ) : (
-                    <><Cancel01Icon /> Anular orden</>
+                    <><CloseIcon /> Anular orden</>
                   )}
                 </MenuItem>
                 )}

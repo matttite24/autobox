@@ -1,23 +1,17 @@
 "use client";
 
 import { Toast } from "@base-ui/react/toast";
-import {
-  CircleAlertIcon,
-  CircleCheckIcon,
-  InfoIcon,
-  LoaderCircleIcon,
-  TriangleAlertIcon,
-} from "lucide-react";
+import { AlertCircleIcon, CheckCircleIcon, InfoIcon, LoaderIcon, AlertTriangleIcon } from "@/components/icons";
 import type React from "react";
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
 
 const TOAST_ICONS = {
-  error: CircleAlertIcon,
+  error: AlertCircleIcon,
   info: InfoIcon,
-  loading: LoaderCircleIcon,
-  success: CircleCheckIcon,
-  warning: TriangleAlertIcon,
+  loading: LoaderIcon,
+  success: CheckCircleIcon,
+  warning: AlertTriangleIcon,
 } as const;
 
 type SwipeDirection = "up" | "down" | "left" | "right";

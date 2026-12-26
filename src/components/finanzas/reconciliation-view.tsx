@@ -7,7 +7,7 @@ import { format } from "date-fns";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import * as money from "@convex/lib/money";
-import { ArrowLeft01Icon } from "hugeicons-react";
+import { ChevronLeftIcon } from "@/components/icons";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -66,7 +66,7 @@ export function ReconciliationView({ id, onBack }: { id: Id<"bank_reconciliation
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="ghost" size="icon-sm" aria-label="Volver" onClick={onBack}>
-          <ArrowLeft01Icon className="size-4" />
+          <ChevronLeftIcon className="size-4" />
         </Button>
         <h2 className="text-base font-semibold">{monthLabel(data.year, data.month)} · {data.bankName}</h2>
         <Badge variant={closed ? "default" : "outline"}>{data.status}</Badge>

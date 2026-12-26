@@ -16,14 +16,7 @@ import {
   DrawerFooter,
   DrawerClose,
 } from "@/components/ui/drawer";
-import {
-  Cancel01Icon,
-  FolderOpenIcon,
-  PencilEdit01Icon,
-  Tag01Icon,
-  PackageIcon,
-  ContactBookIcon,
-} from "hugeicons-react";
+import { CloseIcon, FolderOpenIcon, PencilIcon, TagIcon, PackageIcon, ContactsIcon, SearchIcon } from "@/components/icons";
 import { Id } from "@convex/_generated/dataModel";
 import type { Doc } from "@convex/_generated/dataModel";
 
@@ -71,7 +64,7 @@ export function CategorySidebar({
                   onChange={(e) => setSupplierSearchTerm(e.target.value)}
                   className="w-full h-9 rounded-lg border border-border bg-background pl-9 pr-3 text-sm text-foreground shadow-sm transition-colors focus:outline-none focus:ring-1 focus:ring-ring"
                 />
-                <svg className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" fill="none" height="24" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" width="24" xmlns="http://www.w3.org/2000/svg"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                <SearchIcon className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
              </div>
           </div>
           
@@ -104,7 +97,7 @@ export function CategorySidebar({
                     : "hover:bg-muted text-muted-foreground hover:text-foreground"
                 )}
               >
-                <ContactBookIcon className="size-4 shrink-0" />
+                <ContactsIcon className="size-4 shrink-0" />
                 {s.name}
               </button>
             ))}
@@ -136,7 +129,7 @@ export function CategorySidebar({
                     : "hover:bg-muted text-muted-foreground hover:text-foreground"
                 )}
               >
-                <ContactBookIcon className="size-4 shrink-0" />
+                <ContactsIcon className="size-4 shrink-0" />
                 <span className="flex-1 truncate leading-none">
                   {supplierFilter !== "all" && selectedSupplier
                     ? selectedSupplier.name
@@ -151,7 +144,7 @@ export function CategorySidebar({
                     className="ml-auto rounded p-0.5 transition-colors hover:bg-foreground/10"
                     aria-label="Quitar filtro de proveedor"
                   >
-                    <Cancel01Icon className="size-3.5" />
+                    <CloseIcon className="size-3.5" />
                   </span>
                 )}
               </button>
@@ -239,7 +232,7 @@ function CategoriesList({
             onClick={() => onSelectCategory(category._id)}
             className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
           >
-            {hasChildren ? <FolderOpenIcon className="size-4 shrink-0" /> : <Tag01Icon className="ml-0.5 size-3.5 shrink-0 opacity-50" />}
+            {hasChildren ? <FolderOpenIcon className="size-4 shrink-0" /> : <TagIcon className="ml-0.5 size-3.5 shrink-0 opacity-50" />}
             <span className="truncate">{category.name}</span>
           </button>
           <div className="pr-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100" onClick={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}>
@@ -248,7 +241,7 @@ function CategoriesList({
               trigger={
                 <Button type="button" variant="ghost" size="icon-sm" className="h-6 w-6" aria-label={`Editar categoría ${category.name}`}
                   onClick={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}>
-                  <PencilEdit01Icon className="size-3.5" />
+                  <PencilIcon className="size-3.5" />
                 </Button>
               }
             />

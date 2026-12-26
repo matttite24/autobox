@@ -3,7 +3,7 @@
 import * as React from "react";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
-import { CalendarIcon } from "lucide-react";
+import { CalendarIcon } from "@/components/icons";
 import { DateRange } from "react-day-picker";
 
 import { cn } from "@/lib/utils";

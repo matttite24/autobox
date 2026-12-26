@@ -11,7 +11,7 @@ import { OrderDetailsDrawer } from "@/components/ordenes/order-details-drawer";
 import { CotizacionDetailsDrawer } from "@/components/ordenes/cotizacion-details-drawer";
 import { type Doc, type Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
-import { Calendar01Icon, Cancel01Icon, FileEditIcon, PlusSignIcon, Task01Icon } from "hugeicons-react";
+import { CalendarIcon, CloseIcon, FilePenIcon, PlusIcon, ClipboardListIcon } from "@/components/icons";
 import { useAssetConfig } from "@/hooks/use-asset-config";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
@@ -169,7 +169,7 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
                 <PopoverTrigger
                   render={
                     <Button variant={dateRange?.from ? "secondary" : "outline"} size="sm" className="gap-1.5 rounded-full px-3 before:rounded-full" aria-label="Filtrar por fecha">
-                      <Calendar01Icon className="size-4" />
+                      <CalendarIcon className="size-4" />
                       {dateRange?.from ? (
                         <span className="text-xs tabular-nums">
                           {format(dateRange.from, "d MMM", { locale: es })}
@@ -187,7 +187,7 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
               </Popover>
               {dateRange?.from && (
                 <Button type="button" variant="ghost" size="icon-sm" aria-label="Quitar filtro de fecha" className="text-muted-foreground" onClick={() => setDateRange(undefined)}>
-                  <Cancel01Icon className="size-4" />
+                  <CloseIcon className="size-4" />
                 </Button>
               )}
             </div>
@@ -196,12 +196,12 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
         view={
           activeTab === "cotizaciones" ? (
             <Button size="sm" className="shrink-0 gap-1.5" onClick={() => setNewCotizacionOpen(true)}>
-              <FileEditIcon className="size-4" />
+              <FilePenIcon className="size-4" />
               <span className="hidden sm:inline">Nueva Cotización</span>
             </Button>
           ) : (
             <Button size="sm" className="shrink-0 gap-1.5" onClick={() => setNewFormOpen(true)}>
-              <PlusSignIcon className="size-4" />
+              <PlusIcon className="size-4" />
               <span className="hidden sm:inline">Nueva Orden</span>
             </Button>
           )
@@ -294,7 +294,7 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
                           </>
                         ) : activeTab === "cotizaciones" ? (
                           <>
-                            <FileEditIcon className="size-8 text-muted-foreground" />
+                            <FilePenIcon className="size-8 text-muted-foreground" />
                             <p>No hay cotizaciones.</p>
                             <Button variant="outline" size="sm" onClick={() => setNewCotizacionOpen(true)}>
                               Crear primera cotización
@@ -302,7 +302,7 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
                           </>
                         ) : (
                           <>
-                            <Task01Icon className="size-8 text-muted-foreground" />
+                            <ClipboardListIcon className="size-8 text-muted-foreground" />
                             <p>No hay órdenes en el historial.</p>
                           </>
                         )}

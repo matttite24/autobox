@@ -3,7 +3,7 @@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@/components/ui/menu";
-import { Clock01Icon, Briefcase01Icon, Delete02Icon, MoreHorizontalIcon, Tag01Icon } from "hugeicons-react";
+import { ClockIcon, BriefcaseIcon, TrashIcon, MoreHorizontalIcon, TagIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import * as money from "@convex/lib/money";
 import type { ServiceDoc } from "./service-form";
@@ -43,7 +43,7 @@ export function ServiceCard({
           )}
           aria-hidden="true"
         >
-          <Briefcase01Icon className="size-5" />
+          <BriefcaseIcon className="size-5" />
         </span>
         <div className="min-w-0 flex-1">
           <h3 className="truncate font-semibold">
@@ -58,7 +58,7 @@ export function ServiceCard({
             </button>
           </h3>
           <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-            {service.billingType === "unit" ? <Tag01Icon className="size-3.5" aria-hidden="true" /> : <Clock01Icon className="size-3.5" aria-hidden="true" />}
+            {service.billingType === "unit" ? <TagIcon className="size-3.5" aria-hidden="true" /> : <ClockIcon className="size-3.5" aria-hidden="true" />}
             {service.billingType === "unit" ? "Por unidad" : "Por hora"}
           </p>
         </div>
@@ -72,7 +72,7 @@ export function ServiceCard({
               <MenuItem onClick={() => onEdit(service)}>Editar</MenuItem>
               {onDelete && (
                 <MenuItem variant="destructive" onClick={() => onDelete(service)}>
-                  <Delete02Icon /> Eliminar
+                  <TrashIcon /> Eliminar
                 </MenuItem>
               )}
             </MenuPopup>

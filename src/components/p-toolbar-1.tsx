@@ -1,12 +1,6 @@
 "use client";
 
-import {
-  AlignCenterIcon,
-  AlignLeftIcon,
-  AlignRightIcon,
-  DollarSignIcon,
-  PercentIcon,
-} from "lucide-react";
+import { AlignHorizontalIcon, AlignLeftIcon, AlignRightIcon, CurrencyDollarIcon, PercentIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -68,7 +62,7 @@ export default function Particle() {
                     />
                   }
                 >
-                  <AlignCenterIcon />
+                  <AlignHorizontalIcon />
                 </ToolbarButton>
               }
             />
@@ -99,7 +93,7 @@ export default function Particle() {
                   aria-label="Format as currency"
                   render={<Button size="icon" variant="ghost" />}
                 >
-                  <DollarSignIcon />
+                  <CurrencyDollarIcon />
                 </ToolbarButton>
               }
             />

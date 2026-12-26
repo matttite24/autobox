@@ -9,7 +9,7 @@ import { ConfirmDeleteButton } from "@/components/ui/confirm-delete-button";
 import { Input } from "@/components/ui/input";
 import { InsetPanel } from "@/components/ordenes/inset-panel";
 import { useDebounce } from "@/hooks/use-debounce";
-import { Cancel01Icon, PlusSignIcon, Search01Icon } from "hugeicons-react";
+import { CloseIcon, PlusIcon, SearchIcon } from "@/components/icons";
 import { ItemKindIcon, type ItemKind } from "./item-kind";
 import { ManualItemForm } from "./manual-item-form";
 import { useAddActions } from "./use-add-actions";
@@ -230,7 +230,7 @@ export function ItemSearchBar({
           </div>
         ) : (
           <span aria-hidden="true" className="flex size-6 items-center justify-center rounded-full border text-muted-foreground">
-            <PlusSignIcon className="size-3.5" />
+            <PlusIcon className="size-3.5" />
           </span>
         )}
       </div>
@@ -244,7 +244,7 @@ export function ItemSearchBar({
       {/* Fija arriba: al desplazar el panel solo se mueve la lista */}
       <div className="sticky top-0 z-20 -mx-6 -mt-2 flex items-center gap-2 bg-popover px-6 py-2">
         <div className="relative min-w-0 flex-1">
-          <Search01Icon className="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
+          <SearchIcon className="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             ref={searchInputRef}
             type="search"
@@ -263,7 +263,7 @@ export function ItemSearchBar({
           />
           {hasText && (
             <Button type="button" variant="ghost" size="icon-xs" aria-label="Limpiar búsqueda" className="absolute right-1.5 top-1/2 z-10 -translate-y-1/2 text-muted-foreground" onClick={clear}>
-              <Cancel01Icon className="size-4" />
+              <CloseIcon className="size-4" />
             </Button>
           )}
         </div>

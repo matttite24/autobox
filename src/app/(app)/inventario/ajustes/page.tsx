@@ -17,7 +17,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { ArrowLeft01Icon, PrinterIcon, TransactionHistoryIcon, ArrowDown01Icon, ArrowUp01Icon } from "hugeicons-react";
+import { ChevronLeftIcon, PrinterIcon, HistoryIcon, ChevronDownIcon, ChevronUpIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
@@ -44,7 +44,7 @@ export default function AjustesInventarioPage() {
           className="gap-2"
           onClick={() => router.push("/inventario")}
         >
-          <ArrowLeft01Icon className="size-4" />
+          <ChevronLeftIcon className="size-4" />
           <span className="hidden sm:inline">Volver al almacén</span>
         </Button>
       </AppHeader>
@@ -81,7 +81,7 @@ export default function AjustesInventarioPage() {
               ) : adjustments.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={8} className="h-40 text-center text-muted-foreground">
-                    <TransactionHistoryIcon className="size-12 mx-auto mb-3 opacity-20" />
+                    <HistoryIcon className="size-12 mx-auto mb-3 opacity-20" />
                     <p>Todavía no hay ajustes registrados.</p>
                     <p className="mt-1 text-xs">Selecciona productos en el almacén y usa &quot;Ajustar inventario&quot;.</p>
                   </TableCell>
@@ -135,7 +135,7 @@ export default function AjustesInventarioPage() {
                             <PrinterIcon className="size-4" />
                           </Button>
                           <span className="flex size-8 items-center justify-center text-muted-foreground" aria-hidden="true">
-                            {expanded ? <ArrowUp01Icon className="size-4" /> : <ArrowDown01Icon className="size-4" />}
+                            {expanded ? <ChevronUpIcon className="size-4" /> : <ChevronDownIcon className="size-4" />}
                           </span>
                         </div>
                       </TableCell>

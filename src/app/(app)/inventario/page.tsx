@@ -28,17 +28,7 @@ import {
   AlertDialogFooter,
   AlertDialogClose,
 } from "@/components/ui/alert-dialog";
-import {
-  Alert01Icon,
-  Cancel01Icon,
-  Delete02Icon,
-  MoreHorizontalIcon,
-  PackageIcon,
-  PencilEdit01Icon,
-  PlusSignIcon,
-  SlidersHorizontalIcon,
-  TransactionHistoryIcon,
-} from "hugeicons-react";
+import { AlertCircleIcon, CloseIcon, TrashIcon, MoreHorizontalIcon, PackageIcon, PencilIcon, PlusIcon, SlidersIcon, HistoryIcon } from "@/components/icons";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useOrg } from "@/components/providers/org-provider";
 import { InventoryForm, type InventoryDoc } from "@/components/inventario/inventory-form";
@@ -221,11 +211,11 @@ export default function InventarioPage() {
         view={
           <>
             <Button variant="outline" size="icon" onClick={() => router.push("/inventario/ajustes")} title="Historial de ajustes" aria-label="Historial de ajustes">
-              <TransactionHistoryIcon className="size-4" />
+              <HistoryIcon className="size-4" />
             </Button>
             <ImportInventoryDialog orgId={orgId} />
             <Button size="sm" className="shrink-0 gap-2" onClick={() => setNewFormOpen(true)} aria-label="Nuevo producto">
-              <PlusSignIcon className="size-4" />
+              <PlusIcon className="size-4" />
               <span className="hidden sm:inline">Nuevo Producto</span>
             </Button>
           </>
@@ -359,7 +349,7 @@ export default function InventarioPage() {
                                 level === "low" && "bg-warning/10 text-warning-foreground",
                               )}
                             >
-                              {level !== "ok" && <Alert01Icon className="size-3.5" aria-hidden="true" />}
+                              {level !== "ok" && <AlertCircleIcon className="size-3.5" aria-hidden="true" />}
                               {item.quantity}
                             </span>
                             <span className="mt-0.5 text-2xs text-muted-foreground">
@@ -373,9 +363,9 @@ export default function InventarioPage() {
                               <MoreHorizontalIcon className="size-4" />
                             </MenuTrigger>
                             <MenuPopup align="end" side="bottom">
-                              <MenuItem onClick={() => setEditing(item)}><PencilEdit01Icon /> Editar</MenuItem>
-                              <MenuItem onClick={() => setAdjustTarget([snapshot(item)])}><SlidersHorizontalIcon /> Ajustar stock</MenuItem>
-                              {isManager && <MenuItem variant="destructive" onClick={() => setToDelete(item)}><Delete02Icon /> Eliminar</MenuItem>}
+                              <MenuItem onClick={() => setEditing(item)}><PencilIcon /> Editar</MenuItem>
+                              <MenuItem onClick={() => setAdjustTarget([snapshot(item)])}><SlidersIcon /> Ajustar stock</MenuItem>
+                              {isManager && <MenuItem variant="destructive" onClick={() => setToDelete(item)}><TrashIcon /> Eliminar</MenuItem>}
                             </MenuPopup>
                           </Menu>
                         </TableCell>
@@ -394,11 +384,11 @@ export default function InventarioPage() {
               <span className="font-semibold">{selected.size}</span> {selected.size === 1 ? "producto seleccionado" : "productos seleccionados"}
             </p>
             <Button variant="ghost" size="sm" className="gap-1.5 text-xs text-muted-foreground" onClick={() => setSelected(new Map())}>
-              <Cancel01Icon className="size-3.5" />
+              <CloseIcon className="size-3.5" />
               Limpiar
             </Button>
             <Button size="sm" className="ml-auto gap-2" onClick={() => setAdjustTarget(Array.from(selected.values()))}>
-              <SlidersHorizontalIcon className="size-4" />
+              <SlidersIcon className="size-4" />
               Ajustar inventario ({selected.size})
             </Button>
           </div>

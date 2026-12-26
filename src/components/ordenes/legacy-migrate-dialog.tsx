@@ -8,7 +8,7 @@ import { usePeople } from "@/hooks/use-people";
 import { api } from "@convex/_generated/api";
 import type { Doc, Id } from "@convex/_generated/dataModel";
 import * as money from "@convex/lib/money";
-import { Add01Icon, Cancel01Icon } from "hugeicons-react";
+import { PlusIcon, CloseIcon } from "@/components/icons";
 import { ClienteForm } from "@/components/clientes/cliente-form";
 import { VehiculoForm } from "@/components/vehiculos/vehiculo-form";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
@@ -112,9 +112,9 @@ function MatchLine({ line, choice, onChange }: { line: Line; choice: Choice; onC
             </Button>
           )}
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="ghost" size="xs" onClick={() => pick({ action: "create", deduct: false })}><Add01Icon className="size-3.5" /> Crear nuevo</Button>
+            <Button type="button" variant="ghost" size="xs" onClick={() => pick({ action: "create", deduct: false })}><PlusIcon className="size-3.5" /> Crear nuevo</Button>
             <Button type="button" variant="ghost" size="xs" onClick={() => pick({ action: "free", deduct: false })}>Línea libre</Button>
-            <Button type="button" variant="ghost" size="xs" onClick={() => pick({ action: "skip", deduct: false })}><Cancel01Icon className="size-3.5" /> No incluir</Button>
+            <Button type="button" variant="ghost" size="xs" onClick={() => pick({ action: "skip", deduct: false })}><CloseIcon className="size-3.5" /> No incluir</Button>
           </div>
         </div>
       )}

@@ -13,7 +13,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { InventoryForm } from "@/components/inventario/inventory-form";
 import { autoCode, CodeInput } from "@/components/compras/code-input";
-import { PlusSignIcon, Search01Icon } from "hugeicons-react";
+import { PlusIcon, SearchIcon } from "@/components/icons";
 import * as money from "@convex/lib/money";
 
 type Purchase = Doc<"purchases">;
@@ -72,7 +72,7 @@ export function PurchaseLinesTable({ purchase, editable, onChange }: { purchase:
                         <ProductPicker orgId={purchase.orgId} linked={Boolean(line.inventoryId)} onPick={(id) => patch(line.id, { inventoryId: id })} />
                         {!line.inventoryId && (
                           <Button type="button" size="xs" variant="outline" onClick={() => setCreating({ line, sku: line.code || autoCode(), open: true })}>
-                            <PlusSignIcon className="size-3.5" />
+                            <PlusIcon className="size-3.5" />
                             Crear producto
                           </Button>
                         )}
@@ -173,7 +173,7 @@ function ProductPicker({ orgId, linked, onPick }: { orgId: Id<"organizations">; 
       <PopoverTrigger
         render={
           <Button type="button" size="xs" variant={linked ? "ghost" : "outline"}>
-            <Search01Icon className="size-3.5" />
+            <SearchIcon className="size-3.5" />
             {linked ? "Cambiar" : "Elegir producto"}
           </Button>
         }

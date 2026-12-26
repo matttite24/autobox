@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Upload01Icon } from "hugeicons-react";
+import { UploadIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
 
 export function FileDrop({ onFile, busy }: { onFile: (file: File) => void; busy: boolean }) {
@@ -30,7 +30,7 @@ export function FileDrop({ onFile, busy }: { onFile: (file: File) => void; busy:
           if (file) onFile(file);
         }}
       >
-        <Upload01Icon className="size-6 text-muted-foreground" aria-hidden="true" />
+        <UploadIcon className="size-6 text-muted-foreground" aria-hidden="true" />
         <span className="text-sm font-medium">{busy ? "Leyendo archivo…" : "Arrastra o elige un archivo"}</span>
         <span className="text-xs text-muted-foreground">Excel (.xlsx) o CSV</span>
       </button>

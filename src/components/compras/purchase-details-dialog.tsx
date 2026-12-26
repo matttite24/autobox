@@ -21,7 +21,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { toastManager } from "@/components/ui/toast";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 import { DOCUMENT_TYPES, type DocumentType } from "@/lib/purchase-document";
-import { PlusSignIcon, Search01Icon, Tick02Icon } from "hugeicons-react";
+import { PlusIcon, SearchIcon, CheckIcon } from "@/components/icons";
 
 const TYPE_ITEMS = DOCUMENT_TYPES.map((type) => ({ value: type, label: type }));
 
@@ -152,12 +152,12 @@ export function PurchaseDetailsDialog({ open, onOpenChange, purchase }: { open: 
               {selected.documentId && <span className="block text-xs text-muted-foreground">RUC/CI: {selected.documentId}</span>}
             </span>
             <span className="hidden text-xs text-muted-foreground sm:block">Cambiar</span>
-            <Tick02Icon className="size-4 shrink-0 text-primary" />
+            <CheckIcon className="size-4 shrink-0 text-primary" />
           </button>
         ) : (
           <div className="space-y-2">
             <div className="relative">
-              <Search01Icon className="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
+              <SearchIcon className="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input id="supplier" autoFocus className="pl-9" placeholder="Buscar proveedor..." value={supplierSearch} onChange={(e) => setSupplierSearch(e.target.value)} />
             </div>
             <div className="max-h-52 space-y-1 overflow-y-auto">
@@ -180,7 +180,7 @@ export function PurchaseDetailsDialog({ open, onOpenChange, purchase }: { open: 
               )}
             </div>
             <Button type="button" variant="outline" size="sm" onClick={() => setCreatingSupplier(true)}>
-              <PlusSignIcon className="size-4" />
+              <PlusIcon className="size-4" />
               Crear proveedor
             </Button>
           </div>

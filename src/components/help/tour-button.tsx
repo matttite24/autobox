@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import type { Driver } from "driver.js";
 import "driver.js/dist/driver.css";
-import { HelpCircleIcon } from "hugeicons-react";
+import { HelpCircleIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import type { TourStep } from "@/lib/tours";
 

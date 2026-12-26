@@ -2,7 +2,7 @@
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { StarIcon } from "hugeicons-react";
+import { StarIcon } from "@/components/icons";
 
 /** Código para un producto que llega sin ninguno. */
 export const autoCode = () => `P-${Date.now().toString(36).toUpperCase().slice(-6)}`;

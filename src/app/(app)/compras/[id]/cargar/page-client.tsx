@@ -23,7 +23,7 @@ import { PurchasePaymentDialog } from "@/components/compras/purchase-payment-dia
 import { emptyPaymentDraft, type PaymentDraft } from "@/components/compras/payment-method-fields";
 import { CodeInput } from "@/components/compras/code-input";
 import { PurchaseHeader } from "@/components/compras/purchase-header";
-import { ArrowLeft01Icon, PackageReceiveIcon } from "hugeicons-react";
+import { ChevronLeftIcon, PackageDownIcon } from "@/components/icons";
 import { allocateInstallments, nextInstallment, planIssue } from "@convex/lib/installments";
 import { isExpenseLine, purchaseTotals } from "@convex/lib/purchaseTax";
 import * as money from "@convex/lib/money";
@@ -37,7 +37,7 @@ const DEFAULT_CATEGORY = "importados";
 
 const back = (id: string) => (
   <Button variant="ghost" size="sm" render={<Link href={`/compras/${id}`} />}>
-    <ArrowLeft01Icon className="size-4" />
+    <ChevronLeftIcon className="size-4" />
     Compra
   </Button>
 );
@@ -162,7 +162,7 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
             {back(purchase._id)}
             <Button size="sm" variant="outline" disabled={cannotLoad} onClick={() => load(false)}>Solo cargar</Button>
             <Button size="sm" variant="success" disabled={cannotLoad} onClick={() => load(true)}>
-              <PackageReceiveIcon className="size-4" />
+              <PackageDownIcon className="size-4" />
               {loading ? "Cargando..." : "Cargar y pagar"}
             </Button>
           </div>

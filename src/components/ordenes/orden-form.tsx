@@ -32,7 +32,7 @@ import { AssignmentFields } from "@/components/ordenes/order-assignment";
 import { cn } from "@/lib/utils";
 import { formatDelivery } from "@/lib/format-delivery";
 import { VEHICLE_COLORS } from "@/lib/vehicle-colors";
-import { Cancel01Icon, PlusSignIcon, Search01Icon, Tick02Icon, UserAdd01Icon } from "hugeicons-react";
+import { CloseIcon, PlusIcon, SearchIcon, CheckIcon, UserPlusIcon } from "@/components/icons";
 
 // ─── Tipos y estado del formulario ─────────────────────────────────────────────
 type NewVehicle = {
@@ -138,7 +138,7 @@ function Section({
             done ? "bg-success text-white" : open ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground",
           )}
         >
-          {done ? <Tick02Icon className="size-3.5" /> : n}
+          {done ? <CheckIcon className="size-3.5" /> : n}
         </span>
         <h3 className="text-sm font-semibold">{title}</h3>
         {!open && locked && hint && <div className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{hint}</div>}
@@ -428,7 +428,7 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
         <DrawerTrigger render={trigger ?? <Button />}>
           {trigger ? undefined : (
             <>
-              <PlusSignIcon className="mr-1.5 h-4 w-4" />
+              <PlusIcon className="mr-1.5 h-4 w-4" />
               Nueva Orden
             </>
           )}
@@ -440,7 +440,7 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
           <div className="flex items-center justify-between gap-3">
             <DrawerTitle className="text-lg">{title}</DrawerTitle>
             <DrawerClose render={<Button type="button" variant="ghost" size="icon" aria-label="Cerrar panel" className="text-muted-foreground" />}>
-              <Cancel01Icon className="size-5" />
+              <CloseIcon className="size-5" />
             </DrawerClose>
           </div>
         </DrawerHeader>
@@ -497,7 +497,7 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
             ) : (
               <div className="space-y-2">
                 <div className="relative">
-                  <Search01Icon className="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
+                  <SearchIcon className="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     ref={searchRef}
                     autoFocus
@@ -568,7 +568,7 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
                   <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed px-3 py-5 text-center">
                     <p className="text-sm text-muted-foreground">No hay clientes con «{term}».</p>
                     <Button type="button" size="sm" className="gap-1.5" onClick={() => setNewClient({ name: clientSearch.trim(), phone: "", email: "" })}>
-                      <UserAdd01Icon className="size-4" />
+                      <UserPlusIcon className="size-4" />
                       Crear cliente
                     </Button>
                   </div>
@@ -659,7 +659,7 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
                   className="gap-1.5"
                   onClick={() => setForm((d) => ({ ...d, isNewVehicle: true, vehicleId: "" }))}
                 >
-                  <PlusSignIcon className="size-4" /> Registrar {asset} nuevo
+                  <PlusIcon className="size-4" /> Registrar {asset} nuevo
                 </Button>
               ) : (
                 <div className="space-y-4 rounded-lg border bg-muted/30 p-3">
@@ -805,7 +805,7 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
                           className="text-muted-foreground"
                           onClick={() => setForm((d) => ({ ...d, reasons: d.reasons.filter((_, i) => i !== index) }))}
                         >
-                          <Cancel01Icon className="size-3.5" />
+                          <CloseIcon className="size-3.5" />
                         </Button>
                       </li>
                     ))}

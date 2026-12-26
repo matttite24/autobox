@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useState, type ComponentType } from "react";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { DashboardSquare01Icon, Menu01Icon } from "hugeicons-react";
+import { LayoutGridIcon, MenuIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
 
 /**
@@ -123,8 +123,8 @@ export function useStoredView(key: string, fallback: ListView = "cards"): [ListV
 export function ViewToggle({ value, onChange }: { value: ListView; onChange: (view: ListView) => void }) {
   return (
     <ToggleGroup value={[value]} onValueChange={(next) => next[0] && onChange(next[0] as ListView)} aria-label="Vista">
-      <ToggleGroupItem variant="outline" value="cards" aria-label="Ver como tarjetas"><DashboardSquare01Icon className="size-4" /></ToggleGroupItem>
-      <ToggleGroupItem variant="outline" value="table" aria-label="Ver como tabla"><Menu01Icon className="size-4" /></ToggleGroupItem>
+      <ToggleGroupItem variant="outline" value="cards" aria-label="Ver como tarjetas"><LayoutGridIcon className="size-4" /></ToggleGroupItem>
+      <ToggleGroupItem variant="outline" value="table" aria-label="Ver como tabla"><MenuIcon className="size-4" /></ToggleGroupItem>
     </ToggleGroup>
   );
 }

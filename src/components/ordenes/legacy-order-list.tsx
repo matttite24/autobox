@@ -7,7 +7,7 @@ import { useQuery } from "convex-helpers/react/cache";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import type { DateRange } from "react-day-picker";
-import { Calendar01Icon, Cancel01Icon } from "hugeicons-react";
+import { CalendarIcon, CloseIcon } from "@/components/icons";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import * as money from "@convex/lib/money";
@@ -126,7 +126,7 @@ export function LegacyOrderList({ origin }: { origin: ReactNode }) {
                 <PopoverTrigger
                   render={
                     <Button variant={dateRange?.from ? "secondary" : "outline"} size="sm" className="gap-1.5 rounded-full px-3 before:rounded-full" aria-label="Filtrar por fecha">
-                      <Calendar01Icon className="size-4" />
+                      <CalendarIcon className="size-4" />
                       {dateRange?.from ? (
                         <span className="text-xs tabular-nums">
                           {format(dateRange.from, "d MMM yyyy", { locale: es })}
@@ -144,7 +144,7 @@ export function LegacyOrderList({ origin }: { origin: ReactNode }) {
               </Popover>
               {dateRange?.from && (
                 <Button type="button" variant="ghost" size="icon-sm" aria-label="Quitar filtro de fecha" className="text-muted-foreground" onClick={() => setDateRange(undefined)}>
-                  <Cancel01Icon className="size-4" />
+                  <CloseIcon className="size-4" />
                 </Button>
               )}
             </div>

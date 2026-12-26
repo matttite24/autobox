@@ -7,7 +7,7 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { NumberInput } from "@/components/ordenes/number-input";
 import { lineTotal } from "@/components/ordenes/add-item/pricing";
 import type { OrderItem } from "@/components/ordenes/add-item/types";
-import { Delete02Icon } from "hugeicons-react";
+import { TrashIcon } from "@/components/icons";
 import * as money from "@convex/lib/money";
 
 /** El ítem tal como está guardado en la orden, con una línea de información pequeña debajo. */
@@ -80,9 +80,9 @@ export function EditorFooter({
             size="sm"
             label="Eliminar ítem"
             onConfirm={onRemove}
-            armedChildren={<><Delete02Icon className="size-4" /> ¿Eliminar?</>}
+            armedChildren={<><TrashIcon className="size-4" /> ¿Eliminar?</>}
           >
-            <Delete02Icon className="size-4" /> Eliminar
+            <TrashIcon className="size-4" /> Eliminar
           </ConfirmDeleteButton>
         )}
         <Button type="button" variant="ghost" size="sm" onClick={onClose}>Cancelar</Button>

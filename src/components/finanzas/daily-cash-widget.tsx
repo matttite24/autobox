@@ -6,7 +6,7 @@ import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import { useOrg } from "@/components/providers/org-provider";
 import { cn } from "@/lib/utils";
-import { ArrowRight01Icon } from "hugeicons-react";
+import { ChevronRightIcon } from "@/components/icons";
 import * as money from "@convex/lib/money";
 
 /**
@@ -68,7 +68,7 @@ export function DailyCashWidget() {
 
       <span className="mt-auto flex items-center gap-1.5 text-xs text-muted-foreground transition-colors group-hover:text-foreground">
         {isOpen ? "Gestionar la caja en Finanzas" : "Abrir la caja en Finanzas"}
-        <ArrowRight01Icon className="size-3.5" aria-hidden="true" />
+        <ChevronRightIcon className="size-3.5" aria-hidden="true" />
       </span>
     </Link>
   );

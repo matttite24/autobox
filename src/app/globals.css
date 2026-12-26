@@ -294,13 +294,6 @@
 }
 
 @layer components {
-  /* Movimiento ligero de íconos sin versión animada (NudgeIcon): solo al pasar el cursor o enfocar */
-  @keyframes icon-drive {
-    0%, 100% { transform: translateX(0); }
-    35% { transform: translateX(2.5px); }
-    65% { transform: translateX(-0.75px); }
-  }
-  [data-nudge="drive"][data-playing] { animation: icon-drive 0.7s ease-in-out; }
 
   .template-editor-content {
     line-height: 1.6;
