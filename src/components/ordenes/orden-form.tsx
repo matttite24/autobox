@@ -5,6 +5,7 @@ import { Dialog, DialogClose, DialogDescription, DialogFooter, DialogHeader, Dia
 import { useEffect, useRef, useState } from "react";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
+import { usePeople } from "@/hooks/use-people";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
@@ -195,9 +196,9 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
   const isCotizacion = kind === "cotizacion";
   const asset = config.assetLabel.toLowerCase();
 
-  // La búsqueda va al servidor: nunca se descarga la lista completa de clientes
+  // Al escribir se carga la lista una vez y se filtra aquí: cada letra no vuelve a leer la base
   const term = useDebounce(clientSearch.trim(), 250);
-  const results = useQuery(api.clients.search, orgId && term ? { orgId, type: "Cliente", query: term } : "skip");
+  const results = usePeople(orgId, { role: "Cliente", term, withPlates: true });
   const matches = (results ?? []).slice(0, 8);
   const vehicles = useQuery(
     api.vehicles.getByClient,

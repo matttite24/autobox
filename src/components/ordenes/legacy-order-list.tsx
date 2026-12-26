@@ -80,7 +80,9 @@ export function LegacyOrderList({ origin }: { origin: ReactNode }) {
   // La búsqueda por texto se resuelve en el servidor: la página pedida y cuántas coinciden
   const wantedKey = JSON.stringify([term, state, from, to, pageSize]);
   const wanted = pageState.key === wantedKey ? pageState.page : 1;
-  const found = useStableQuery(api.legacyOrders.search, orgId && term ? { orgId, term, closed, from, to, page: wanted, size: pageSize } : "skip");
+  // Texto para el que se pidió revisar todo el historial
+  const [deepTerm, setDeepTerm] = useState("");
+  const found = useStableQuery(api.legacyOrders.search, orgId && term ? { orgId, term, closed, from, to, page: wanted, size: pageSize, deep: deepTerm === term } : "skip");
 
   const total = (term ? found?.total : counted) ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
@@ -240,6 +242,11 @@ export function LegacyOrderList({ origin }: { origin: ReactNode }) {
           </Table>
           </div>
         </div>
+        {term && found?.partial && (
+          <Button type="button" variant="ghost" size="sm" className="shrink-0 text-muted-foreground" onClick={() => setDeepTerm(term)}>
+            ¿No está? Buscar en todo el historial
+          </Button>
+        )}
         <div className="shrink-0 border-t bg-background px-6 py-4">
           <PaginationBar page={page} totalPages={totalPages} onPageChange={setPage} total={total} pageSize={20} />
         </div>

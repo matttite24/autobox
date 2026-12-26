@@ -466,3 +466,13 @@ export const unassigned = query({
       .collect();
   },
 });
+
+/** Placa y propietario de cada vehículo, para encontrar a una persona por su placa. */
+export const ownerPlates = query({
+  args: { orgId: v.id("organizations") },
+  handler: async (ctx, { orgId }) => {
+    await requireOrgAccess(ctx, orgId);
+    const vehicles = await ctx.db.query("vehicles").withIndex("by_org", (q) => q.eq("orgId", orgId)).take(8000);
+    return vehicles.flatMap((vehicle) => (vehicle.clientId && vehicle.plate ? [{ clientId: vehicle.clientId, plate: vehicle.plate }] : []));
+  },
+});

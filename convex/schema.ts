@@ -212,7 +212,9 @@ export default defineSchema({
     notes: v.optional(v.string()),
     contract: v.optional(v.string()),
     replacedBy: v.optional(v.number()), // número de la orden nueva que la continúa
+    searchText: v.optional(v.string()), // Palabras sin repetir para el índice de búsqueda
   })
+    .searchIndex("search_text", { searchField: "searchText", filterFields: ["orgId"] })
     .index("by_org_number", ["orgId", "number"])
     .index("by_org_date", ["orgId", "date"])
     .index("by_org_closed_date", ["orgId", "closed", "date"])

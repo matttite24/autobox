@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useMutation } from "convex/react";
-import { useQuery } from "convex-helpers/react/cache";
+import { usePeople } from "@/hooks/use-people";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { autoMap, buildPeople, PERSON_FIELDS, type Mapping, type Role } from "@convex/lib/importPeople";
@@ -29,7 +29,7 @@ const TITLES = { file: "Importar personas", map: "Conciliar columnas", review: "
 type Step = keyof typeof TITLES;
 
 function ImportPeople({ orgId, onClose }: { orgId: Id<"organizations">; onClose: () => void }) {
-  const existing = useQuery(api.clients.get, { orgId });
+  const existing = usePeople(orgId);
   const bulkCreate = useMutation(api.clients.bulkCreate);
 
   const [step, setStep] = useState<Step>("file");

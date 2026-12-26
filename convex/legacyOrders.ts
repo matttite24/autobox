@@ -1,12 +1,15 @@
 /** Órdenes del sistema anterior. Solo se consultan: nada aquí toca stock, caja, numeración ni facturación. */
-import { searchMatcher } from "./lib/searchText";
+import { normalizeSearch, searchMatcher } from "./lib/searchText";
+import { internal } from "./_generated/api";
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, query, type QueryCtx } from "./_generated/server";
+import { internalMutation, mutation, query, type QueryCtx } from "./_generated/server";
 import { requireDocAccess, requireOrgAccess } from "./access";
 import { applyChanges, updateLegacySummary } from "./lib/legacySummary";
 
 const MAX = 6000;
+// Coincidencias que se leen del índice antes de decidir si hay que recorrer todo el historial
+const INDEX_SCAN = 200;
 
 async function requireOwner(ctx: QueryCtx, orgId: Id<"organizations">) {
   const { membership } = await requireOrgAccess(ctx, orgId);
@@ -97,11 +100,32 @@ export const dateVehicles = mutation({
   },
 });
 
-const searchText = (o: Doc<"legacy_orders">) =>
+type Searchable = Pick<Doc<"legacy_orders">, "number" | "customerName" | "vehicleName" | "plate" | "items" | "reason" | "notes">;
+
+const searchText = (o: Searchable) =>
   // Permite buscar por repuesto, servicio o nota sin mandar el detalle completo
   [o.number, o.customerName, o.vehicleName, o.plate, ...o.items.map((i) => i.name), o.reason, o.notes].filter(Boolean).join(" ");
 
-/** Búsqueda por texto: recorre el historial aquí y envía solo la página que se ve. */
+/** Lo que se guarda para el índice: cada palabra una vez y la placa también sin guion. */
+const indexText = (o: Searchable) =>
+  [...new Set(normalizeSearch(`${searchText(o)} ${o.plate.replace(/[^a-zA-Z0-9]/g, "")}`).split(" "))].join(" ");
+
+/** Una sola vez tras publicar: llena el texto de búsqueda de lo ya importado. Se encadena hasta terminar. */
+export const backfillSearchText = internalMutation({
+  args: { cursor: v.optional(v.union(v.string(), v.null())) },
+  handler: async (ctx, args) => {
+    const result = await ctx.db.query("legacy_orders").paginate({ numItems: 200, cursor: args.cursor ?? null });
+    for (const o of result.page) {
+      if (o.searchText === undefined) await ctx.db.patch(o._id, { searchText: indexText(o) });
+    }
+    if (!result.isDone) await ctx.scheduler.runAfter(0, internal.legacyOrders.backfillSearchText, { cursor: result.continueCursor });
+  },
+});
+
+/**
+ * Búsqueda por texto; envía solo la página que se ve. Primero el índice; recorre todo el historial solo si
+ * no encuentra nada o se pide con `deep` (trozos de palabra). `partial` avisa de que pueden faltar.
+ */
 export const search = query({
   args: {
     orgId: v.id("organizations"),
@@ -111,19 +135,35 @@ export const search = query({
     to: v.optional(v.number()),
     page: v.number(),
     size: v.number(),
+    deep: v.optional(v.boolean()),
   },
-  handler: async (ctx, { orgId, term, closed, from, to, page, size }) => {
+  handler: async (ctx, { orgId, term, closed, from, to, page, size, deep }) => {
     await requireOrgAccess(ctx, orgId);
-    const orders = await ctx.db
-      .query("legacy_orders")
-      .withIndex("by_org_date", (q) => q.eq("orgId", orgId).gte("date", from ?? 0).lt("date", to ?? Number.MAX_SAFE_INTEGER))
-      .order("desc")
-      .take(MAX);
     const matches = searchMatcher(term);
-    const found = orders.filter((o) => (closed === undefined || o.closed === closed) && matches(searchText(o), o.plate));
+    const select = (orders: Doc<"legacy_orders">[]) =>
+      orders.filter((o) => (closed === undefined || o.closed === closed) && o.date >= (from ?? 0) && o.date < (to ?? Number.MAX_SAFE_INTEGER) && matches(searchText(o), o.plate));
+    let found: Doc<"legacy_orders">[] = [];
+    if (!deep) {
+      const indexed = await ctx.db
+        .query("legacy_orders")
+        .withSearchIndex("search_text", (q) => q.search("searchText", normalizeSearch(term)).eq("orgId", orgId))
+        .take(INDEX_SCAN);
+      // El índice ordena por parecido; la lista va de la más reciente a la más antigua
+      found = select(indexed).sort((a, b) => b.date - a.date);
+    }
+    const partial = found.length > 0;
+    if (!partial) {
+      found = select(
+        await ctx.db
+          .query("legacy_orders")
+          .withIndex("by_org_date", (q) => q.eq("orgId", orgId).gte("date", from ?? 0).lt("date", to ?? Number.MAX_SAFE_INTEGER))
+          .order("desc")
+          .take(MAX),
+      );
+    }
     const pageSize = Math.min(Math.max(Math.floor(size), 1), 100);
     const skip = (Math.max(Math.floor(page), 1) - 1) * pageSize;
-    return { rows: found.slice(skip, skip + pageSize).map(row), total: found.length };
+    return { rows: found.slice(skip, skip + pageSize).map(row), total: found.length, partial };
   },
 });
 
@@ -197,11 +237,11 @@ export const importBatch = mutation({
       const current = await ctx.db.query("legacy_orders").withIndex("by_org_number", (q) => q.eq("orgId", orgId).eq("number", data.number)).first();
       if (current) {
         const { replacedBy } = current;
-        await ctx.db.replace(current._id, { ...data, orgId, replacedBy });
+        await ctx.db.replace(current._id, { ...data, orgId, replacedBy, searchText: indexText(data) });
         changes.push({ date: current.date, closed: current.closed, by: -1 });
         updated += 1;
       } else {
-        await ctx.db.insert("legacy_orders", { ...data, orgId });
+        await ctx.db.insert("legacy_orders", { ...data, orgId, searchText: indexText(data) });
         created += 1;
       }
       changes.push({ date: data.date, closed: data.closed, by: 1 });

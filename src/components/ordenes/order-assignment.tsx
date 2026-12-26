@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation } from "convex/react";
-import { useQuery } from "convex-helpers/react/cache";
+import { usePeople } from "@/hooks/use-people";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
@@ -74,7 +74,7 @@ export function AssignmentFields({
   disabled?: boolean;
   onChange: (patch: AssignmentPatch) => void;
 }) {
-  const workers = useQuery(api.clients.get, { orgId, type: "Trabajador" });
+  const workers = usePeople(orgId, { role: "Trabajador" });
 
   const date = estimatedDeliveryDate ? new Date(estimatedDeliveryDate) : undefined;
   const savedTime = toTimeInput(estimatedDeliveryDate);

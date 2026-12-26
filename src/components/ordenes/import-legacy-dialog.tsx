@@ -5,6 +5,7 @@ import { useConvex, useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
 import readXlsxFile from "read-excel-file/browser";
 import { Delete02Icon, Upload01Icon } from "hugeicons-react";
+import { usePeople } from "@/hooks/use-people";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { linker, parseLegacyOrders } from "@convex/lib/legacyOrders";
@@ -21,7 +22,7 @@ const BATCH = 100;
 type Parsed = ReturnType<typeof parseLegacyOrders>;
 
 function ImportLegacy({ orgId, hasOrders, onClose }: { orgId: Id<"organizations">; hasOrders: boolean; onClose: () => void }) {
-  const clients = useQuery(api.clients.get, { orgId });
+  const clients = usePeople(orgId);
   const vehicles = useQuery(api.vehicles.get, { orgId });
   // Se pide una sola vez al elegir el archivo: suscribirse releería todo el historial tras cada tanda
   const convex = useConvex();

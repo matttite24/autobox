@@ -1,8 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery } from "convex-helpers/react/cache";
-import { api } from "@convex/_generated/api";
+import { usePeople } from "@/hooks/use-people";
 import type { Id } from "@convex/_generated/dataModel";
 import { useOrg } from "@/components/providers/org-provider";
 import { ClienteForm } from "@/components/clientes/cliente-form";
@@ -29,7 +28,7 @@ export function ClientPicker({ onPick, busy, onCreating }: { onPick: (choice: Cl
   const { orgId } = useOrg();
   const [search, setSearch] = useState("");
   const term = useDebounce(search.trim(), 250);
-  const results = useQuery(api.clients.search, orgId && term ? { orgId, type: "Cliente", query: term } : "skip");
+  const results = usePeople(orgId, { role: "Cliente", term, withPlates: true });
   const matches = term ? (results ?? []).slice(0, 8) : [];
   const [creating, setCreating] = useState(false);
   // Cada alta usa un formulario nuevo, con lo que se había escrito en el buscador

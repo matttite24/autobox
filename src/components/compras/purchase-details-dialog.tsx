@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns";
 import { useMutation } from "convex/react";
-import { useQuery } from "convex-helpers/react/cache";
+import { usePeople } from "@/hooks/use-people";
 import { api } from "@convex/_generated/api";
 import type { Doc, Id } from "@convex/_generated/dataModel";
 import { useOrg } from "@/components/providers/org-provider";
@@ -35,7 +35,7 @@ export function PurchaseDetailsDialog({ open, onOpenChange, purchase }: { open: 
   const createPurchase = useMutation(api.purchases.create);
   const updateDetails = useMutation(api.purchases.updateDetails);
   const isEdit = Boolean(purchase);
-  const suppliers = useQuery(api.clients.get, orgId ? { orgId, type: "Proveedor" } : "skip");
+  const suppliers = usePeople(orgId, { role: "Proveedor" });
 
   const [supplierSearch, setSupplierSearch] = useState("");
   const [supplierId, setSupplierId] = useState<Id<"clients"> | undefined>();

@@ -6,6 +6,7 @@ import { SearchSelect } from "@/components/ui/search-select";
 import { useState, useEffect } from "react";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
+import { usePeople } from "@/hooks/use-people";
 import { api } from "@convex/_generated/api";
 import { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
@@ -142,7 +143,7 @@ export function InventoryForm({
   const updateItem = useMutation(api.inventory.update);
   const categories = useQuery(api.categories.list, orgId ? { orgId } : "skip");
   const orgSettings = useQuery(api.organizations.settings, orgId ? { orgId } : "skip");
-  const supplierList = useQuery(api.clients.get, orgId ? { orgId, type: "Proveedor" } : "skip");
+  const supplierList = usePeople(orgId, { role: "Proveedor" });
 
   const calculatePrice = (cost: number, percentage: number, rounding: string) => {
     const rawPrice = money.markup(cost, percentage);

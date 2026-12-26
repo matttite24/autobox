@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useQuery } from "convex-helpers/react/cache";
+import { usePeople } from "@/hooks/use-people";
 import { api } from "@convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -68,7 +69,7 @@ export function InventoryDetails({
 }) {
   const { orgId } = useOrg();
   const categories = useQuery(api.categories.list, open && orgId ? { orgId } : "skip");
-  const suppliers = useQuery(api.clients.get, open && orgId ? { orgId, type: "Proveedor" } : "skip");
+  const suppliers = usePeople(open && orgId, { role: "Proveedor" });
   const stock = useQuery(api.inventory.lots, open && item ? { id: item._id } : "skip");
   // Otras órdenes en Recepción ya cuentan con este producto aunque todavía no se descuente
   const committed = useQuery(

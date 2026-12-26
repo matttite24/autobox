@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
+import { usePeople } from "@/hooks/use-people";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { useStableQuery } from "@/hooks/use-stable-query";
@@ -30,8 +31,8 @@ export default function PurchaseXmlImportPage() {
   const { orgId } = useOrg();
   const router = useRouter();
   const createPurchase = useMutation(api.purchases.create);
-  const suppliers = useQuery(api.clients.get, orgId ? { orgId, type: "Proveedor" } : "skip");
-  const people = useQuery(api.clients.get, orgId ? { orgId } : "skip");
+  const suppliers = usePeople(orgId, { role: "Proveedor" });
+  const people = usePeople(orgId);
   const addSupplierRole = useMutation(api.clients.addSupplierRole);
   const settings = useQuery(api.organizations.settings, orgId ? { orgId } : "skip");
   const fileInput = useRef<HTMLInputElement>(null);

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
 import type { FunctionReturnType } from "convex/server";
+import { usePeople } from "@/hooks/use-people";
 import { api } from "@convex/_generated/api";
 import type { Doc, Id } from "@convex/_generated/dataModel";
 import * as money from "@convex/lib/money";
@@ -125,7 +126,7 @@ function Wizard({ order, onDone }: { order: Doc<"legacy_orders">; onDone: () => 
   const { orgId } = useOrg();
   const asset = useAssetConfig();
   const data = useQuery(api.legacyMigration.prepare, { id: order._id });
-  const clients = useQuery(api.clients.get, orgId ? { orgId } : "skip");
+  const clients = usePeople(orgId);
   const vehicles = useQuery(api.vehicles.get, orgId ? { orgId } : "skip");
   const migrate = useMutation(api.legacyMigration.migrate);
   const [step, setStep] = useState(0);

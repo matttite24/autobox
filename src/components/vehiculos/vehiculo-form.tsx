@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useMutation } from "convex/react";
-import { useQuery } from "convex-helpers/react/cache";
+import { usePeople } from "@/hooks/use-people";
 import { api } from "@convex/_generated/api";
 import { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
@@ -104,7 +104,7 @@ export function VehiculoForm({ vehicle, trigger, open: openProp, onOpenChange, o
   const ownerOptional = Boolean(vehicle && !vehicle.clientId);
   const plateOptional = Boolean(vehicle && !vehicle.plate);
   const term = useDebounce(clientSearch.trim(), 250);
-  const results = useQuery(api.clients.get, orgId && term ? { orgId, type: "Cliente", searchTerm: term } : "skip");
+  const results = usePeople(orgId, { role: "Cliente", term });
   const matches = (results ?? []).slice(0, 6);
   const [newClient, setNewClient] = useState<{ name: string; phone: string; email: string } | null>(null);
   const [creatingClient, setCreatingClient] = useState(false);

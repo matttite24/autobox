@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { format } from "date-fns";
 import type { DateRange } from "react-day-picker";
+import { usePeople } from "@/hooks/use-people";
 import { api } from "@convex/_generated/api";
 import { type Id } from "@convex/_generated/dataModel";
 import { useOrg } from "@/components/providers/org-provider";
@@ -152,7 +153,7 @@ export default function FinanzasPage() {
   const [selectedSource, setSelectedSource] = useState<string | null>(null);
 
   const banks = useQuery(api.banks.get, orgId ? { orgId } : "skip") as BankItem[] | undefined;
-  const workers = useQuery(api.clients.get, orgId ? { orgId, type: "Trabajador" } : "skip") as
+  const workers = usePeople(orgId, { role: "Trabajador" }) as
     | { _id: string; name: string; employmentStatus?: "Activo" | "Inactivo" }[]
     | undefined;
   const paymentNetworks = useQuery(api.payment_networks.get, orgId ? { orgId } : "skip") as

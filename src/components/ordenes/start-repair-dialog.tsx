@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useQuery } from "convex-helpers/react/cache";
+import { usePeople } from "@/hooks/use-people";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { useOrg } from "@/components/providers/org-provider";
@@ -35,7 +36,7 @@ interface StartRepairDialogProps {
 /** Confirmación de "iniciar reparación": técnico y fecha de entrega opcionales. Compartida por el tablero y el drawer. */
 export function StartRepairDialog({ orderId, open, onOpenChange, onConfirm }: StartRepairDialogProps) {
   const { orgId } = useOrg();
-  const workers = useQuery(api.clients.get, orgId ? { orgId, type: "Trabajador" } : "skip");
+  const workers = usePeople(orgId, { role: "Trabajador" });
   const shortages = useQuery(api.work_orders.stockShortages, open ? { id: orderId } : "skip");
   const hasShortage = (shortages?.length ?? 0) > 0;
   const [workerId, setWorkerId] = useState("");

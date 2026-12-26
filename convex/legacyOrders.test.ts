@@ -104,3 +104,31 @@ test("la lista lee por páginas y el conteo por día sigue a las importaciones",
   await owner.mutation(api.legacyOrders.removeBatch, { orgId });
   expect(await count()).toBe(0);
 });
+
+test("la búsqueda usa el índice y solo recorre todo si no encuentra o se pide", async () => {
+  const t = convexTest(schema, modules);
+  const ids = await t.run(async (ctx) => {
+    const userId = await ctx.db.insert("users", {});
+    const orgId = await ctx.db.insert("organizations", { name: "Uno" });
+    await ctx.db.insert("memberships", { userId, orgId, role: "owner" });
+    return { userId, orgId };
+  });
+  const as = t.withIdentity({ subject: `${ids.userId}|s` });
+  const base = { status: "Listo", closed: true, vehicleName: "", total: 5, paid: 0, items: [] };
+  await as.mutation(api.legacyOrders.importBatch, {
+    orgId: ids.orgId,
+    orders: [
+      { ...base, number: "ODS-1", date: 1, customerName: "José Peña", plate: "PBA-1234", items: [{ kind: "part" as const, name: "Filtro de aire", quantity: 1, unit: "uds", unitPrice: 5 }] },
+      { ...base, number: "ODS-2", date: 2, customerName: "Beto", plate: "", items: [{ kind: "part" as const, name: "Portafiltro", quantity: 1, unit: "uds", unitPrice: 5 }] },
+    ],
+  });
+  const search = async (term: string, deep?: boolean) => {
+    const result = await as.query(api.legacyOrders.search, { orgId: ids.orgId, term, page: 1, size: 20, deep });
+    return { numbers: result.rows.map((row) => row.number), partial: result.partial };
+  };
+  expect(await search("pba1234")).toEqual({ numbers: ["ODS-1"], partial: true });
+  expect(await search("pena")).toEqual({ numbers: ["ODS-1"], partial: true });
+  expect(await search("filtro")).toEqual({ numbers: ["ODS-1"], partial: true });
+  expect(await search("filtro", true)).toEqual({ numbers: ["ODS-2", "ODS-1"], partial: false });
+  expect(await search("tafil")).toEqual({ numbers: ["ODS-2"], partial: false });
+});

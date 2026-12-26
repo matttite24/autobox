@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
+import { usePeople } from "@/hooks/use-people";
 import { api } from "@convex/_generated/api";
 import { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
@@ -91,7 +92,7 @@ export default function InventarioPage() {
   const [adjustTarget, setAdjustTarget] = useState<AdjustableItem[] | null>(null);
 
   const categories = useQuery(api.categories.list, orgId ? { orgId } : "skip");
-  const suppliers = useQuery(api.clients.get, orgId ? { orgId, type: "Proveedor" } : "skip");
+  const suppliers = usePeople(orgId, { role: "Proveedor" });
 
   const isSmartFilter = categoryFilter.startsWith("filter:");
 
