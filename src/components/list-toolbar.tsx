@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ComponentType } from "react";
+import { createContext, useContext, useEffect, useState, type ComponentType } from "react";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { DashboardSquare01Icon, Menu01Icon } from "hugeicons-react";
 import { cn } from "@/lib/utils";
@@ -36,9 +36,13 @@ type ChipsProps<T extends string> = {
   | { mode: "multi"; value: T[]; onChange: (value: T[]) => void }
 );
 
+/** En el panel inferior del teléfono los chips se parten en filas y llevan su título encima. */
+export const FiltersInSheet = createContext(false);
+
 /** Grupo de chips. `single`: una opción activa (incluye «Todos» como opción); `multi`: se pueden combinar. */
 export function FilterChips<T extends string>(props: ChipsProps<T>) {
   const { options, label, caption } = props;
+  const inSheet = useContext(FiltersInSheet);
   const isOn = (value: T) => (props.mode === "multi" ? props.value.includes(value) : props.value === value);
 
   const toggle = (value: T) => {
@@ -52,8 +56,12 @@ export function FilterChips<T extends string>(props: ChipsProps<T>) {
   };
 
   return (
-    <div role="group" aria-label={label} className="flex shrink-0 items-center gap-1.5 md:shrink md:flex-wrap">
-      {caption && <span className="mr-1 shrink-0 text-sm text-muted-foreground max-md:hidden">{caption}</span>}
+    <div role="group" aria-label={label} className={cn("flex items-center gap-1.5", inSheet ? "w-full flex-wrap gap-2" : "shrink-0 md:shrink md:flex-wrap")}>
+      {inSheet ? (
+        <span className="w-full text-sm font-medium">{caption?.replace(/:$/, "") ?? label}</span>
+      ) : (
+        caption && <span className="mr-1 shrink-0 text-sm text-muted-foreground max-md:hidden">{caption}</span>
+      )}
       {options.map((option) => {
         const on = isOn(option.value);
         return (
@@ -64,6 +72,7 @@ export function FilterChips<T extends string>(props: ChipsProps<T>) {
             onClick={() => toggle(option.value)}
             className={cn(
               "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50",
+              inSheet && "py-2",
               on ? "border-foreground bg-foreground text-background" : "bg-card text-muted-foreground hover:text-foreground",
             )}
           >

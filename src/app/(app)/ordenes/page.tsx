@@ -187,6 +187,7 @@ function OrdenesPage() {
           placeholder: "Buscar órdenes...",
         }}
         filtersActive={!!searchTerm.trim()}
+        filtersLabel="Ordenar"
         onClearFilters={() => setSearchTerm("")}
         filters={<div data-tour="ordenar" className="flex shrink-0"><FilterChips label="Ordenar órdenes" caption="Ordenar:" value={sortBy} onChange={setSortBy} options={[...SORT_OPTIONS]} /></div>}
         actions={<TourButton steps={BOARD_TOUR} />}
@@ -199,7 +200,7 @@ function OrdenesPage() {
       >
         <OrdenForm open={isFormOpen} onOpenChange={setIsFormOpen} />
       </AppHeader>
-      <main className="flex-1 px-6 pt-4 pb-0 flex flex-col gap-4 overflow-hidden min-w-0">
+      <main className="flex-1 px-3 sm:px-6 pt-4 pb-0 flex flex-col gap-4 overflow-hidden min-w-0">
         {debouncedSearchTerm.trim() && (
           <p className="text-sm text-muted-foreground">
             El tablero solo muestra órdenes activas.{" "}
@@ -209,10 +210,11 @@ function OrdenesPage() {
           </p>
         )}
         <div className="flex-1 min-w-0 snap-x snap-mandatory overflow-x-auto md:snap-none">
-          <div data-tour="columnas" className="flex gap-4 min-w-max h-full pb-0">
+          <div data-tour="columnas" className="flex gap-4 h-full pb-0">
             {columns.map(({ status, orders: columnOrders, total: columnTotal, due: columnDue, capped }) => {
               return (
-                <div key={status.id} className="flex min-w-[85vw] flex-1 snap-start flex-col gap-3 sm:min-w-[270px]">
+                // En el teléfono, una columna ocupa todo el ancho; en pantallas grandes se reparten por igual, sin que un texto largo las ensanche
+                <div key={status.id} className="flex w-full shrink-0 snap-start flex-col gap-3 sm:w-auto sm:min-w-[270px] sm:flex-1 sm:shrink sm:basis-0">
                   
                   <div className="flex flex-col gap-1.5 pb-2 relative mb-1">
                     <div className="flex items-center justify-between">

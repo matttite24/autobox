@@ -115,10 +115,10 @@ export function LegacyOrderList({ origin }: { origin: ReactNode }) {
         filters={
           <>
             {origin}
-            <div className="w-36 shrink-0">
+            <div className="w-36 shrink-0 max-md:w-full">
               <SelectField label="Estado de la orden" value={state} options={STATES} onChange={setState} />
             </div>
-            <div className="w-44 shrink-0">
+            <div className="w-44 shrink-0 max-md:w-full">
               <SelectField label="Año" value={year} options={[{ value: 0, label: "Todos los años" }, ...years.map((y) => ({ value: y, label: String(y) }))]} onChange={chooseYear} />
             </div>
             <div className="flex shrink-0 items-center gap-1">

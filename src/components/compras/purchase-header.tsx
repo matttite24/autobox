@@ -42,6 +42,7 @@ export function PurchaseHeader({ purchase, actions, taxRate, zeroTaxRate }: { pu
         title={`Compra · ${documentLabel(purchase.documentType, purchase.number)}`}
         mobileTitle="Compra"
         stacked
+        inlineFilters
         actions={actions}
         filters={
           <div className="flex min-w-0 items-center gap-4 text-sm">

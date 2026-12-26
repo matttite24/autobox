@@ -2,8 +2,10 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
+import { Drawer, DrawerClose, DrawerFooter, DrawerHeader, DrawerPanel, DrawerPopup, DrawerTitle } from "@/components/ui/drawer";
+import { FiltersInSheet } from "@/components/list-toolbar";
 import { Button } from "@/components/ui/button";
-import { Cancel01Icon, Search01Icon } from "hugeicons-react";
+import { Cancel01Icon, FilterHorizontalIcon, Search01Icon } from "hugeicons-react";
 import { HoverIcon } from "@/components/icons/hover-icon";
 import { SearchIcon as AnimatedSearchIcon } from "@/components/icons/search";
 import { createPortal } from "react-dom";
@@ -115,7 +117,7 @@ function HeaderSearchField({ value, onChange, placeholder = "Buscar...", fixed =
  * - `filters`: chips (FilterChips); con `onClearFilters` aparece «Limpiar filtros» cuando hay algo aplicado.
  * - `view`: interruptor de vista; `actions` (o `children`): botones de la pantalla.
  * - `toolbar`: pantallas antiguas con su propio buscador; se muestra entre el título y las acciones.
- * En pantallas estrechas los filtros bajan a una fila propia, que se desplaza sin romper el encabezado.
+ * En el teléfono, con `stacked`, los filtros se abren con un botón en un panel inferior (salvo `inlineFilters`).
  */
 export function AppHeader({
   title,
@@ -129,6 +131,8 @@ export function AppHeader({
   children,
   toolbar,
   stacked = false,
+  filtersLabel,
+  inlineFilters,
   className,
 }: {
   title: string;
@@ -144,12 +148,16 @@ export function AppHeader({
   toolbar?: ReactNode;
   /** Dos filas: arriba menú + título + búsqueda (siempre abierta, ancho fijo) + acciones; abajo filtros y `view`. */
   stacked?: boolean;
+  /** Texto del botón que abre los filtros en el teléfono. */
+  filtersLabel?: string;
+  /** Lo que va en `filters` no son filtros (p. ej. datos del proveedor): en el teléfono se queda a la vista. */
+  inlineFilters?: boolean;
   className?: string;
 }) {
   const hasFilters = Boolean(filters);
   if (stacked) {
     return (
-      <StackedHeader title={title} mobileTitle={mobileTitle} filters={filters} filtersActive={filtersActive} onClearFilters={onClearFilters} search={search} view={view} actions={actions} className={className}>
+      <StackedHeader filtersLabel={filtersLabel} inlineFilters={inlineFilters} title={title} mobileTitle={mobileTitle} filters={filters} filtersActive={filtersActive} onClearFilters={onClearFilters} search={search} view={view} actions={actions} className={className}>
         {children}
       </StackedHeader>
     );
@@ -194,10 +202,13 @@ export function AppHeader({
 }
 
 /** Título, búsqueda y acciones van a la barra superior del shell; aquí solo queda la fila de filtros dentro del panel. */
-function StackedHeader({ title, mobileTitle, filters, filtersActive, onClearFilters, search, view, actions, children, className }: Omit<Parameters<typeof AppHeader>[0], "stacked" | "toolbar">) {
+function StackedHeader({ title, mobileTitle, filters, filtersActive, onClearFilters, search, view, actions, children, className, filtersLabel = "Filtros", inlineFilters }: Omit<Parameters<typeof AppHeader>[0], "stacked" | "toolbar">) {
   useTopbarActive();
   const { slot } = useTopbar();
+  const { isMobile } = useSidebar();
+  const [sheetOpen, setSheetOpen] = useState(false);
   const hasFilters = Boolean(filters);
+  const inSheet = isMobile && !inlineFilters;
   return (
     <>
       {slot &&
@@ -218,7 +229,15 @@ function StackedHeader({ title, mobileTitle, filters, filtersActive, onClearFilt
       {(hasFilters || view) && (
         <header className={cn("sticky top-0 z-10 flex shrink-0 items-center gap-3 border-b bg-background px-4 py-3 sm:px-6", className)}>
           <div className="flex min-w-0 flex-1 items-center gap-3 overflow-x-auto max-md:[scrollbar-width:none]">
-            {filters}
+            {!inSheet ? (
+              filters
+            ) : hasFilters ? (
+              <Button type="button" variant="outline" size="sm" className="shrink-0 gap-1.5" aria-haspopup="dialog" onClick={() => setSheetOpen(true)}>
+                <FilterHorizontalIcon className="size-4" />
+                {filtersLabel}
+                {filtersActive && <span className="size-1.5 rounded-full bg-foreground" aria-label="(hay filtros aplicados)" />}
+              </Button>
+            ) : null}
             {filtersActive && onClearFilters && (
               <Button type="button" variant="ghost" size="xs" className="shrink-0 text-muted-foreground" onClick={onClearFilters}>
                 Limpiar filtros
@@ -227,6 +246,28 @@ function StackedHeader({ title, mobileTitle, filters, filtersActive, onClearFilt
           </div>
           {view && <div className="flex shrink-0 items-center gap-2">{view}</div>}
         </header>
+      )}
+      {hasFilters && inSheet && (
+        <Drawer position="bottom" open={sheetOpen} onOpenChange={setSheetOpen}>
+          <DrawerPopup showBar className="max-h-[85dvh]">
+            <DrawerHeader>
+              <DrawerTitle>{filtersLabel}</DrawerTitle>
+            </DrawerHeader>
+            <DrawerPanel>
+              <FiltersInSheet.Provider value={true}>
+                <div className="flex flex-col items-start gap-5">{filters}</div>
+              </FiltersInSheet.Provider>
+            </DrawerPanel>
+            <DrawerFooter>
+              {filtersActive && onClearFilters && (
+                <Button type="button" variant="ghost" onClick={onClearFilters}>
+                  Limpiar filtros
+                </Button>
+              )}
+              <DrawerClose render={<Button type="button" />}>Listo</DrawerClose>
+            </DrawerFooter>
+          </DrawerPopup>
+        </Drawer>
       )}
     </>
   );
