@@ -27,7 +27,8 @@ export function PurchaseItemAdder({ purchase }: { purchase: Purchase }) {
   const [saving, setSaving] = useState(false);
 
   const term = useDebounce(search.trim());
-  const found = useHeavyQuery(api.inventory.searchForOrder, term && !picked ? { orgId: purchase.orgId, term, limit: 6 } : "skip");
+  const [deepTerm, setDeepTerm] = useState("");
+  const found = useHeavyQuery(api.inventory.searchForOrder, term && !picked ? { orgId: purchase.orgId, term, limit: 6, deep: deepTerm === term } : "skip");
   const matches = term && !picked ? ((found?.items ?? []) as Inventory[]) : [];
 
   const reset = () => {
@@ -91,6 +92,13 @@ export function PurchaseItemAdder({ purchase }: { purchase: Purchase }) {
                   </button>
                 </li>
               ))}
+              {found?.partial && (
+                <li>
+                  <Button type="button" variant="ghost" size="sm" className="w-full text-muted-foreground" onClick={() => setDeepTerm(term)}>
+                    ¿No está? Buscar en todo el catálogo
+                  </Button>
+                </li>
+              )}
             </ul>
           )}
         </div>

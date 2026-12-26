@@ -66,9 +66,33 @@ test("con muchas coincidencias la búsqueda lo avisa, y a fondo encuentra tambi�
   expect(await order()).toMatchObject({ partial: true });
   expect(await order(true)).toMatchObject({ partial: false, hasMore: true });
   const list = (deep?: boolean) => as.query(api.inventory.list, { orgId, searchTerm: "filtro", limit: 50, deep });
-  // Con página de 50 no alcanza con el índice y se recorre todo
-  expect(names(await list())).toContain("Portafiltro");
+  // Aunque no llene la página, con coincidencias en el índice no se recorre todo
+  expect(names(await list())).not.toContain("Portafiltro");
+  expect(names(await list(true))).toContain("Portafiltro");
   const small = await as.query(api.inventory.list, { orgId, searchTerm: "filtro", limit: 20 });
   expect(small).toMatchObject({ partial: true, total: 21 });
   expect(await as.query(api.inventory.list, { orgId, searchTerm: "filtro", limit: 20, deep: true })).toMatchObject({ partial: false, total: 22 });
+});
+
+test("la búsqueda de repuestos solo recorre el catálogo si el índice no encuentra nada", async () => {
+  const t = convexTest(schema, modules);
+  const { orgId, userId, categoryId } = await t.run(async (ctx) => {
+    const userId = await ctx.db.insert("users", { name: "Ana" });
+    const orgId = await ctx.db.insert("organizations", { name: "Taller" });
+    await ctx.db.insert("memberships", { userId, orgId, role: "owner" });
+    const categoryId = await ctx.db.insert("categories", { orgId, name: "General" });
+    return { orgId, userId, categoryId };
+  });
+  const as = t.withIdentity({ subject: `${userId}|s` });
+  for (const name of ["Filtro de aire", "Portafiltro"]) {
+    await as.mutation(api.inventory.create, { orgId, categoryId, name, code: name, quantity: 0, salePrice: 1, status: "Activo" });
+  }
+  const search = async (term: string, deep?: boolean) => {
+    const result = await as.query(api.inventory.searchForOrder, { orgId, term, deep });
+    return { names: result.items.map((item) => item.name), partial: result.partial };
+  };
+  // Con una sola coincidencia ya no se lee todo: se avisa y queda el botón de buscar a fondo
+  expect(await search("filtro")).toEqual({ names: ["Filtro de aire"], partial: true });
+  expect(await search("filtro", true)).toEqual({ names: ["Filtro de aire", "Portafiltro"], partial: false });
+  expect(await search("tafil")).toEqual({ names: ["Portafiltro"], partial: false });
 });

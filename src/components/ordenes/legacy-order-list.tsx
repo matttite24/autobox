@@ -45,7 +45,9 @@ export function LegacyOrderList({ origin }: { origin: ReactNode }) {
   const [dateRange, setDateRange] = useState<DateRange | undefined>(undefined);
   const [month, setMonth] = useState(() => new Date());
   const [openId, setOpenId] = useState<Id<"legacy_orders"> | null>(null);
-  const term = useDebounce(search).trim();
+  // Cada búsqueda lee todo el historial: se espera a que se termine de escribir y no se busca con una o dos letras
+  const typed = useDebounce(search, 600).trim();
+  const term = typed.length >= 3 ? typed : "";
   const [pageSize] = usePageSize(20);
   const [pageState, setPageState] = useState({ key: "", page: 1 });
   const summary = useQuery(api.legacyOrders.summary, orgId ? { orgId } : "skip");

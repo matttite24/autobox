@@ -53,7 +53,8 @@ function MatchLine({ line, choice, onChange }: { line: Line; choice: Choice; onC
   const [term, setTerm] = useState("");
   const debounced = useDebounce(term);
   const active = searching && orgId && debounced.trim();
-  const products = useHeavyQuery(api.inventory.searchForOrder, active && line.kind === "part" ? { orgId, term: debounced, limit: 8 } : "skip");
+  const [deepTerm, setDeepTerm] = useState("");
+  const products = useHeavyQuery(api.inventory.searchForOrder, active && line.kind === "part" ? { orgId, term: debounced, limit: 8, deep: deepTerm === debounced } : "skip");
   const services = useStableQuery(api.services.searchActive, active && line.kind === "service" ? { orgId, term: debounced, limit: 8 } : "skip");
   const found: Option[] = !term.trim()
     ? line.suggestions
@@ -104,6 +105,11 @@ function MatchLine({ line, choice, onChange }: { line: Line; choice: Choice; onC
             ))}
           </ul>
           {found.length === 0 && <p className="px-2 text-sm text-muted-foreground">{term.trim() ? "Sin coincidencias." : "No hay nada parecido."}</p>}
+          {line.kind === "part" && term.trim() && products?.partial && (
+            <Button type="button" variant="ghost" size="xs" className="w-full text-muted-foreground" onClick={() => setDeepTerm(debounced)}>
+              ¿No está? Buscar en todo el catálogo
+            </Button>
+          )}
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="ghost" size="xs" onClick={() => pick({ action: "create", deduct: false })}><Add01Icon className="size-3.5" /> Crear nuevo</Button>
             <Button type="button" variant="ghost" size="xs" onClick={() => pick({ action: "free", deduct: false })}>Línea libre</Button>

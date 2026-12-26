@@ -163,7 +163,8 @@ function ProductPicker({ orgId, linked, onPick }: { orgId: Id<"organizations">; 
   const [search, setSearch] = useState("");
   const term = useDebounce(search.trim());
   const recent = useQuery(api.inventory.list, open && !term ? { orgId, limit: 8 } : "skip");
-  const found = useHeavyQuery(api.inventory.searchForOrder, open && term ? { orgId, term, limit: 8 } : "skip");
+  const [deepTerm, setDeepTerm] = useState("");
+  const found = useHeavyQuery(api.inventory.searchForOrder, open && term ? { orgId, term, limit: 8, deep: deepTerm === term } : "skip");
   const matches = (term ? found : recent)?.items ?? [];
   const choose = (id: Id<"inventory"> | undefined) => { onPick(id); setOpen(false); setSearch(""); };
 
@@ -190,6 +191,11 @@ function ProductPicker({ orgId, linked, onPick }: { orgId: Id<"organizations">; 
           ))}
           {matches.length === 0 && <li className="px-2 py-3 text-center text-sm text-muted-foreground">Sin resultados</li>}
         </ul>
+        {term && found?.partial && (
+          <Button type="button" variant="ghost" size="sm" className="mt-1 w-full text-muted-foreground" onClick={() => setDeepTerm(term)}>
+            ¿No está? Buscar en todo el catálogo
+          </Button>
+        )}
         {linked && (
           <Button type="button" variant="ghost" size="sm" className="mt-1 w-full" onClick={() => choose(undefined)}>Quitar el producto</Button>
         )}

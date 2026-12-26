@@ -90,10 +90,10 @@ const INDEX_SCAN = 1000;
 
 /**
  * Productos que cumplen la búsqueda y los filtros (acotado a MAX_LIST); lo comparten `get` y `list`.
- * Con `enough`, una búsqueda que ya llena ese número con el índice de texto no lee el resto del catálogo
+ * Salvo con `deep`, una búsqueda que encuentra algo con el índice de texto no lee el resto del catálogo
  * y lo avisa con `partial` (pueden faltar coincidencias en medio de palabra).
  */
-async function findProducts(ctx: QueryCtx, args: ProductFilters, enough = Infinity): Promise<{ items: Doc<"inventory">[]; partial: boolean }> {
+async function findProducts(ctx: QueryCtx, args: ProductFilters, deep = false): Promise<{ items: Doc<"inventory">[]; partial: boolean }> {
   const { orgId, categoryId, supplierId, filter } = args;
   const term = normalizeSearch(args.searchTerm);
   const now = Date.now();
@@ -117,9 +117,9 @@ async function findProducts(ctx: QueryCtx, args: ProductFilters, enough = Infini
     const items = await ctx.db.query("inventory").withIndex("by_category", (q) => q.eq("orgId", orgId).eq("categoryId", categoryId)).order("desc").take(MAX_LIST);
     return { items: select(items), partial: false };
   }
-  if (term && enough !== Infinity) {
+  if (term && !deep) {
     const found = select(await ctx.db.query("inventory").withSearchIndex("search_text", (q) => q.search("searchText", term).eq("orgId", orgId)).take(INDEX_SCAN));
-    if (found.length >= enough) return { items: found, partial: true };
+    if (found.length > 0) return { items: found, partial: true };
   }
   // El índice solo completa el inicio de las palabras: para trozos y códigos sin guion se recorre todo
   return { items: select(await ctx.db.query("inventory").withIndex("by_org", (q) => q.eq("orgId", orgId)).order("desc").take(MAX_LIST)), partial: false };
@@ -157,7 +157,7 @@ export const list = query({
         return { items: rows.slice(start).map(toClient), hasMore: counter.total > start + cap, total: counter.total, counted: true, partial: false };
       }
     }
-    const { items: all, partial } = await findProducts(ctx, rest, deep ? Infinity : cap);
+    const { items: all, partial } = await findProducts(ctx, rest, deep);
     return { items: all.slice(start, start + cap).map(toClient), hasMore: all.length > start + cap, total: all.length, counted: !plain, partial };
   },
 });
@@ -278,7 +278,7 @@ export const committedInPendingOrders = query({
 /**
  * Búsqueda para añadir productos a una orden o venta.
  * Nivel 1: índice de texto (sin acentos, por palabras y prefijo): lee solo las coincidencias.
- * Nivel 2: si no alcanzan, recorre el catálogo (trozos de palabra, códigos sin guion). Es la parte cara.
+ * Nivel 2: si no hay ninguna (o se pide con `deep`), recorre el catálogo (trozos de palabra, códigos sin guion). Es la parte cara.
  * Devuelve activos, con coincidencia exacta de SKU/código primero.
  */
 export const searchForOrder = query({
@@ -302,7 +302,7 @@ export const searchForOrder = query({
       .take(limit + 80);
     let ordered = rank(indexed);
     // Con una o dos letras no se recorre el catálogo: casi todo coincide
-    const scan = args.deep || (ordered.length <= Math.max(limit, 20) && term.length >= 3);
+    const scan = args.deep || (ordered.length === 0 && term.length >= 3);
     if (scan) {
       ordered = rank(await ctx.db.query("inventory").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).order("desc").take(MAX_LIST));
     }
