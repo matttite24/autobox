@@ -123,7 +123,7 @@ export function PurchaseDetailsDialog({ open, onOpenChange, purchase }: { open: 
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-col">
           <DialogHeader>
             <DialogTitle>{isEdit ? "Editar datos de la compra" : "Nueva compra"}</DialogTitle>
-            <DialogDescription>{isEdit ? "Puedes cambiarlos, también el proveedor, mientras la compra no se haya cargado al inventario." : "Se crea en borrador: el inventario no cambia hasta que cargues la compra."}</DialogDescription>
+            <DialogDescription>{isEdit ? "Puedes cambiarlos, también el proveedor, mientras la compra no se haya cargado al inventario." : "Se crea en borrador: el inventario se actualiza al cargar la compra."}</DialogDescription>
           </DialogHeader>
           <DialogPanel className="grid grid-cols-1 gap-5">
       <section className="space-y-3">

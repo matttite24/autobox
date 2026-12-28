@@ -185,15 +185,15 @@ export function VehiculoForm({ vehicle, trigger, open: openProp, onOpenChange, o
         });
         toastManager.add({ type: "success", title: `${config.assetLabel} actualizado`, description: "Los cambios han sido guardados." });
       } else {
-        if (!orgId) throw new Error("Org ID required");
+        if (!orgId) throw new Error("No hay un taller seleccionado");
         if (!form.clientId) return;
         const id = await createVehicle({ ...payload, clientId: form.clientId, orgId });
         onCreated?.(id);
-        toastManager.add({ type: "success", title: `${config.assetLabel} creado`, description: `El ${config.assetLabel.toLowerCase()} ha sido registrado exitosamente.` });
+        toastManager.add({ type: "success", title: `${config.assetLabel} creado`, description: `El ${config.assetLabel.toLowerCase()} se registró correctamente.` });
       }
       setOpen(false);
     } catch (error) {
-      toastManager.add({ type: "error", title: "No se pudo guardar", description: errorMessage(error, `Hubo un problema al guardar el ${config.assetLabel.toLowerCase()}.`) });
+      toastManager.add({ type: "error", title: "No se pudo guardar", description: errorMessage(error, `Ocurrió un error al guardar el ${config.assetLabel.toLowerCase()}.`) });
     } finally {
       setSubmitting(false);
     }

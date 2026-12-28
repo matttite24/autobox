@@ -126,7 +126,7 @@ test("armado: fecha de Ecuador, rebajas en porcentaje, consumidor final y pagos"
   expect(payload.cliente.tipo_identificacion).toBe("04");
   expect(payload.pagos[0].forma_pago).toBe("20");
   expect(() => armarFactura({ ...base, pagos: [] })).toThrow("sumar el total");
-  expect(() => armarFactura({ ...base, lineas: [{ description: "x", quantity: 1, unitPrice: 60, total: 60 }], pagos: [{ method: "Efectivo", amount: 69 }] })).toThrow("identificar al cliente");
+  expect(() => armarFactura({ ...base, lineas: [{ description: "x", quantity: 1, unitPrice: 60, total: 60 }], pagos: [{ method: "Efectivo", amount: 69 }] })).toThrow("se requiere la cédula o RUC");
 });
 
 async function autorizada(cliente?: string) {

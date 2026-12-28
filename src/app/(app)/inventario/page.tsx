@@ -395,7 +395,7 @@ export default function InventarioPage() {
         )}
         {result?.partial && (
           <Button type="button" variant="ghost" size="sm" className="shrink-0 text-muted-foreground" onClick={() => setDeepTerm(debouncedSearchTerm)}>
-            ¿No está? Buscar en todo el catálogo
+            Buscar en todo el catálogo
           </Button>
         )}
         <div className="border-t bg-background px-6 py-4 shrink-0">

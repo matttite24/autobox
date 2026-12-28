@@ -105,7 +105,7 @@ export const guardarCreacion = internalMutation({
     // La clave de acceso lleva el RUC emisor (dígitos 11 al 23): delata un token pegado en la cuenta equivocada
     const emisor = texto(d.clave_acceso)?.slice(10, 23);
     const cuenta = await ctx.db.get(factura.cuentaId);
-    if (emisor?.length === 13 && cuenta && emisor !== cuenta.ruc) avisos.push(`ALERTA: salió con el RUC ${emisor}, no con el de «${cuenta.nombre}».`);
+    if (emisor?.length === 13 && cuenta && emisor !== cuenta.ruc) avisos.push(`ALERTA: se emitió con el RUC ${emisor}, no con el de «${cuenta.nombre}».`);
     await cambiar(ctx, id, {
       estado: "PENDIENTE",
       apiId: Number(d.id),

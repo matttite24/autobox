@@ -108,7 +108,7 @@ export function ServiceForm({ service, trigger, open: openProp, onOpenChange, cu
         await updateService({ id: service._id, ...payload });
         toastManager.add({ type: "success", title: "Actualizado", description: "El servicio fue modificado." });
       } else {
-        if (!orgId) throw new Error("No organization selected");
+        if (!orgId) throw new Error("No hay un taller seleccionado");
         await createService({ orgId, ...payload });
         toastManager.add({ type: "success", title: "Creado", description: "El servicio fue registrado." });
       }

@@ -312,7 +312,7 @@ export function ItemSearchBar({
           )}
           {hasText && !pending && partial && (
             <Button type="button" variant="ghost" size="sm" className="w-full text-muted-foreground" onClick={() => setDeepTerm(term)}>
-              ¿No está? Buscar en todo el catálogo
+              Buscar en todo el catálogo
             </Button>
           )}
 

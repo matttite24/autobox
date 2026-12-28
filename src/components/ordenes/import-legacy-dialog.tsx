@@ -113,14 +113,14 @@ function ImportLegacy({ orgId, hasOrders, onClose }: { orgId: Id<"organizations"
                 items={[
                   ["Órdenes", linked.length],
                   ["Ya importadas", updates],
-                  ["Sin cliente enlazado", linked.filter((l) => !l.hasClient).length],
-                  ["Sin vehículo enlazado", linked.filter((l) => !l.hasVehicle).length],
+                  ["Sin cliente vinculado", linked.filter((l) => !l.hasClient).length],
+                  ["Sin vehículo vinculado", linked.filter((l) => !l.hasVehicle).length],
                 ]}
               />
               <p>
                 {range[0]} a {range.at(-1)} · Total {money.format(money.sum(parsed.orders.map((o) => o.total)))} · Pagado {money.format(money.sum(parsed.orders.map((o) => o.paid)))}
               </p>
-              <p className="text-muted-foreground">Solo para consulta: no mueve stock ni caja. Las no enlazadas entran con el nombre y la placa del archivo.</p>
+              <p className="text-muted-foreground">Solo para consulta: no mueve stock ni caja. Las no vinculadas se registran con el nombre y la placa del archivo.</p>
               {parsed.problems.length > 0 && (
                 <Alert variant="warning">
                   <AlertDescription>

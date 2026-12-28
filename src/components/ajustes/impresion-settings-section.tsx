@@ -32,7 +32,7 @@ export function ImpresionSettingsSection({ visible }: { visible: boolean }) {
       await navigator.clipboard.writeText(target);
       toastManager.add({ type: "success", title: "Copiado" });
     } catch {
-      toastManager.add({ type: "error", title: "No se pudo copiar", description: "Selecciona el texto y cópialo a mano." });
+      toastManager.add({ type: "error", title: "No se pudo copiar", description: "Selecciona el texto y cópialo manualmente." });
     }
   };
 

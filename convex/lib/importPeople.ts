@@ -76,7 +76,7 @@ export function buildPeople(
       documentId = restoreZero("documentId", documentId);
       phone = restoreZero("phone", phone);
     }
-    if (isDamagedNumber(documentId)) errors.push("CI/RUC dañado: formatea la columna como texto");
+    if (isDamagedNumber(documentId)) errors.push("CI/RUC alterado: define la columna como texto");
     if (documentId) {
       if (seen.has(documentId)) errors.push("CI/RUC repetido en el archivo");
       seen.add(documentId);

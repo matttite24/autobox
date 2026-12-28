@@ -37,7 +37,7 @@ export function CountelsegSettings({ orgId }: { orgId: Id<"organizations"> }) {
         )}
       </div>
 
-      {cuentas.length === 0 && editando !== "nueva" && <p className="text-sm text-muted-foreground">Sin cuentas todavía.</p>}
+      {cuentas.length === 0 && editando !== "nueva" && <p className="text-sm text-muted-foreground">No hay cuentas registradas.</p>}
 
       {cuentas.map((cuenta) =>
         editando === cuenta._id ? (

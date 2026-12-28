@@ -45,7 +45,7 @@ export const get = query({
       .first();
     const assetLabel = settings?.assetConfig?.assetLabel ?? "Vehículo";
 
-    // ── 1. Caja abierta sin cerrar (abierta en un día anterior) ──────────────
+    // ── 1. Caja pendiente de cierre (abierta en un día anterior) ──────────────
     const startOfToday = ecuadorDayStart(Date.now());
 
     const openSessions = await ctx.db
@@ -61,7 +61,7 @@ export const get = query({
           id: `caja-${session._id}`,
           kind: "caja_abierta",
           severity: "error",
-          title: "Caja abierta sin cerrar",
+          title: "Caja pendiente de cierre",
           description: `La sesión de caja lleva abierta desde ${new Date(session.openedAt).toLocaleDateString("es-EC", { weekday: "long", day: "numeric", month: "short" })}.`,
           href: "/caja",
           triggeredAt: session.openedAt,

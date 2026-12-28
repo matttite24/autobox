@@ -214,7 +214,7 @@ export function NotificationsSheet({
                 <CheckCircleIcon className="size-7 text-success-foreground" />
               </div>
               <div className="space-y-1">
-                <p className="text-sm font-semibold">Todo en orden</p>
+                <p className="text-sm font-semibold">Sin alertas</p>
                 <p className="text-xs text-muted-foreground">
                   No hay alertas pendientes en este momento.
                 </p>

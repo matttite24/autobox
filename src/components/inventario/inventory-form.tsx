@@ -230,7 +230,7 @@ export function InventoryForm({
         await updateItem({ id: item!._id, ...rest });
         toastManager.add({ type: "success", title: "Actualizado", description: "El producto ha sido modificado." });
       } else {
-        if (!orgId) throw new Error("No organization selected");
+        if (!orgId) throw new Error("No hay un taller seleccionado");
         const id = await createItem({ ...dataToSave, orgId });
         onCreated?.(id);
         toastManager.add({ type: "success", title: "Creado", description: "El producto ha sido registrado." });

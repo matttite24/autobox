@@ -32,6 +32,6 @@ export function ActivityRows({ rows }: { rows: Row[] }) {
 export function DocumentActivity({ orgId, refId }: { orgId: Id<"organizations">; refId: string }) {
   const rows = useQuery(api.activity.forDocument, { orgId, refId });
   if (rows === undefined) return <Skeleton className="h-16 w-full" />;
-  if (rows.length === 0) return <p className="py-4 text-center text-sm text-muted-foreground">Sin movimientos anotados.</p>;
+  if (rows.length === 0) return <p className="py-4 text-center text-sm text-muted-foreground">Sin actividad registrada.</p>;
   return <ActivityRows rows={rows} />;
 }

@@ -370,7 +370,7 @@ export const descartar = mutation({
     const { doc, access } = await requireDocAccess(ctx, "countelseg_credit_notes", id);
     if (access.membership.role !== "owner") throw new ConvexError("Solo el propietario puede hacer esto.");
     if (doc.estado !== "INCIERTA" && doc.estado !== "ERROR") throw new ConvexError("Solo se descarta una nota que requiere revisión.");
-    if (nota.trim().length < 3) throw new ConvexError("Escribe qué revisaste.");
+    if (nota.trim().length < 3) throw new ConvexError("Describe la verificación realizada.");
     await ctx.db.patch(id, {
       estado: "RECHAZADA",
       mensaje: `Descartada: ${nota.trim()}`,

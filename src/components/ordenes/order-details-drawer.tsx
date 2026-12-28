@@ -851,7 +851,7 @@ export function OrderDetailsDrawer({
                         try {
                           if (order.status === "Cancelada") {
                             await removeWorkOrder({ id: order._id });
-                            toastManager.add({ type: "success", title: "Orden eliminada", description: "La orden ha sido borrada exitosamente." });
+                            toastManager.add({ type: "success", title: "Orden eliminada", description: "La orden se eliminó correctamente." });
                             setMainOpen(false);
                           } else {
                             await updateStatus({ id: order._id, status: "Cancelada" });
@@ -879,7 +879,7 @@ export function OrderDetailsDrawer({
                 onClick={async () => {
                   try {
                     await updateStatus({ id: order._id, status: "Entregado" });
-                    toastManager.add({ type: "success", title: "La orden volvió al tablero", description: "La encuentras en el Tablero, en «Entregado»." });
+                    toastManager.add({ type: "success", title: "La orden volvió al tablero", description: "Disponible en Tablero → Entregado." });
                     setMainOpen(false);
                   } catch (error) {
                     toastManager.add({ type: "error", title: "No se pudo devolver", description: errorMessage(error, "Inténtalo de nuevo.") });

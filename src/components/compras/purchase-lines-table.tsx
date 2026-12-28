@@ -227,7 +227,7 @@ function ProductPicker({ orgId, linked, onPick }: { orgId: Id<"organizations">; 
         </ul>
         {term && found?.partial && (
           <Button type="button" variant="ghost" size="sm" className="mt-1 w-full text-muted-foreground" onClick={() => setDeepTerm(term)}>
-            ¿No está? Buscar en todo el catálogo
+            Buscar en todo el catálogo
           </Button>
         )}
         {linked && (

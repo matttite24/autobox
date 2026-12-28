@@ -80,7 +80,7 @@ export function InvoiceCard({ factura, isOwner }: { factura: Invoice; isOwner: b
             </div>
           )}
           <div className="flex gap-2">
-            <Input aria-label="Qué revisaste" placeholder="Si no vale: qué revisaste" value={nota} onChange={(e) => setNota(e.target.value)} />
+            <Input aria-label="Detalle de la verificación" placeholder="Detalle de la verificación" value={nota} onChange={(e) => setNota(e.target.value)} />
             <Button size="sm" variant="outline" disabled={busy || nota.trim().length < 3} onClick={() => run(() => descartar({ id: factura._id, nota }))}>Descartar</Button>
           </div>
         </div>

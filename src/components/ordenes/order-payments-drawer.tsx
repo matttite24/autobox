@@ -132,7 +132,7 @@ export function OrderPaymentsPanel({ entityId, entityType = "order", payments, s
       } else {
         await removeOrderPayment({ id: entityId as Id<"work_orders">, paymentId });
       }
-      toastManager.add({ type: "success", title: "Pago eliminado", description: "El pago fue removido exitosamente." });
+      toastManager.add({ type: "success", title: "Pago eliminado", description: "El pago se eliminó correctamente." });
     } catch (error) {
       toastManager.add({ type: "error", title: "No se pudo eliminar el pago", description: errorMessage(error, "Inténtalo de nuevo.") });
     }

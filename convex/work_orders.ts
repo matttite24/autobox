@@ -530,7 +530,7 @@ export const updateStatus = mutation({
     if (args.status === "Cancelada" && order.status !== "Cancelada") {
       const paid = money.sum((order.payments ?? []).map((payment) => payment.amount));
       if (money.compare(paid, 0) > 0) {
-        pending.push({ kind: "dato", text: `Anulada con cobros por ${money.format(paid)}: la devolución se hace a mano y se registra en Finanzas` });
+        pending.push({ kind: "dato", text: `Anulada con cobros por ${money.format(paid)}: registra la devolución en Caja o Bancos` });
       }
       if (order.facturacionStatus === "enviada" || order.facturacionStatus === "enviando") {
         pending.push({ kind: "dato", text: "Anulada estando facturada: falta anular la factura en el SRI o emitir una nota de crédito" });
@@ -723,7 +723,7 @@ export const updateMileage = mutation({
   },
   handler: async (ctx, args) => {
     const { doc: order } = await requireDocAccess(ctx, "work_orders", args.id);
-    if (!order) throw new ConvexError("Order not found");
+    if (!order) throw new ConvexError("Orden no encontrada");
 
     const orderUpdates: VehicleUpdate = {};
     if (args.mileage !== undefined) orderUpdates.mileage = args.mileage;
@@ -827,7 +827,7 @@ export const removePayment = mutation({
   handler: async (ctx, args) => {
     const { doc: order, access } = await requireDocAccess(ctx, "work_orders", args.id);
     if (order.status === "Cancelada") {
-      throw new ConvexError("La orden está anulada: sus cobros quedan como constancia. Registra la devolución en Finanzas.");
+      throw new ConvexError("La orden está anulada: sus cobros quedan como constancia. Registra la devolución en Caja o Bancos.");
     }
     const previous = order.payments ?? [];
     const payment = previous.find((item) => item.id === args.paymentId);

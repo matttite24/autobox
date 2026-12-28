@@ -673,7 +673,7 @@ async function revertReceipt(
   await checkStock(ctx, purchase.orgId, [], lines);
   await removePurchaseLots(ctx, purchase._id as Id<"purchases">);
   for (const item of lines) {
-    await moveStock(ctx, item.inventoryId, -item.quantity, purchaseOrigin(purchase, "Reversa de la recepción"));
+    await moveStock(ctx, item.inventoryId, -item.quantity, purchaseOrigin(purchase, "Reversión de la recepción"));
     await trimLots(ctx, item.inventoryId);
   }
 }

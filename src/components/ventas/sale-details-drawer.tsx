@@ -156,7 +156,7 @@ export function SaleDetailsDrawer({ sale, open, onOpenChange }: SaleDetailsDrawe
 
   // Lo que queda por hacer a mano al anular, y lo que sigue pendiente después
   const pending = [
-    pagado > 0 ? `Devuelve ${money.format(pagado)} al cliente y registra la salida en Caja diaria o Bancos. El dinero no se mueve solo.` : null,
+    pagado > 0 ? `Devuelve ${money.format(pagado)} al cliente y registra la salida en Caja diaria o Bancos. El sistema no registra la devolución automáticamente.` : null,
     isFacturada ? "Anula la factura en el SRI o emite una nota de crédito: sigue vigente." : null,
   ].filter((text): text is string => text !== null);
 
@@ -398,7 +398,7 @@ export function SaleDetailsDrawer({ sale, open, onOpenChange }: SaleDetailsDrawe
                   try {
                     if (confirm === "delete") {
                       await removeSale({ id: sale._id });
-                      toastManager.add({ type: "success", title: "Venta eliminada", description: "La venta ha sido borrada exitosamente." });
+                      toastManager.add({ type: "success", title: "Venta eliminada", description: "La venta se eliminó correctamente." });
                       handleOpenChange(false);
                     } else if (confirm === "reopen") {
                       await updateStatus({ id: sale._id, status: "Pendiente" });

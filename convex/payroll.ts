@@ -416,7 +416,7 @@ export const payPayment = mutation({
         amount: payment.netAmount,
         grossAmount: payment.netAmount,
         netAmount: payment.netAmount,
-        description: `Pago nómina - ${payment.workerName} - ${run.name}`,
+        description: `Pago de nómina - ${payment.workerName} - ${run.name}`,
         source: "Nómina",
         sourceModule: "nomina",
         sourceId: String(payment._id),

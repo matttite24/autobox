@@ -46,7 +46,7 @@ export function SaleForm({ open, onOpenChange, onSaleCreated }: { open: boolean;
       <DrawerPopup variant="inset" className={creatingClient ? "pointer-events-none !opacity-0" : ""}>
         <DrawerHeader>
           <DrawerTitle>Nueva venta</DrawerTitle>
-          <DrawerDescription>¿A nombre de quién?</DrawerDescription>
+          <DrawerDescription>Cliente de la venta</DrawerDescription>
         </DrawerHeader>
         <DrawerPanel>
           <ClientPicker onPick={create} busy={busy} onCreating={setCreatingClient} />

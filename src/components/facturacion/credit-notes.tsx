@@ -78,7 +78,7 @@ export function CreditNotes({ invoiceId, isOwner }: { invoiceId: Id<"countelseg_
           {nota.porRevisar && (
             <Alert variant="warning">
               <AlertTriangleIcon />
-              <AlertTitle>Revisa stock y dinero</AlertTitle>
+              <AlertTitle>Revisar inventario y pagos</AlertTitle>
               <AlertDescription>La devolución no se ha registrado en Autobox.</AlertDescription>
               <AlertAction>
                 <Button size="sm" variant="outline" onClick={() => setRevisandoId(nota._id)}>Revisar</Button>
@@ -97,7 +97,7 @@ export function CreditNotes({ invoiceId, isOwner }: { invoiceId: Id<"countelseg_
           )}
           {isOwner && (nota.estado === "INCIERTA" || nota.estado === "ERROR") && (
             <div className="flex gap-2">
-              <Input aria-label="Qué revisaste" placeholder="Si no vale: qué revisaste" value={revision} onChange={(e) => setRevision(e.target.value)} />
+              <Input aria-label="Detalle de la verificación" placeholder="Detalle de la verificación" value={revision} onChange={(e) => setRevision(e.target.value)} />
               <Button size="sm" variant="outline" disabled={busy || revision.trim().length < 3} onClick={() => run(() => descartar({ id: nota._id, nota: revision }))}>Descartar</Button>
             </div>
           )}
@@ -150,7 +150,7 @@ export function CreditNotes({ invoiceId, isOwner }: { invoiceId: Id<"countelseg_
         <AlertDialogPopup>
           <AlertDialogHeader>
             <AlertDialogTitle>Revisa la devolución</AlertDialogTitle>
-            <AlertDialogDescription>La nota de crédito no devuelve stock ni dinero. Regístralo tú.</AlertDialogDescription>
+            <AlertDialogDescription>La nota de crédito no ajusta inventario ni devuelve dinero. Regístralos manualmente.</AlertDialogDescription>
           </AlertDialogHeader>
           <div className="space-y-3 px-6 pb-4 text-sm">
             <ul className="space-y-1 rounded-lg border p-3">

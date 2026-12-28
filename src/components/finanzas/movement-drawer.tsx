@@ -202,7 +202,7 @@ function MovementForm({ scope, cashOpen, onClose }: Omit<Props, "open">) {
               select("worker", "Trabajador", workerId, [{ value: "", label: "Selecciona trabajador" }, ...(workers ?? []).filter((w) => w.employmentStatus === "Activo").map((w) => ({ value: w._id, label: w.name }))], (next) => {
                 setWorkerId(next);
                 const name = workers?.find((w) => w._id === next)?.name;
-                if (name && !description.trim()) setDescription(`Anticipo sueldo - ${name}`);
+                if (name && !description.trim()) setDescription(`Anticipo de sueldo - ${name}`);
               })}
             <div className="space-y-2">
               <Label htmlFor="amount">Monto</Label>

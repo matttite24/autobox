@@ -21,7 +21,7 @@ test("concilia cabeceras con otros nombres, une apellidos y recupera ceros", () 
     { defaultRole: "Cliente", fixZeros: true, existing: [{ name: "Ana vieja", documentId: "0912345678" }] },
   );
   expect(ok).toMatchObject({ errors: [], duplicateOf: "Ana vieja", data: { name: "Ana Pérez", documentId: "0912345678", phone: "0991234567", type: "Cliente" } });
-  expect(bad.errors).toEqual(["Falta el nombre", "CI/RUC dañado: formatea la columna como texto"]);
+  expect(bad.errors).toEqual(["Falta el nombre", "CI/RUC alterado: define la columna como texto"]);
   expect(repeated.errors).toEqual(["CI/RUC repetido en el archivo"]);
 });
 

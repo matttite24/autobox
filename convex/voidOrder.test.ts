@@ -39,7 +39,7 @@ test("anular una orden cobrada deja constancia y no toca el dinero", async () =>
   await as.mutation(api.work_orders.updateStatus, { id, status: "Cancelada" });
 
   expect(await confirmed(t)).toHaveLength(1);
-  expect(await events(t)).toContain("Anulada con cobros por $115.00: la devolución se hace a mano y se registra en Finanzas");
+  expect(await events(t)).toContain("Anulada con cobros por $115.00: registra la devolución en Caja o Bancos");
   await expect(as.mutation(api.work_orders.removePayment, { id, paymentId: "p" })).rejects.toThrow("constancia");
   await expect(as.mutation(api.work_orders.remove, { id })).rejects.toThrow("constancia");
   expect(await confirmed(t)).toHaveLength(1);

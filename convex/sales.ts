@@ -299,7 +299,7 @@ export const removePayment = mutation({
   handler: async (ctx, args) => {
     const { doc: sale, access } = await requireDocAccess(ctx, "sales", args.id);
     if (sale.status === "Cancelada") {
-      throw new ConvexError("Venta anulada: sus pagos quedan como constancia. Registra la devolución en Finanzas.");
+      throw new ConvexError("Venta anulada: sus pagos quedan como constancia. Registra la devolución en Caja o Bancos.");
     }
     const previous = sale.payments ?? [];
     const payment = previous.find((item) => item.id === args.paymentId);

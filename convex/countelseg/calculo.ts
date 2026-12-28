@@ -66,7 +66,7 @@ export function armarFactura(datos: {
   const documento = datos.cliente?.documentId?.trim() ?? "";
   const consumidorFinal = !documento || /^9{13}$/.test(documento);
   if (consumidorFinal && total > LIMITE_CONSUMIDOR_FINAL) {
-    throw new Error(`Sobre $${LIMITE_CONSUMIDOR_FINAL} hay que identificar al cliente: agrega su cédula o RUC.`);
+    throw new Error(`Para montos superiores a $${LIMITE_CONSUMIDOR_FINAL} se requiere la cédula o RUC del cliente.`);
   }
   if (!consumidorFinal && /^\d+$/.test(documento) && documento.length !== 10 && documento.length !== 13) {
     throw new Error("La cédula debe tener 10 dígitos y el RUC 13.");

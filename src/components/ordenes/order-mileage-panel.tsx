@@ -52,7 +52,7 @@ export function OrderMileagePanel({ orderId, currentMileage, nextMileage, disabl
 
     try {
       await updateMileage({ id: orderId, mileage: parsedCurrent, nextMileage: parsedNext });
-      toastManager.add({ type: "success", title: "Actualizado", description: "Kilometraje guardado exitosamente." });
+      toastManager.add({ type: "success", title: "Actualizado", description: "Kilometraje guardado correctamente." });
       setIsEditingCurrent(false);
     } catch (error) {
       toastManager.add({ type: "error", title: "No se pudo actualizar el kilometraje", description: errorMessage(error, "Inténtalo de nuevo.") });

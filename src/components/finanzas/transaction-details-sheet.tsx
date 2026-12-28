@@ -1,6 +1,6 @@
 "use client";
 
-import { formatDay, formatDayTime } from "@/lib/format-day";
+import { formatDayTime } from "@/lib/format-day";
 import { useOrg } from "@/components/providers/org-provider";
 import Link from "next/link";
 import { useMutation, useQuery } from "convex/react";
@@ -55,6 +55,9 @@ type TransactionDetailsSheetProps = {
   onOpenChange: (open: boolean) => void;
 };
 
+/** El botón dice a qué documento lleva. */
+const DOCUMENT_LINK: Partial<Record<string, string>> = { ordenes: "Ver orden", ventas: "Ver venta", compras: "Ver compra" };
+
 function formatMoney(value: number) {
   return money.format(value);
 }
@@ -74,79 +77,46 @@ export function TransactionDetailsSheet({
       <SheetPopup side="right" className="sm:max-w-md">
         {transaction ? (
           <>
+            {/* Cada dato aparece una sola vez: qué fue y cuándo, cuánto, quién y por dónde */}
             <SheetHeader>
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant="secondary">{transaction.kind}</Badge>
-                  <Badge variant="outline">{transaction.reversed ? "Anulado" : transaction.status}</Badge>
-                  <span className="rounded-full px-2 py-0.5 text-xs font-medium bg-muted">
-                    {transaction.method}
-                    {transaction.bankName ? ` · ${transaction.bankName}` : ""}
-                  </span>
-                </div>
-                <SheetTitle>{transaction.description}</SheetTitle>
-                <SheetDescription>
-                  {transaction.source} · {formatDayTime(transaction.confirmedAt)}
-                </SheetDescription>
-              </div>
+              <SheetTitle>{transaction.description}</SheetTitle>
+              <SheetDescription>
+                {/* En un movimiento de documento el título ya dice de dónde viene */}
+                {!DOCUMENT_LINK[transaction.sourceModule ?? "manual"] && `${transaction.source} · `}
+                {formatDayTime(transaction.confirmedAt)}
+              </SheetDescription>
             </SheetHeader>
 
-            <SheetPanel className="space-y-6">
-              <div className="grid gap-3 rounded-2xl border bg-muted/20 p-4">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-sm text-muted-foreground">Monto</span>
-                  <span className="text-xl font-semibold">
-                    {transaction.flow === "Ingreso" ? "+" : "-"}
-                    {formatMoney(transaction.amount)}
-                  </span>
-                </div>
+            <SheetPanel className="space-y-5">
+              <div className="rounded-2xl border bg-muted/20 p-4 text-center">
+                <p className="text-sm text-muted-foreground">{transaction.flow === "Ingreso" ? "Ingreso" : "Egreso"}</p>
+                <p className={cn("text-3xl font-semibold tabular-nums", transaction.reversed && "line-through", transaction.flow === "Ingreso" ? "text-success-foreground" : "text-destructive-foreground")}>
+                  {transaction.flow === "Ingreso" ? "+" : "-"}
+                  {formatMoney(transaction.amount)}
+                </p>
+                {(transaction.reversed || transaction.reversal || transaction.status === "Anulada") && (
+                  <Badge variant="error" className="mt-2">{transaction.reversal ? "Anulación" : "Anulado"}</Badge>
+                )}
+              </div>
+
+              <div className="divide-y rounded-2xl border px-4">
+                {detail?.party && <Row label={detail.party.label} value={detail.party.name} />}
+                <Row label="Forma de pago" value={transaction.method} />
+                {transaction.bankName && <Row label="Cuenta" value={[transaction.bankName, transaction.bankAccountNumber].filter(Boolean).join(" · ")} />}
                 {transaction.method === "Tarjeta" || transaction.kind === "Liquidación" ? (
                   <>
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-sm text-muted-foreground">Red de cobro</span>
-                      <span className="text-sm font-medium">{transaction.paymentNetworkName ?? "Sin red"}</span>
-                    </div>
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-sm text-muted-foreground">Bruto</span>
-                      <span className="text-sm font-medium">{formatMoney(transaction.grossAmount ?? transaction.amount)}</span>
-                    </div>
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-sm text-muted-foreground">Comisión</span>
-                      <span className="text-sm font-medium">
-                        {formatMoney(transaction.commissionAmount ?? 0)}
-                        {transaction.commissionRate !== undefined ? ` (${transaction.commissionRate.toFixed(2)}%)` : ""}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-sm text-muted-foreground">Neto</span>
-                      <span className="text-sm font-medium">{formatMoney(transaction.netAmount ?? transaction.amount)}</span>
-                    </div>
+                    <Row label="Red de cobro" value={transaction.paymentNetworkName ?? "Sin red"} />
+                    <Row label="Bruto" value={formatMoney(transaction.grossAmount ?? transaction.amount)} />
+                    <Row label="Comisión" value={`${formatMoney(transaction.commissionAmount ?? 0)}${transaction.commissionRate !== undefined ? ` (${transaction.commissionRate.toFixed(2)}%)` : ""}`} />
+                    <Row label="Neto" value={formatMoney(transaction.netAmount ?? transaction.amount)} />
                   </>
                 ) : null}
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-sm text-muted-foreground">Naturaleza</span>
-                  <span className="text-sm font-medium">{transaction.flow}</span>
-                </div>
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-sm text-muted-foreground">Origen</span>
-                  <span className="text-sm font-medium">
-                    {transaction.source}
-                  </span>
-                </div>
-                {detail?.party && <Row label={detail.party.label} value={detail.party.name} />}
-                {transaction.bankName && <Row label="Banco" value={[transaction.bankName, transaction.bankAccountNumber].filter(Boolean).join(" · ")} />}
                 {reference ? <Row label="Comprobante" value={reference} /> : expectsReference && detail !== undefined ? <Row label="Comprobante" value="Sin registrar" /> : null}
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-sm text-muted-foreground">Fecha</span>
-                  <span className="text-sm font-medium">
-                    {formatDay(transaction.confirmedAt)}
-                  </span>
-                </div>
               </div>
 
               {sourceHref(transaction) && (
                 <Link href={sourceHref(transaction)!} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "w-full")}>
-                  Ver documento origen
+                  {DOCUMENT_LINK[transaction.sourceModule ?? "manual"] ?? "Ver documento"}
                 </Link>
               )}
             </SheetPanel>
@@ -170,7 +140,7 @@ export function TransactionDetailsSheet({
 
 function Row({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex items-start justify-between gap-3">
+    <div className="flex items-start justify-between gap-3 py-3">
       <span className="shrink-0 text-sm text-muted-foreground">{label}</span>
       <span className="min-w-0 break-words text-right text-sm font-medium">{value}</span>
     </div>
@@ -216,7 +186,7 @@ function ReversalButton({ transactionId }: { transactionId: string }) {
   return (
     <ConfirmDeleteButton
       label="Anular movimiento"
-      hint="Toca otra vez para anular"
+      hint="Pulsa de nuevo para anular"
       variant="destructive"
       size="default"
       className="text-white hover:text-white"

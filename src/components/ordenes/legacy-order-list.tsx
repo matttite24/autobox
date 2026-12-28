@@ -244,7 +244,7 @@ export function LegacyOrderList({ origin }: { origin: ReactNode }) {
         </div>
         {term && found?.partial && (
           <Button type="button" variant="ghost" size="sm" className="shrink-0 text-muted-foreground" onClick={() => setDeepTerm(term)}>
-            ¿No está? Buscar en todo el historial
+            Buscar en todo el historial
           </Button>
         )}
         <div className="shrink-0 border-t bg-background px-6 py-4">

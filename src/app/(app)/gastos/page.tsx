@@ -255,7 +255,7 @@ export default function GastosPage() {
                           <ConfirmDeleteButton
                             size="xs"
                             label={`Anular el gasto ${expense.description}`}
-                            hint="Toca otra vez para anular"
+                            hint="Pulsa de nuevo para anular"
                             armedChildren="Confirmar"
                             onConfirm={() => remove(expense.id)}
                           >

@@ -78,7 +78,7 @@ export function CategoryForm({
         });
         toastManager.add({ type: "success", title: "Actualizado", description: "La categoría ha sido modificada." });
       } else {
-        if (!orgId) throw new Error("No organization selected");
+        if (!orgId) throw new Error("No hay un taller seleccionado");
         await createCategory({ 
           orgId, 
           name, 

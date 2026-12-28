@@ -306,7 +306,7 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
                 </TableBody>
               </Table>
             </div>
-            <p className="text-xs text-muted-foreground">Lo que completas aquí se guarda. El inventario cambia recién al cargar.</p>
+            <p className="text-xs text-muted-foreground">Los cambios se guardan automáticamente. El inventario se actualiza al cargar la compra.</p>
           </>
         )}
       </main>

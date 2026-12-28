@@ -145,7 +145,7 @@ export const updateCurrent = mutation({
           .withIndex("by_user", (q) => q.eq("userId", userId))
           .first();
       
-    if (!membership) throw new ConvexError("No organization found");
+    if (!membership) throw new ConvexError("No se encontró el taller");
     
     // Sin orgId (flujo de registro) solo se renombra un taller propio, nunca uno al que se fue invitado.
     const canEdit = targetOrgId

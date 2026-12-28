@@ -393,11 +393,11 @@ export default function NominaPage() {
                       <Button size="sm" variant="outline" onClick={() => openPayment(payment)}>Abrir</Button>
                       {details.run.status === "Confirmado" && payment.status === "Confirmado" && <Button size="sm" onClick={() => setPayingPaymentId(String(payment._id))}>Pagar</Button>}
                       {details.run.status === "Confirmado" && payment.status === "Pagado" && (
-                        <ConfirmDeleteButton label="Revertir pago" hint="Toca otra vez para revertir" variant="outline" size="sm" armedChildren="Confirmar" onConfirm={() => runAction(() => undoPaidPayment({ paymentId: payment._id }), "Pago revertido")}>
+                        <ConfirmDeleteButton label="Revertir pago" hint="Pulsa de nuevo para revertir" variant="outline" size="sm" armedChildren="Confirmar" onConfirm={() => runAction(() => undoPaidPayment({ paymentId: payment._id }), "Pago revertido")}>
                           Revertir
                         </ConfirmDeleteButton>
                       )}
-                      {details.run.status === "Borrador" && <ConfirmDeleteButton label={`Quitar a ${payment.workerName}`} hint="Toca otra vez para quitar" size="icon" onConfirm={() => runAction(() => removePayment({ paymentId: payment._id }), "Trabajador quitado")} />}
+                      {details.run.status === "Borrador" && <ConfirmDeleteButton label={`Quitar a ${payment.workerName}`} hint="Pulsa de nuevo para quitar" size="icon" onConfirm={() => runAction(() => removePayment({ paymentId: payment._id }), "Trabajador quitado")} />}
                     </div>
                   </div>
                 ))}

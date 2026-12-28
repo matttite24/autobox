@@ -185,7 +185,7 @@ export default function PurchaseClientPage() {
             ) : (
               <PurchaseLinesTable purchase={purchase} editable={isDraft} onChange={(next) => saveItems(next, "No se pudo cambiar la línea")} />
             )}
-            {isDraft && <p className="mt-4 text-xs text-muted-foreground">Borrador: el inventario no cambia hasta que cargues la compra.</p>}
+            {isDraft && <p className="mt-4 text-xs text-muted-foreground">Borrador: el inventario se actualiza al cargar la compra.</p>}
           </section>
 
           {/* 3 · Totales y pagos */}

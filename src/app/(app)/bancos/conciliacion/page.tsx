@@ -36,7 +36,7 @@ export default function ConciliacionPage() {
           <ReconciliationView id={selected} onBack={() => setSelected(null)} />
         ) : rows === undefined ? null : rows.length === 0 ? (
           <p className="py-16 text-center text-sm text-muted-foreground">
-            Todavía no hay conciliaciones. Crea una con tu estado de cuenta a la mano.
+            Todavía no hay conciliaciones. Crea una a partir del estado de cuenta.
           </p>
         ) : (
           <div className="rounded-xl border bg-background">

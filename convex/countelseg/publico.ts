@@ -50,7 +50,7 @@ export const guardarCuenta = mutation({
     await requireOwner(ctx, args.orgId);
     const nombre = args.nombre.trim();
     const ruc = args.ruc.trim();
-    if (nombre.length < 2 || nombre.length > 40 || nombre.includes("·")) throw new ConvexError("Ponle a la cuenta un nombre corto (2 a 40 caracteres).");
+    if (nombre.length < 2 || nombre.length > 40 || nombre.includes("·")) throw new ConvexError("Escribe un nombre corto para la cuenta (2 a 40 caracteres).");
     if (!/^\d{13}$/.test(ruc)) throw new ConvexError("El RUC tiene 13 dígitos.");
     if (!/^\d{3}$/.test(args.establecimiento) || !/^\d{3}$/.test(args.puntoEmision)) {
       throw new ConvexError("El establecimiento y el punto de emisión tienen 3 dígitos.");
@@ -180,7 +180,7 @@ export const emitir = mutation({
         referencia,
       });
     } catch (error) {
-      throw new ConvexError(error instanceof Error ? error.message : "No se pudo armar la factura.");
+      throw new ConvexError(error instanceof Error ? error.message : "No se pudo generar la factura.");
     }
 
     const now = Date.now();
@@ -276,7 +276,7 @@ export const descartar = mutation({
     const { doc } = await requireDocAccess(ctx, "countelseg_invoices", id);
     const { userId } = await requireOwner(ctx, doc.orgId);
     if (doc.estado !== "INCIERTA" && doc.estado !== "ERROR") throw new ConvexError("Solo se descarta una factura que requiere revisión.");
-    if (nota.trim().length < 3) throw new ConvexError("Escribe qué revisaste.");
+    if (nota.trim().length < 3) throw new ConvexError("Describe la verificación realizada.");
     await ctx.db.patch(id, {
       estado: "RECHAZADA",
       mensaje: `Descartada: ${nota.trim()}`,

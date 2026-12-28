@@ -130,7 +130,7 @@ export default function CajaPage() {
     setCloseCashDrawer(false);
     setCounted("");
     setClosingNotes("");
-    toastManager.add({ type: "success", title: "Caja cerrada", description: "La encuentras en Caja diaria → Cierres." });
+    toastManager.add({ type: "success", title: "Caja cerrada", description: "Disponible en Caja diaria → Cierres." });
   };
 
   return (
@@ -295,13 +295,13 @@ export default function CajaPage() {
           <DrawerHeader>
             <DrawerTitle>Cerrar caja diaria</DrawerTitle>
             <DrawerDescription>
-              Cuenta el efectivo y escribe cuánto hay.
+              Ingresa el efectivo contado para el arqueo.
             </DrawerDescription>
           </DrawerHeader>
           <div className="flex min-h-0 flex-1 flex-col">
             <DrawerPanel className="grid content-start gap-5">
               <div className="rounded-2xl border bg-muted/40 p-4 text-center">
-                <p className="text-sm text-muted-foreground">Debes tener en efectivo</p>
+                <p className="text-sm text-muted-foreground">Efectivo esperado</p>
                 <p className="mt-1 text-3xl font-semibold tabular-nums">{formatMoney(summary.closing)}</p>
                 <p className="mt-1 text-xs text-muted-foreground">
                   Fondo {formatMoney(summary.openingAmount)} + entradas {formatMoney(summary.sessionIn)} − salidas {formatMoney(summary.sessionOut)}
@@ -327,7 +327,7 @@ export default function CajaPage() {
                 </div>
               </div>
               <div className="space-y-2">
-                <p className="text-sm font-medium">Cobrado por banco <span className="font-normal text-muted-foreground">· solo informativo, ya está en Bancos</span></p>
+                <p className="text-sm font-medium">Cobrado por banco <span className="font-normal text-muted-foreground">· informativo, registrado en Bancos</span></p>
                 {collected === undefined ? <p className="text-sm text-muted-foreground">Cargando…</p> : <CollectionTotals {...collected} />}
               </div>
               <div className="space-y-2">

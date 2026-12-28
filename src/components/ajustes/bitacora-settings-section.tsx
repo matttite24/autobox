@@ -47,7 +47,7 @@ function Bitacora() {
         {status === "LoadingFirstPage" ? (
           <Skeleton className="my-2 h-40 w-full" />
         ) : results.length === 0 ? (
-          <p className="py-8 text-center text-sm text-muted-foreground">Aún no hay movimientos anotados.</p>
+          <p className="py-8 text-center text-sm text-muted-foreground">Aún no hay actividad registrada.</p>
         ) : (
           <ActivityRows rows={results} />
         )}

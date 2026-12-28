@@ -81,7 +81,7 @@ function MatchLine({ line, choice, onChange }: { line: Line; choice: Choice; onC
         <span className="min-w-0">
           {choice.action === "use" && <>→ {choice.target?.name}{choice.target?.stock !== undefined && <span className="text-muted-foreground"> · stock {choice.target.stock}</span>}</>}
           {choice.action === "create" && `→ Se creará en ${catalog}`}
-          {choice.action === "free" && <span className="text-muted-foreground">→ Línea libre, sin enlazar</span>}
+          {choice.action === "free" && <span className="text-muted-foreground">→ Ítem manual, sin vincular</span>}
           {skipped && <span className="text-muted-foreground">No se incluye</span>}
         </span>
         <Button type="button" variant="outline" size="xs" aria-expanded={searching} onClick={() => setSearching(!searching)}>Cambiar</Button>
@@ -108,7 +108,7 @@ function MatchLine({ line, choice, onChange }: { line: Line; choice: Choice; onC
           {found.length === 0 && <p className="px-2 text-sm text-muted-foreground">{term.trim() ? "Sin coincidencias." : "No hay nada parecido."}</p>}
           {line.kind === "part" && term.trim() && products?.partial && (
             <Button type="button" variant="ghost" size="xs" className="w-full text-muted-foreground" onClick={() => setDeepTerm(debounced)}>
-              ¿No está? Buscar en todo el catálogo
+              Buscar en todo el catálogo
             </Button>
           )}
           <div className="flex flex-wrap gap-2">
@@ -168,7 +168,7 @@ function Wizard({ order, onDone }: { order: Doc<"legacy_orders">; onDone: () => 
           return { index: line.index, action: choice.action, targetId: choice.target?.id, deduct: choice.deduct };
         }),
       });
-      toastManager.add({ type: "success", title: `Creada la orden #${result.number}`, description: status === "Completada" ? "La encuentras en Historial, en «Actuales»." : `La encuentras en Órdenes, en «${statusLabel}».` });
+      toastManager.add({ type: "success", title: `Creada la orden #${result.number}`, description: status === "Completada" ? "Disponible en Historial → Actuales." : `Disponible en Órdenes → «${statusLabel}».` });
       onDone();
     } catch (error) {
       toastManager.add({ type: "error", title: "No se pudo convertir", description: errorMessage(error, "Inténtalo de nuevo.") });
@@ -211,7 +211,7 @@ function Wizard({ order, onDone }: { order: Doc<"legacy_orders">; onDone: () => 
             {step === 1 && linkable.length > 0 && (
               <label className="flex cursor-pointer items-center gap-2 text-sm">
                 <Checkbox checked={allDeduct} onCheckedChange={(value) => setChoices((current) => ({ ...current, ...Object.fromEntries(linkable.map((line) => [line.index, { ...choiceFor(line), deduct: value === true }])) }))} />
-                Descontar del almacén todos los repuestos enlazados
+                Descontar del inventario todos los repuestos vinculados
               </label>
             )}
             {lines.length === 0 ? (

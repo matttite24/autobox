@@ -167,7 +167,7 @@ export function buildVehicles(
       ownerDocument = restoreZero("documentId", ownerDocument);
       ownerPhone = restoreZero("phone", ownerPhone);
     }
-    if (isDamagedNumber(ownerDocument)) errors.push("CI/RUC dañado: formatea la columna como texto");
+    if (isDamagedNumber(ownerDocument)) errors.push("CI/RUC alterado: define la columna como texto");
 
     if (!key) duplicateOf = unplated.get(unplatedKey({ make, model, version: text("version"), year, color: text("color"), vin: text("vin") }, saved.find(ownerName, ownerDocument).owner?.name ?? ownerName));
 

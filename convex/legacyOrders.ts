@@ -226,7 +226,7 @@ export const importBatch = mutation({
   args: { orgId: v.id("organizations"), orders: v.array(order) },
   handler: async (ctx, { orgId, orders }) => {
     await requireOwner(ctx, orgId);
-    if (orders.length > 200) throw new ConvexError("Envía como máximo 200 órdenes por tanda.");
+    if (orders.length > 200) throw new ConvexError("Envía como máximo 200 órdenes por lote.");
     let created = 0;
     let updated = 0;
     const changes: Parameters<typeof updateLegacySummary>[2] = [];

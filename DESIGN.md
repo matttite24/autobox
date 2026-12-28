@@ -123,3 +123,8 @@ los pasos numerados (`components/compras/purchase-steps.tsx`). La decisión fina
 
 Una pantalla de detalle usa la flecha a la izquierda del título (`<AppHeader back={{ href, label }}>`), después del botón
 de la barra lateral. No pongas botones «Volver» entre las acciones de la derecha.
+
+## Fichas de detalle
+
+Cada dato aparece una sola vez: si el título o el monto ya lo dicen, no se repite en una etiqueta ni en otra fila.
+Orden: qué fue y cuándo → monto → quién → cómo se pagó → comprobante → enlace al documento, con su nombre («Ver orden»).

@@ -36,7 +36,7 @@ export const list = query({
     for (const movement of movements) {
       if (movement.createdAt >= since) continue;
       const product = await ctx.db.get(movement.inventoryId);
-      const action = movement.delta < 0 ? "Salió del almacén" : "Volvió al almacén";
+      const action = movement.delta < 0 ? "Salida de inventario" : "Devolución a inventario";
       rows.push({ key: movement._id, at: movement.createdAt, text: `${action}: ${Math.abs(movement.delta)} × ${product?.name ?? "Producto eliminado"}` });
     }
 

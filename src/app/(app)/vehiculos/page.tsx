@@ -121,7 +121,7 @@ function VehiculosPageContent() {
   const handleDelete = async (id: Id<"vehicles">) => {
     try {
       await removeVehicle({ id });
-      toastManager.add({ type: "success", title: `${config.assetLabel} eliminado`, description: `Se ha eliminado el ${config.assetLabel.toLowerCase()} exitosamente.` });
+      toastManager.add({ type: "success", title: `${config.assetLabel} eliminado`, description: `El registro de ${config.assetLabel.toLowerCase()} se eliminó correctamente.` });
     } catch (error) {
       toastManager.add({ type: "error", title: "No se pudo eliminar", description: errorMessage(error, `No se pudo eliminar el ${config.assetLabel.toLowerCase()}.`) });
     }

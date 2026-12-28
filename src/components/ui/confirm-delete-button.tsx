@@ -13,7 +13,7 @@ export function ConfirmDeleteButton({
   children = <TrashIcon />,
   armedChildren = <TrashIcon />,
   className,
-  hint = "Toca otra vez para borrar",
+  hint = "Pulsa de nuevo para borrar",
   ...props
 }: Omit<ComponentProps<typeof Button>, "onClick" | "children"> & {
   onConfirm: () => void;

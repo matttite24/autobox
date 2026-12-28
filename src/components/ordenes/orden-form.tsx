@@ -381,7 +381,7 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
     } catch (error) {
       // Si el vehículo se creó pero la orden no, no se deja un vehículo suelto
       if (createdVehicleId) await removeVehicle({ id: createdVehicleId }).catch(() => undefined);
-      toastManager.add({ type: "error", title: "No se pudo guardar", description: errorMessage(error, "Hubo un problema al guardar la orden.") });
+      toastManager.add({ type: "error", title: "No se pudo guardar", description: errorMessage(error, "Ocurrió un error al guardar la orden.") });
     } finally {
       setSubmitting(false);
     }

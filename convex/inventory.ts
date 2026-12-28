@@ -575,7 +575,7 @@ export const importItems = mutation({
   },
   handler: async (ctx, args) => {
     await requireOrgAccess(ctx, args.orgId);
-    if (args.items.length > BULK_IMPORT_CHUNK) throw new ConvexError(`Importa como máximo ${BULK_IMPORT_CHUNK} productos por tanda.`);
+    if (args.items.length > BULK_IMPORT_CHUNK) throw new ConvexError(`Importa como máximo ${BULK_IMPORT_CHUNK} productos por lote.`);
     const { orgId } = args;
 
     const matcher = createMatcher<Doc<"inventory">>();

@@ -128,7 +128,7 @@ export function ClienteForm({ client, trigger, fixedType, defaults, open: openPr
       toastManager.add({
         type: "error",
         title: "No se pudo eliminar",
-        description: errorMessage(error, "Hubo un problema al eliminar la persona."),
+        description: errorMessage(error, "Ocurrió un error al eliminar la persona."),
       });
     }
   };
@@ -144,7 +144,7 @@ export function ClienteForm({ client, trigger, fixedType, defaults, open: openPr
         await updateClient({ id: client._id, ...normalizeForm() });
         toastManager.add({ type: "success", title: "Persona actualizada", description: "Los datos han sido guardados." });
       } else {
-        if (!orgId) throw new Error("No organization selected");
+        if (!orgId) throw new Error("No hay un taller seleccionado");
         const id = await createClient({ ...normalizeForm(), orgId });
         onCreated?.(id);
         toastManager.add({ type: "success", title: "Persona creada", description: "El registro ha sido guardado correctamente." });
@@ -154,7 +154,7 @@ export function ClienteForm({ client, trigger, fixedType, defaults, open: openPr
       toastManager.add({
         type: "error",
         title: `No se pudo ${isEditing ? "actualizar" : "crear"}`,
-        description: errorMessage(error, `Hubo un problema al ${isEditing ? "actualizar" : "crear"} la persona.`),
+        description: errorMessage(error, `Ocurrió un error al ${isEditing ? "actualizar" : "crear"} la persona.`),
       });
     }
   };
