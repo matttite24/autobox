@@ -16,7 +16,7 @@ async function setup() {
     const orgId = await ctx.db.insert("organizations", { name: "o" });
     await ctx.db.insert("memberships", { userId, orgId, role: "owner" });
     await ctx.db.insert("memberships", { userId: memberId, orgId, role: "member" });
-    await ctx.db.insert("cash_sessions", { orgId, openingAmount: 0, openedAt: 1, status: "open" });
+    await ctx.db.insert("cash_sessions", { orgId, openingAmount: 0, openedAt: Date.now(), status: "open" });
     return { userId, memberId, orgId };
   });
   const owner = t.withIdentity({ subject: `${ids.userId}|s` });

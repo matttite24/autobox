@@ -23,6 +23,7 @@ import { ConfirmDeleteButton } from "@/components/ui/confirm-delete-button";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 import { CalendarIcon, TagIcon } from "@/components/icons";
 import { useOrg } from "@/components/providers/org-provider";
+import { isStaleCash } from "@convex/lib/dates";
 import * as money from "@convex/lib/money";
 
 type OrderPayment = {
@@ -53,6 +54,8 @@ export function OrderPaymentsPanel({ entityId, entityType = "order", payments, s
   const banks = useQuery(api.banks.get, orgId ? { orgId } : "skip");
   const paymentNetworks = useQuery(api.payment_networks.get, orgId ? { orgId } : "skip");
   const openCashSession = useQuery(api.finances.getOpenCashSession, orgId ? { orgId } : "skip");
+  const staleCash = !!openCashSession && isStaleCash(openCashSession.openedAt);
+  const noCash = openCashSession === null || staleCash;
   const isSale = entityType === "sale";
   const paymentList = payments ?? [];
 
@@ -158,16 +161,16 @@ export function OrderPaymentsPanel({ entityId, entityType = "order", payments, s
                     type="button"
                     variant={newPayment.method === method ? "default" : "outline"}
                     className="flex-1"
-                    disabled={method === "Efectivo" && openCashSession !== undefined && !openCashSession}
+                    disabled={method === "Efectivo" && noCash}
                     onClick={() => setNewPayment({...newPayment, method})}
                   >
                     {method}
                   </Button>
                 ))}
               </div>
-              {openCashSession === null ? (
+              {noCash ? (
                 <p className="text-xs text-muted-foreground">
-                  La caja diaria debe estar abierta para registrar cobros en efectivo.
+                  {staleCash ? "La caja es de un día anterior: ciérrala y abre la de hoy para cobrar en efectivo." : "La caja diaria debe estar abierta para registrar cobros en efectivo."}
                 </p>
               ) : null}
             </div>

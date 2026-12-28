@@ -1,0 +1,110 @@
+# Diseño de Autobox
+
+Cómo se arma una pantalla en este proyecto. El kit de componentes (`src/components/ui`, basado en coss/Base UI)
+dice qué piezas hay; este documento dice cómo se usan juntas. Ante una duda, gana lo que ya hacen las
+pantallas citadas como referencia.
+
+## Principios
+
+- Interfaz en español, limpia y sin adornos. Primero el dato que se busca; la explicación, en una línea.
+- El teléfono es un uso real del taller: toda pantalla se diseña para 375 px y para escritorio.
+- Antes de crear una pieza, buscar la que ya existe.
+
+## Estructura de una pantalla
+
+```tsx
+<div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
+  <AppHeader title="…" mobileTitle="…" stacked … />
+  <main className="min-h-0 flex-1 overflow-auto p-4 sm:p-6">…</main>
+</div>
+```
+
+- Encabezado: siempre `AppHeader` (`src/components/app-header.tsx`). En pantallas nuevas, con `stacked`: título,
+  búsqueda y acciones van a la barra superior; `filters` y `view` quedan en la franja de abajo.
+- `search` para la búsqueda, `filters` para chips, `view` para el botón principal («Nuevo …»), `actions` para el resto.
+- Botones del encabezado: `size="sm"`. Nunca un botón a todo el ancho (`w-full`) en el encabezado.
+- El botón principal lleva `PlusIcon` y en el teléfono se queda solo con el icono (`aria-label` obligatorio).
+- Pantallas de detalle: página propia (no modal) con «Volver» (`ChevronLeftIcon`, `variant="ghost"`).
+  Contenido centrado con `mx-auto max-w-6xl`. Referencia: `caja/cierres/[id]`, `compras/[id]`.
+- Módulos con secciones (Caja, Bancos): `ModuleTabs` bajo el encabezado.
+
+Pendiente de unificar: Caja, Bancos, Cierres y Conciliación aún usan el encabezado sin `stacked`.
+
+## Cuándo usar cada contenedor
+
+| Caso | Contenedor |
+|---|---|
+| Crear o editar | `Drawer position="right" variant="inset"` |
+| Filtros en el teléfono | `Drawer position="bottom"` (lo hace `AppHeader`) |
+| Ver un registro con poco contenido | `Sheet` |
+| Ver un registro con tablas o muchos datos | página propia |
+| Confirmar un borrado o anulación | `ConfirmDeleteButton` (dos toques) o `AlertDialog`. No usar `window.confirm` |
+
+### Cajones: siempre montados
+
+Un cajón que se crea ya abierto **no anima**. Se deja montado y se controla con `open`; el estado del
+formulario vive en un componente dentro de `DrawerPopup`, que se desmonta al cerrar y así empieza vacío.
+
+```tsx
+// Mal: {creating && <Drawer open …/>}
+// Bien:
+<Drawer position="right" open={open} onOpenChange={(next) => !next && onClose()}>
+  <DrawerPopup variant="inset">
+    <Formulario onClose={onClose} />
+  </DrawerPopup>
+</Drawer>
+```
+
+Dentro: `DrawerHeader` (título y una línea de descripción), `form` con `DrawerPanel className="grid gap-4"`
+y `DrawerFooter` con «Cancelar» (`outline`) y la acción. Referencia: `gastos/page.tsx`.
+
+## Formularios
+
+- Cada campo: `div.space-y-2` con `Label` y control. Campos cortos relacionados, en `grid grid-cols-2 gap-3`.
+- Dinero: `MoneyInput`. Listas: `SelectField`. Fechas: `DateField` (`src/components/ui/date-field.tsx`), nunca `Input type="date"`.
+- El botón de guardar se desactiva mientras falte algo y muestra `loading` al enviar.
+- Errores del servidor: `toastManager.add({ type: "error", title, description: errorMessage(error, …) })`.
+- Si algo bloquea la acción (caja cerrada), decirlo dentro del formulario.
+
+## Listas y tablas
+
+- Tabla dentro de `rounded-xl border bg-card`; montos a la derecha con `tabular-nums`.
+- En el teléfono: `MobileList`/`MobileCard`, u ocultar columnas y resumirlas bajo el texto principal.
+- Estado vacío: una frase que diga qué hacer. Cargando: `Skeleton`, no «Cargando…» suelto en páginas.
+- Filtro activo: tiene que notarse. Chips con relleno sólido; en tarjetas seleccionables, relleno y check.
+- Rango de fechas: junto al texto del rango, botón «Filtrar fechas».
+
+## Color
+
+Solo variables del tema (`src/app/globals.css`); ningún color suelto. Todo debe verse bien en claro y oscuro.
+
+| Significado | Clases |
+|---|---|
+| Entra dinero, correcto | `text-success-foreground`, `bg-success/10` |
+| Sale dinero, error, faltante | `text-destructive-foreground`, `bg-destructive/10` |
+| Atención, sobrante | `text-warning-foreground`, `bg-warning/10` |
+| Secundario | `text-muted-foreground`, `bg-muted` |
+
+El color nunca es la única señal: acompañarlo con signo, texto o icono.
+
+## Iconos
+
+- Todos salen de `src/components/icons` (Invar, versión fija). Si falta uno, se añade ahí.
+- No instalar `lucide-react`. `components.json` aún lo declara: al añadir un componente del registro, cambiar sus
+  importaciones a `@/components/icons`.
+- Tamaños: `size-4` en botones, 16 en filas, 18 en el menú. Sin animaciones.
+- Relleno (`fill="filled"`) solo en la opción activa del menú y de la barra inferior.
+
+## Dinero y fechas
+
+- Formatear con `money.format` y calcular con `@convex/lib/money`; nunca sumar decimales a mano.
+- Fechas en `es-EC`. En Caja, Bancos y Gastos con día de la semana: `formatDay` y `formatDayTime` (`@/lib/format-day`). El día del taller es el de Ecuador (`@convex/lib/dates`).
+
+## Accesibilidad
+
+- Botones de solo icono con `aria-label`. Filtros con `aria-pressed`. Foco visible (`focus-visible:ring-2`).
+
+## Antes de dar por terminado
+
+- Verlo a 375 px y en escritorio, en claro y oscuro.
+- Abrir y cerrar cada cajón para comprobar la animación.

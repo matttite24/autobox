@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { query } from "./_generated/server";
 import { requireManager, requireManagerDoc } from "./access";
-import { sessionMovements } from "./lib/cash";
+import { cashMovements, collectionTotals, sessionCollections } from "./lib/cash";
 import * as money from "./lib/money";
 import type { Doc } from "./_generated/dataModel";
 
@@ -19,6 +19,9 @@ function summary(session: Doc<"cash_sessions">) {
     closingAmount: session.closingAmount ?? 0,
     difference: session.difference,
     closingNotes: session.closingNotes,
+    deposited: session.depositId !== undefined,
+    // Sin foto (cierres anteriores a esta función) no se conocen los cobros por banco
+    ...(session.collections ? collectionTotals(session.collections) : {}),
   };
 }
 
@@ -41,17 +44,43 @@ export const get = query({
   args: { id: v.id("cash_sessions") },
   handler: async (ctx, { id }) => {
     const { doc: session } = await requireManagerDoc(ctx, "cash_sessions", id, CLOSINGS_ONLY);
-    const rows = await sessionMovements(ctx, session.orgId, session._id);
-    const movements = rows
-      .filter((tx) => !(tx.source === "Caja diaria" && tx.sourceId !== undefined) && tx.source !== "Arqueo de caja")
-      .sort((a, b) => a.createdAt - b.createdAt)
-      .map((tx) => ({ id: tx._id, at: tx.createdAt, description: tx.description, flow: tx.flow, amount: tx.amount }));
+    // Los cierres anteriores a la lista guardada se reconstruyen desde sus movimientos
+    const movements = session.movements ?? (await cashMovements(ctx, session.orgId, session._id));
     return {
       ...summary(session),
       orgId: session.orgId,
       movements,
+      collections: session.collections,
       entradas: money.sum(movements.filter((m) => m.flow === "Ingreso").map((m) => m.amount)),
       salidas: money.sum(movements.filter((m) => m.flow === "Salida").map((m) => m.amount)),
     };
+  },
+});
+
+/** Lo cobrado por banco que entrará en el cierre de la caja abierta. */
+export const openCollections = query({
+  args: { orgId: v.id("organizations") },
+  handler: async (ctx, { orgId }) => {
+    await requireManager(ctx, orgId, CLOSINGS_ONLY);
+    const session = await ctx.db
+      .query("cash_sessions")
+      .withIndex("by_org_and_status", (q) => q.eq("orgId", orgId).eq("status", "open"))
+      .first();
+    if (!session) return null;
+    return collectionTotals((await sessionCollections(ctx, session)).collections);
+  },
+});
+
+/** Cierres con efectivo que todavía no se ha llevado al banco (los 60 más recientes). */
+export const pendingDeposit = query({
+  args: { orgId: v.id("organizations") },
+  handler: async (ctx, { orgId }) => {
+    await requireManager(ctx, orgId, CLOSINGS_ONLY);
+    const sessions = await ctx.db
+      .query("cash_sessions")
+      .withIndex("by_org_and_status", (q) => q.eq("orgId", orgId).eq("status", "closed"))
+      .order("desc")
+      .take(60);
+    return sessions.filter((session) => !session.depositId && (session.closingAmount ?? 0) > 0).map(summary);
   },
 });

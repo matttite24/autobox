@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDay, formatDayTime } from "@/lib/format-day";
 import { useOrg } from "@/components/providers/org-provider";
 import Link from "next/link";
 import { useMutation } from "convex/react";
@@ -38,8 +39,9 @@ type FinanceTransaction = {
   amount: number;
   description: string;
   source: string;
-  sourceModule?: "ordenes" | "ventas" | "compras" | "nomina" | "manual";
+  sourceModule?: "ordenes" | "ventas" | "compras" | "nomina" | "gastos" | "manual";
   sourceId?: string;
+  reference?: string;
   confirmedAt: number;
   status: "Confirmada" | "Anulada";
   reversed?: boolean;
@@ -80,7 +82,7 @@ export function TransactionDetailsSheet({
                 </div>
                 <SheetTitle>{transaction.description}</SheetTitle>
                 <SheetDescription>
-                  {transaction.source} · {new Date(transaction.confirmedAt).toLocaleString("es-EC")}
+                  {transaction.source} · {formatDayTime(transaction.confirmedAt)}
                 </SheetDescription>
               </div>
             </SheetHeader>
@@ -136,10 +138,16 @@ export function TransactionDetailsSheet({
                     </span>
                   </div>
                 ) : null}
+                {transaction.reference ? (
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-sm text-muted-foreground">Comprobante</span>
+                    <span className="text-sm font-medium">{transaction.reference}</span>
+                  </div>
+                ) : null}
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-sm text-muted-foreground">Fecha</span>
                   <span className="text-sm font-medium">
-                    {new Date(transaction.confirmedAt).toLocaleDateString("es-EC")}
+                    {formatDay(transaction.confirmedAt)}
                   </span>
                 </div>
               </div>
@@ -170,6 +178,7 @@ export function TransactionDetailsSheet({
 
 /** Pantalla del documento que generó el movimiento. La caja y las liquidaciones no tienen una. */
 function sourceHref(tx: FinanceTransaction) {
+  if (tx.sourceModule === "gastos") return "/gastos";
   if (tx.sourceModule === "nomina") return tx.sourceId ? "/nomina" : null;
   if (!tx.sourceId) return null;
   const id = encodeURIComponent(tx.sourceId);
@@ -179,7 +188,7 @@ function sourceHref(tx: FinanceTransaction) {
   return null;
 }
 
-/** Solo lo registrado en Finanzas: lo demás se anula desde su documento. */
+/** Solo lo registrado en Caja o Bancos: lo demás se anula desde su documento. */
 function canAnnul(tx: FinanceTransaction) {
   if (tx.status === "Anulada" || tx.reversed || tx.reversal) return false;
   if (tx.sourceModule && ["ordenes", "ventas", "compras"].includes(tx.sourceModule)) return false;

@@ -57,7 +57,7 @@ const STEPS: Step[] = [
     key: "hasCashSession",
     label: "Abre tu primera caja del día",
     description: "Inicia el control de efectivo diario.",
-    href: "/finanzas",
+    href: "/caja",
     icon: BanknoteIcon,
   },
 ];

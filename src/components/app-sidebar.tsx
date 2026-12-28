@@ -30,7 +30,7 @@ import {
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { BellIcon, BriefcaseIcon, ChevronDownIcon, CircleUserIcon, ClockIcon, HomeIcon, KanbanIcon, MonitorIcon, MoonIcon, PackageIcon, ReceiptIcon, SettingsIcon, ShoppingCartPlusIcon, SunIcon, UsersIcon, WalletIcon, type IconComponent } from "@/components/icons";
+import { BellIcon, BriefcaseIcon, ChevronDownIcon, CircleUserIcon, ClockIcon, HomeIcon, KanbanIcon, MonitorIcon, MoonIcon, PackageIcon, ReceiptIcon, SettingsIcon, ShoppingCartPlusIcon, SunIcon, UsersIcon, WalletIcon, type IconComponent, BankIcon, BanknoteDownIcon, BanknoteIcon } from "@/components/icons";
 import Link from "next/link";
 import { NEW_SHORTCUT_EVENT } from "@/lib/shortcuts";
 import { useOrg } from "@/components/providers/org-provider";
@@ -48,19 +48,16 @@ const NAV_ICONS: Record<string, IconComponent> = {
   "/compras": ShoppingCartPlusIcon,
   "/inventario": PackageIcon,
   "/clientes": UsersIcon,
+  "/caja": WalletIcon,
+  "/bancos": BankIcon,
+  "/gastos": BanknoteDownIcon,
+  "/nomina": BanknoteIcon,
 };
 
 
 const HISTORIAL_SUB = [
   { title: "Órdenes",      url: "/ordenes/historial" },
   { title: "Cotizaciones", url: "/ordenes/cotizaciones" },
-];
-
-const FINANZAS_SUB = [
-  { title: "Movimientos", url: "/finanzas" },
-  { title: "Cierres de caja", url: "/finanzas/cajas", managerOnly: true },
-  { title: "Conciliación", url: "/finanzas/conciliacion", managerOnly: true },
-  { title: "Nómina",      url: "/nomina", managerOnly: true },
 ];
 
 const SETTINGS_SECTIONS = [
@@ -118,14 +115,12 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
   const [mounted, setMounted] = useState(false);
 
   const isHistorialActive = HISTORIAL_SUB.some((s) => pathname === s.url);
-  const isFinanzasActive = FINANZAS_SUB.some((s) => pathname === s.url);
   const isSettingsActive =
     pathname === "/ajustes";
 
   const [historialOpen, setHistorialOpen] = useState(isHistorialActive);
-  const [finanzasOpen, setFinanzasOpen] = useState(isFinanzasActive);
   const [settingsOpen, setSettingsOpen] = useState(isSettingsActive);
-  const [collapsedMenu, setCollapsedMenu] = useState<"historial" | "finanzas" | "ajustes" | null>(null);
+  const [collapsedMenu, setCollapsedMenu] = useState<"historial" | "ajustes" | null>(null);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const notificationCount = useNotificationCount(org?._id);
 
@@ -165,7 +160,9 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
         "/ventas": "/ventas?new=1",
         "/servicios": "/servicios?new=1",
         "/inventario": "/inventario?new=1",
-        "/finanzas": "/finanzas?new=1",
+        "/caja": "/caja?new=1",
+        "/bancos": "/bancos",
+        "/gastos": "/gastos",
         "/nomina": "/nomina?new=1",
       };
       const target = routes[pathname];
@@ -220,7 +217,7 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
     icon,
     items,
   }: {
-    id: "historial" | "finanzas" | "ajustes";
+    id: "historial" | "ajustes";
     label: string;
     active: boolean;
     open: boolean;
@@ -292,14 +289,14 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
   );
 
   /** Enlace simple del menú: ícono animado si existe, o el ícono de activo configurable con su movimiento ligero. */
-  const renderLink = (url: string, title: string, active: boolean) => {
+  const renderLink = (url: string, title: string, active: boolean, iconClass?: string) => {
     const Icon = NAV_ICONS[url];
     return (
       <SidebarMenuItem>
         {renderButton(
           <>
             {Icon ? (
-              <Icon size={18} fill={active ? "filled" : "outlined"} className="m-px shrink-0" />
+              <Icon size={18} fill={active ? "filled" : "outlined"} className={cn("m-px shrink-0", iconClass)} />
             ) : (
               <config.AssetIcon size={18} fill={active ? "filled" : "outlined"} className="m-px shrink-0" />
             )}
@@ -398,21 +395,10 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
               {renderLink("/compras", "Compras", pathname === "/compras")}
               {renderLink("/servicios", "Servicios", pathname === "/servicios")}
 
-              {renderSubmenuItem({
-                id: "finanzas",
-                label: "Finanzas",
-                active: isFinanzasActive,
-                open: finanzasOpen,
-                onToggle: () => setFinanzasOpen((o) => !o),
-                icon: <WalletIcon size={18} fill={isFinanzasActive ? "filled" : "outlined"} className={cn("m-px shrink-0 transition-colors", openCashSession ? "text-success-foreground" : "")} />,
-                items: FINANZAS_SUB.filter((sub) => isManager || !sub.managerOnly).map((sub) => ({
-                  key: sub.title,
-                  url: sub.url,
-                  title: sub.title,
-                  active: pathname === sub.url,
-                  badge: sub.title === "Movimientos" && openCashSession ? <span className="size-2 shrink-0 rounded-full bg-success"><span className="sr-only">Caja abierta</span></span> : null,
-                })),
-              })}
+              {renderLink("/caja", "Caja diaria", pathname.startsWith("/caja"), openCashSession ? "text-success-foreground" : "")}
+              {renderLink("/bancos", "Bancos", pathname.startsWith("/bancos"))}
+              {renderLink("/gastos", "Gastos", pathname === "/gastos")}
+              {isManager && renderLink("/nomina", "Nómina", pathname === "/nomina")}
               {renderSubmenuItem({
                 id: "ajustes",
                 label: "Ajustes",

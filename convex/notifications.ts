@@ -63,7 +63,7 @@ export const get = query({
           severity: "error",
           title: "Caja abierta sin cerrar",
           description: `La sesión de caja lleva abierta desde ${new Date(session.openedAt).toLocaleDateString("es-EC", { weekday: "long", day: "numeric", month: "short" })}.`,
-          href: "/finanzas",
+          href: "/caja",
           triggeredAt: session.openedAt,
         });
       }

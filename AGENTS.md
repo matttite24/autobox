@@ -36,3 +36,8 @@ work.
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## Diseño de pantallas
+
+Antes de crear o cambiar una pantalla o componente visual, lee `DESIGN.md`: dice cómo se usa el kit en este
+proyecto. Si una decisión de diseño nueva sirve para otras pantallas, anótala ahí.

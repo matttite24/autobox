@@ -1,3 +1,4 @@
+import { formatDayTime } from "@/lib/format-day";
 import * as money from "@convex/lib/money";
 
 export type CashData = {
@@ -13,10 +14,16 @@ export type CashData = {
   closingAmount: number;
   difference?: number;
   closingNotes?: string;
+  transferencias?: number;
+  tarjetas?: number;
+  comisiones?: number;
+  cuentas?: { name: string; amount: number }[];
+  redes?: { name: string; amount: number }[];
+  collections?: { id: string; at: number; description: string; method: string; amount: number; target?: string }[];
   movements: { id: string; at: number; description: string; flow: "Ingreso" | "Salida"; amount: number }[];
 };
 
-const when = (at?: number) => (at ? new Date(at).toLocaleString("es-EC", { dateStyle: "short", timeStyle: "short" }) : "");
+const when = (at?: number) => (at ? formatDayTime(at) : "");
 
 /** Hoja A4 de un cierre de caja. Usa los mismos estilos que las demás hojas (A4_CSS). */
 export function CashDocument({ data }: { data: CashData }) {
@@ -60,6 +67,29 @@ export function CashDocument({ data }: { data: CashData }) {
         </tbody>
       </table>
 
+      {!!data.collections?.length && (
+        <table>
+          <thead>
+            <tr>
+              <th>Hora</th>
+              <th>Cobro por banco</th>
+              <th>Destino</th>
+              <th className="num">Monto</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.collections.map((c) => (
+              <tr key={c.id}>
+                <td>{when(c.at)}</td>
+                <td>{c.description}</td>
+                <td>{c.target ?? c.method}</td>
+                <td className="num">{money.format(c.amount)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
       <div className="a4-bottom">
         <div className="a4-totals">
           <div><span>Fondo inicial</span><span>{money.format(data.openingAmount)}</span></div>
@@ -67,6 +97,15 @@ export function CashDocument({ data }: { data: CashData }) {
           <div><span>Salidas</span><span>{money.format(-data.salidas)}</span></div>
           <div><span>Saldo esperado</span><span>{money.format(data.expectedAmount ?? data.closingAmount)}</span></div>
           <div className="big"><span>Efectivo contado</span><span>{money.format(data.closingAmount)}</span></div>
+          {data.collections && (
+            <>
+              <div><span>Transferencias</span><span>{money.format(data.transferencias ?? 0)}</span></div>
+              {data.cuentas?.map((line) => <div key={line.name}><span>· {line.name}</span><span>{money.format(line.amount)}</span></div>)}
+              <div><span>Tarjetas</span><span>{money.format(data.tarjetas ?? 0)}</span></div>
+              {data.redes?.map((line) => <div key={line.name}><span>· {line.name}</span><span>{money.format(line.amount)}</span></div>)}
+              <div><span>Comisión de tarjetas</span><span>{money.format(data.comisiones ?? 0)}</span></div>
+            </>
+          )}
           {difference !== undefined && (
             <div>
               <span>{difference === 0 ? "Cuadrada" : difference > 0 ? "Sobrante" : "Faltante"}</span>

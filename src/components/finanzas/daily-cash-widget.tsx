@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDay } from "@/lib/format-day";
 import Link from "next/link";
 import { useConvexAuth } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
@@ -8,9 +9,10 @@ import { useOrg } from "@/components/providers/org-provider";
 import { cn } from "@/lib/utils";
 import { ChevronRightIcon } from "@/components/icons";
 import * as money from "@convex/lib/money";
+import { isStaleCash } from "@convex/lib/dates";
 
 /**
- * Caja del día en una línea de lectura: estado, efectivo y saldo. Toda la tarjeta lleva a Finanzas.
+ * Caja del día en una línea de lectura: estado, efectivo y saldo. Toda la tarjeta lleva a la Caja.
  * Con la caja abierta se tiñe de verde suave (es lo que importa saber al entrar); cerrada, queda neutra.
  */
 export function DailyCashWidget() {
@@ -27,6 +29,7 @@ export function DailyCashWidget() {
   );
 
   const isOpen = dashboard?.session?.status === "open";
+  const stale = isOpen && isStaleCash(dashboard!.session!.openedAt);
   const openingDate = dashboard?.session?.openingDate;
   const openedBy = dashboard?.session?.openedBy;
   const entradas = dashboard?.totals?.sessionIn ?? 0;
@@ -34,7 +37,7 @@ export function DailyCashWidget() {
 
   return (
     <Link
-      href="/finanzas"
+      href="/caja"
       className={cn(
         "group flex h-full flex-col gap-5 rounded-xl border p-5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50",
         isOpen ? "border-success/25 bg-success/5 hover:border-success/40" : "bg-card hover:border-foreground/20",
@@ -45,7 +48,7 @@ export function DailyCashWidget() {
           <h2 className="text-sm font-semibold">Caja diaria</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
             {isOpen && openingDate
-              ? `Abierta el ${new Date(openingDate).toLocaleDateString("es-EC")}${openedBy ? ` por ${openedBy}` : ""}`
+              ? `Abierta el ${formatDay(openingDate)}${openedBy ? ` por ${openedBy}` : ""}`
               : "La caja está cerrada"}
           </p>
         </div>
@@ -67,7 +70,7 @@ export function DailyCashWidget() {
       </dl>
 
       <span className="mt-auto flex items-center gap-1.5 text-xs text-muted-foreground transition-colors group-hover:text-foreground">
-        {isOpen ? "Gestionar la caja en Finanzas" : "Abrir la caja en Finanzas"}
+        {stale ? "Caja de un día anterior: ciérrala para operar" : isOpen ? "Gestionar la caja en Caja diaria" : "Abrir la caja en Caja diaria"}
         <ChevronRightIcon className="size-3.5" aria-hidden="true" />
       </span>
     </Link>

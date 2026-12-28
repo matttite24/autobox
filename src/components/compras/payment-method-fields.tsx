@@ -3,6 +3,7 @@
 import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
+import { isStaleCash } from "@convex/lib/dates";
 import { useOrg } from "@/components/providers/org-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -44,6 +45,8 @@ export function PaymentMethodFields({ value, onChange }: { value: PaymentDraft; 
   const { orgId } = useOrg();
   const banks = useQuery(api.banks.get, orgId ? { orgId } : "skip");
   const openCashSession = useQuery(api.finances.getOpenCashSession, orgId ? { orgId } : "skip");
+  const staleCash = !!openCashSession && isStaleCash(openCashSession.openedAt);
+  const noCash = !openCashSession || staleCash;
   const set = (patch: Partial<PaymentDraft>) => onChange({ ...value, ...patch });
 
   return (
@@ -69,15 +72,17 @@ export function PaymentMethodFields({ value, onChange }: { value: PaymentDraft; 
               type="button"
               variant={value.method === method ? "default" : "outline"}
               className="flex-1"
-              disabled={method === "Efectivo" && !openCashSession}
+              disabled={method === "Efectivo" && noCash}
               onClick={() => set({ method })}
             >
               {method}
             </Button>
           ))}
         </div>
-        {!openCashSession && (
-          <p className="text-xs text-muted-foreground">La caja diaria debe estar abierta para registrar pagos en efectivo.</p>
+        {noCash && (
+          <p className="text-xs text-muted-foreground">
+            {staleCash ? "La caja es de un día anterior: ciérrala y abre la de hoy para pagar en efectivo." : "La caja diaria debe estar abierta para registrar pagos en efectivo."}
+          </p>
         )}
       </div>
 

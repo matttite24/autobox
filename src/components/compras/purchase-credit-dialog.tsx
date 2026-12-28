@@ -1,5 +1,6 @@
 "use client";
 
+import { DateField } from "@/components/ui/date-field";
 import { useState } from "react";
 import { format } from "date-fns";
 import { useMutation } from "convex/react";
@@ -148,7 +149,7 @@ export function PurchaseCreditDialog({ purchase, total, open, onOpenChange }: { 
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="credit-first">Primera cuota</Label>
-                  <Input id="credit-first" type="date" value={firstDue} onChange={(e) => { setFirstDue(e.target.value); regenerate(count, e.target.value, every); }} />
+                  <DateField id="credit-first" value={firstDue} onChange={(next) => { setFirstDue(next); regenerate(count, next, every); }} />
                 </div>
                 <div className="col-span-2 space-y-1.5 sm:col-span-1">
                   <Label htmlFor="credit-every">Una cada</Label>
@@ -196,7 +197,7 @@ export function PurchaseCreditDialog({ purchase, total, open, onOpenChange }: { 
                       </span>
                       <div className="space-y-1">
                         <Label htmlFor={`due-${row.id}`} className="sm:sr-only">Fecha de pago</Label>
-                        <Input id={`due-${row.id}`} type="date" value={toInput(row.dueDate)} aria-invalid={past || undefined} onChange={(e) => e.target.value && patch(row.id, { dueDate: fromInput(e.target.value) })} onBlur={sortByDate} />
+                        <DateField id={`due-${row.id}`} value={toInput(row.dueDate)} aria-invalid={past || undefined} onChange={(next) => patch(row.id, { dueDate: fromInput(next) })} onClose={sortByDate} />
                         {past && <p className="text-xs text-warning-foreground">Fecha ya pasada</p>}
                       </div>
                       <div className="space-y-1">

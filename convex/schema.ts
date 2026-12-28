@@ -2,6 +2,9 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { authTables } from "@convex-dev/auth/server";
 
+export const expenseCategory = v.union(v.literal("Vivienda"), v.literal("Alimentación"), v.literal("Transporte"), v.literal("Combustible"), v.literal("Otros"));
+export const expenseDocument = v.union(v.literal("Factura"), v.literal("Nota de venta"), v.literal("DNA"));
+
 export default defineSchema({
   ...authTables,
   organizations: defineTable({
@@ -238,6 +241,26 @@ export default defineSchema({
     closedBy: v.optional(v.string()),
     closingNotes: v.optional(v.string()),
     status: v.union(v.literal("open"), v.literal("closed")),
+    // El depósito bancario en el que se llevó el efectivo de este cierre
+    depositId: v.optional(v.id("finance_transactions")),
+    // Lista del efectivo tal como estaba al cerrar (sin el fondo, el arqueo ni el retiro)
+    movements: v.optional(v.array(v.object({
+      id: v.id("finance_transactions"),
+      at: v.number(),
+      description: v.string(),
+      flow: v.union(v.literal("Ingreso"), v.literal("Salida")),
+      amount: v.number(),
+    }))),
+    // Foto de los cobros por banco al cerrar: anular uno después no cambia un cierre ya hecho
+    collections: v.optional(v.array(v.object({
+      id: v.id("finance_transactions"),
+      at: v.number(),
+      description: v.string(),
+      method: v.union(v.literal("Transferencia"), v.literal("Tarjeta")),
+      amount: v.number(), // lo que pagó el cliente
+      commission: v.number(),
+      target: v.optional(v.string()), // cuenta bancaria o red de cobro
+    }))),
   })
     .index("by_org_and_status", ["orgId", "status"])
     .index("by_org_and_openedAt", ["orgId", "openedAt"]),
@@ -264,6 +287,8 @@ export default defineSchema({
     bankId: v.optional(v.id("banks")),
     paymentNetworkId: v.optional(v.id("payment_networks")),
     paymentId: v.optional(v.string()),
+    reference: v.optional(v.string()), // número de comprobante
+    cashSessionIds: v.optional(v.array(v.id("cash_sessions"))), // cajas cuyo efectivo se depositó
     reconciliationId: v.optional(v.id("bank_reconciliations")), // Marcado en la conciliación bancaria
     grossAmount: v.optional(v.number()),
     commissionRate: v.optional(v.number()),
@@ -278,8 +303,12 @@ export default defineSchema({
       v.literal("ventas"),
       v.literal("compras"),
       v.literal("nomina"),
+      v.literal("gastos"),
       v.literal("manual")
     )),
+    expenseCategory: v.optional(expenseCategory),
+    documentType: v.optional(expenseDocument),
+    documentNumber: v.optional(v.string()),
     sourceId: v.optional(v.string()),
     workerId: v.optional(v.id("clients")),
     confirmedAt: v.number(),
@@ -295,6 +324,7 @@ export default defineSchema({
     .index("by_org_and_confirmedAt", ["orgId", "confirmedAt"])
     .index("by_org_and_sessionId", ["orgId", "sessionId"])
     .index("by_org_and_sourceModule", ["orgId", "sourceModule"])
+    .index("by_org_and_sourceModule_and_confirmedAt", ["orgId", "sourceModule", "confirmedAt"])
     // Los cobros y pagos de un documento, sin leer los de todo el taller
     .index("by_org_and_sourceId_and_paymentId", ["orgId", "sourceId", "paymentId"]),
 

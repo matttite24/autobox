@@ -1,5 +1,6 @@
 "use client";
 
+import { DateField } from "@/components/ui/date-field";
 import { searchMatcher } from "@convex/lib/searchText";
 import { useMemo, useState } from "react";
 import { useDebounce } from "@/hooks/use-debounce";
@@ -685,7 +686,7 @@ export default function NominaPage() {
             )}
             <div className="space-y-2">
               <Label>Fecha de pago</Label>
-              <Input type="date" value={payDate} onChange={(e) => setPayDate(e.target.value)} />
+              <DateField aria-label="Fecha de pago" value={payDate} onChange={setPayDate} />
             </div>
           </DrawerPanel>
           <DrawerFooter>

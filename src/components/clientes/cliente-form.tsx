@@ -1,5 +1,6 @@
 "use client";
 
+import { DateField } from "@/components/ui/date-field";
 import { useState, useId } from "react";
 import { useMutation } from "convex/react";
 import { api } from "@convex/_generated/api";
@@ -312,11 +313,11 @@ export function ClienteForm({ client, trigger, fixedType, defaults, open: openPr
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className="space-y-2">
                     <Label htmlFor={`${formId}-hireDate`}>Fecha de ingreso</Label>
-                    <Input
+                    <DateField
                       id={`${formId}-hireDate`}
-                      type="date"
+                      clearable
                       value={formData.hireDate}
-                      onChange={(e) => setFormData({ ...formData, hireDate: e.target.value })}
+                      onChange={(next) => setFormData({ ...formData, hireDate: next })}
                     />
                   </div>
                   <div className="space-y-2">

@@ -7,6 +7,7 @@ import type { Id } from "@convex/_generated/dataModel";
 import * as money from "@convex/lib/money";
 import { PlusIcon } from "@/components/icons";
 import { AppHeader } from "@/components/app-header";
+import { BANK_TABS, ModuleTabs } from "@/components/finanzas/module-tabs";
 import { useOrg } from "@/components/providers/org-provider";
 import { NewReconciliationDialog } from "@/components/finanzas/new-reconciliation-dialog";
 import { monthLabel, ReconciliationView } from "@/components/finanzas/reconciliation-view";
@@ -28,6 +29,7 @@ export default function ConciliacionPage() {
           <span className="hidden sm:inline">Nueva conciliación</span>
         </Button>
       </AppHeader>
+      <ModuleTabs tabs={BANK_TABS} />
 
       <main className="min-h-0 flex-1 overflow-auto p-4 sm:p-6">
         {selected ? (

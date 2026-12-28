@@ -1,12 +1,12 @@
 import { logActivity } from "./lib/activity";
-import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
+import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
-import { Id } from "./_generated/dataModel";
+import { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { isManager, requireDocAccess, requireManager, requireManagerDoc, requireOrgAccess } from "./access";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { recalcPayment } from "./payroll";
-import { assertCashAvailable, cashBalance, sessionMovements } from "./lib/cash";
+import { assertCashAvailable, assertCashCurrent, cashBalance, cashMovements, sessionCollections, sessionMovements, unassignedSinceLastClosing } from "./lib/cash";
 import { hasRole } from "./lib/roles";
 import * as money from "./lib/money";
 import { isLiveTransaction, REVERSAL_PREFIX } from "./lib/transactions";
@@ -139,6 +139,7 @@ async function recordMovement(
     return duplicate._id;
   }
 
+  if (args.method === "Efectivo" && session) await assertCashCurrent(ctx, session._id);
   if (args.method === "Efectivo" && args.flow === "Salida" && session) {
     await assertCashAvailable(ctx, args.orgId, session._id, storedAmount);
   }
@@ -192,6 +193,7 @@ async function recordPaymentNetworkLiquidation(
     amount: number;
     description: string;
     confirmedAt: number;
+    reference?: string;
   },
 ) {
   const network = await ctx.db.get(args.paymentNetworkId);
@@ -240,6 +242,7 @@ async function recordPaymentNetworkLiquidation(
     groupId: paymentId,
     amount: netAmount,
     description: args.description,
+    reference: args.reference?.trim() || undefined,
     source: "Red de cobro",
     sourceModule: "manual",
     sourceId: String(args.paymentNetworkId),
@@ -296,6 +299,7 @@ export const liquidatePaymentNetwork = mutation({
     amount: v.number(),
     description: v.string(),
     confirmedAt: v.number(),
+    reference: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     await requireManager(ctx, args.orgId, "Solo el propietario o un administrador puede liquidar una red de cobro.");
@@ -356,6 +360,8 @@ export const reverseTransaction = internalMutation({
     // La devolución sale de la caja actual: sin una abierta, el dinero no quedaría en ningún arqueo
     if (fromClosedSession && !openSessionId) throw new ConvexError("Abre la caja para anular un pago en efectivo.");
 
+    // Corregir la propia caja antes de cerrarla sí se puede; sacar o meter una devolución de otra, no
+    if (fromClosedSession) await assertCashCurrent(ctx, openSessionId!);
     if (fromClosedSession && tx.flow === "Ingreso") await assertCashAvailable(ctx, tx.orgId, openSessionId!, tx.amount);
 
     if (fromClosedSession) {
@@ -419,9 +425,16 @@ export const annulMovement = mutation({
     if ((tx.source === "Caja diaria" || tx.source === "Arqueo de caja") && tx.sourceId) {
       throw new ConvexError("La apertura, el arqueo y el cierre de caja no se anulan.");
     }
-    if (tx.method === "Efectivo") {
-      const openSessionId = await getOpenSessionId(ctx, tx.orgId);
-      if (!openSessionId) throw new ConvexError("Abre la caja para anular un movimiento en efectivo.");
+    // Un traspaso son dos movimientos: se anulan juntos o ninguno
+    const legs = tx.groupId?.startsWith(TRANSFER_PREFIX)
+      ? await ctx.db
+          .query("finance_transactions")
+          .withIndex("by_org_and_sourceId_and_paymentId", (q) => q.eq("orgId", tx.orgId).eq("sourceId", tx.groupId))
+          .collect()
+          .then((rows) => rows.filter((row) => isLiveTransaction(row)))
+      : [tx];
+    if (legs.some((leg) => leg.method === "Efectivo") && !(await getOpenSessionId(ctx, tx.orgId))) {
+      throw new ConvexError("Abre la caja para anular un movimiento en efectivo.");
     }
     if (tx.kind === "Anticipo") {
       const advance = (await ctx.db.query("salary_advances").withIndex("by_org_and_status", (q) => q.eq("orgId", tx.orgId)).collect())
@@ -443,7 +456,68 @@ export const annulMovement = mutation({
       orgId: tx.orgId, area: tx.kind === "Anticipo" ? "nomina" : "caja", refId: String(tx._id),
       text: `Movimiento anulado: ${tx.description} (${money.format(tx.amount)})`,
     });
+    for (const id of tx.cashSessionIds ?? []) await ctx.db.patch(id, { depositId: undefined });
+    for (const leg of legs) {
+      if (leg._id !== tx._id) await ctx.runMutation(internal.finances.reverseTransaction, { transactionId: leg._id });
+    }
     return await ctx.runMutation(internal.finances.reverseTransaction, args);
+  },
+});
+
+const TRANSFER_PREFIX = "traspaso-";
+
+/** Mueve dinero entre dos cuentas propias. */
+export const createTransfer = mutation({
+  args: {
+    orgId: v.id("organizations"),
+    fromBankId: v.id("banks"),
+    toBankId: v.id("banks"),
+    amount: v.number(),
+    description: v.optional(v.string()),
+    reference: v.optional(v.string()),
+    confirmedAt: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    await requireOrgAccess(ctx, args.orgId);
+    if (!(args.amount > 0)) throw new ConvexError("El monto debe ser mayor a cero.");
+    if (args.fromBankId === args.toBankId) throw new ConvexError("Elige dos cuentas distintas.");
+    const amount = money.round(args.amount);
+    const account = async (id: Id<"banks">) => {
+      const bank = await ctx.db.get(id);
+      if (!bank || bank.orgId !== args.orgId) throw new ConvexError("Cuenta bancaria no válida para este taller.");
+      if (bank.status === "Inactivo") throw new ConvexError("La cuenta bancaria está inactiva.");
+      return bank;
+    };
+    const from = await account(args.fromBankId);
+    const to = await account(args.toBankId);
+
+    const now = Date.now();
+    const groupId = `${TRANSFER_PREFIX}${args.toBankId}-${now}`;
+    const note = args.description?.trim();
+    const description = `De ${from.name} a ${to.name}${note ? `: ${note}` : ""}`;
+    const base = {
+      orgId: args.orgId,
+      sessionId: (await getOpenSessionId(ctx, args.orgId)) ?? undefined,
+      kind: "Movimiento bancario" as const,
+      method: "Banco" as const,
+      amount,
+      description,
+      reference: args.reference?.trim() || undefined,
+      source: "Entre cuentas",
+      sourceModule: "manual" as const,
+      sourceId: groupId,
+      groupId,
+      confirmedAt: args.confirmedAt ?? now,
+      createdAt: now,
+      updatedAt: now,
+      status: "Confirmada" as const,
+    };
+    await ctx.db.insert("finance_transactions", { ...base, flow: "Salida", bankId: args.fromBankId });
+    await ctx.db.insert("finance_transactions", { ...base, flow: "Ingreso", bankId: args.toBankId });
+    await adjustBankBalance(ctx, args.fromBankId, -amount);
+    await adjustBankBalance(ctx, args.toBankId, amount);
+    await logActivity(ctx, { orgId: args.orgId, area: "caja", text: `${description} (${money.format(amount)})` });
+    return groupId;
   },
 });
 
@@ -451,20 +525,79 @@ function isTruthy(value: unknown): boolean {
   return value !== undefined && value !== null;
 }
 
+type Balances = { bankBalance?: number; totalBalance?: number; networkBalance?: number; cashBalance?: number };
+
+/**
+ * Saldo que quedó tras cada movimiento del periodo. Bancos y redes se reconstruyen hacia atrás desde su saldo
+ * actual; la caja se acumula desde la apertura de cada sesión, aunque haya empezado antes del periodo.
+ */
+async function runningBalances(
+  ctx: QueryCtx,
+  args: { orgId: Id<"organizations">; to?: number },
+  inRange: Doc<"finance_transactions">[],
+  banks: Doc<"banks">[],
+  networks: Doc<"payment_networks">[],
+) {
+  const to = args.to;
+  const later = to
+    ? await ctx.db.query("finance_transactions").withIndex("by_org_and_confirmedAt", (q) => q.eq("orgId", args.orgId).gt("confirmedAt", to)).collect()
+    : [];
+  const newestFirst = [...later, ...inRange]
+    .filter((tx) => tx.status === "Confirmada")
+    .sort((a, b) => b.confirmedAt - a.confirmedAt || b.createdAt - a.createdAt);
+
+  const bank = new Map(banks.map((b) => [b._id, b.currentBalance ?? b.initialBalance ?? 0]));
+  const network = new Map(networks.map((n) => [n._id, n.currentBalance ?? 0]));
+  let total = money.sum([...bank.values()]);
+  const result = new Map<Id<"finance_transactions">, Balances>();
+  for (const tx of newestFirst) {
+    const row: Balances = {};
+    const sign = tx.flow === "Ingreso" ? 1 : -1;
+    if (tx.bankId && bank.has(tx.bankId)) {
+      const after = bank.get(tx.bankId)!;
+      row.bankBalance = after;
+      row.totalBalance = total;
+      bank.set(tx.bankId, money.sub(after, sign * tx.amount));
+      total = money.sub(total, sign * tx.amount);
+    }
+    if (tx.paymentNetworkId && network.has(tx.paymentNetworkId) && (tx.method === "Tarjeta" || tx.kind === "Liquidación")) {
+      const after = network.get(tx.paymentNetworkId)!;
+      row.networkBalance = after;
+      const delta = tx.kind === "Liquidación" ? -tx.amount : sign * (tx.netAmount ?? tx.amount);
+      network.set(tx.paymentNetworkId, money.sub(after, delta));
+    }
+    result.set(tx._id, row);
+  }
+
+  const sessionIds = new Set(inRange.flatMap((tx) => (tx.method === "Efectivo" && tx.sessionId ? [tx.sessionId] : [])));
+  for (const sessionId of sessionIds) {
+    const rows = (await sessionMovements(ctx, args.orgId, sessionId)).sort((a, b) => a.createdAt - b.createdAt);
+    let balance = 0;
+    for (const tx of rows) {
+      balance = money.add(balance, tx.flow === "Ingreso" ? tx.amount : -tx.amount);
+      result.set(tx._id, { ...result.get(tx._id), cashBalance: balance });
+    }
+  }
+  return result;
+}
+
 export const getDashboard = query({
   args: {
     orgId: v.id("organizations"),
     from: v.optional(v.number()),
     to: v.optional(v.number()),
+    // La pantalla de Caja: solo lo de la caja abierta, sin leer el resto del historial
+    openCash: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const access = await requireOrgAccess(ctx, args.orgId);
     const manager = isManager(access);
-    const [session, manualTransactions, banks, paymentNetworks] = await Promise.all([
-      ctx.db
-        .query("cash_sessions")
-        .withIndex("by_org_and_status", (q) => q.eq("orgId", args.orgId).eq("status", "open"))
-        .first(),
+    const session = await ctx.db
+      .query("cash_sessions")
+      .withIndex("by_org_and_status", (q) => q.eq("orgId", args.orgId).eq("status", "open"))
+      .first();
+
+    const periodRows = () =>
       ctx.db
         .query("finance_transactions")
         .withIndex("by_org_and_confirmedAt", (q) => {
@@ -474,7 +607,18 @@ export const getDashboard = query({
           return q.eq("orgId", args.orgId);
         })
         .order("desc")
-        .collect(),
+        .collect();
+    const openCashRows = async () => {
+      if (!session) return [];
+      const own = await ctx.db
+        .query("finance_transactions")
+        .withIndex("by_org_and_sessionId", (q) => q.eq("orgId", args.orgId).eq("sessionId", session._id))
+        .collect();
+      return [...own, ...(await unassignedSinceLastClosing(ctx, session))];
+    };
+
+    const [manualTransactions, banks, paymentNetworks] = await Promise.all([
+      args.openCash ? openCashRows() : periodRows(),
       ctx.db.query("banks").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).collect(),
       ctx.db.query("payment_networks").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).collect(),
     ]);
@@ -494,6 +638,9 @@ export const getDashboard = query({
       sessionIn = money.sum(cash.filter((tx) => tx.flow === "Ingreso" && !isCashBookkeeping(tx)).map((tx) => tx.amount));
       sessionOut = money.sum(cash.filter((tx) => tx.flow === "Salida" && !isCashBookkeeping(tx)).map((tx) => tx.amount));
     }
+
+    // Con solo la caja no se pueden reconstruir los saldos de banco: no se calculan
+    const saldos = await runningBalances(ctx, args, manualTransactions, args.openCash ? [] : banks, args.openCash ? [] : paymentNetworks);
 
     const bankNameById = new Map(banks.map((bank) => [String(bank._id), bank] as const));
     const paymentNetworkById = new Map(paymentNetworks.map((network) => [String(network._id), network] as const));
@@ -527,6 +674,9 @@ export const getDashboard = query({
           createdAt: tx.createdAt,
           updatedAt: tx.updatedAt,
           status: tx.status,
+          reference: tx.reference,
+          // Cómo quedó cada saldo justo después de este movimiento
+          ...saldos.get(tx._id),
           // Devolución de una caja ya cerrada: el original y su contrapartida quedan sin botón de anular
           reversed: Boolean(tx.reversedById),
           reversal: Boolean(tx.reversalOfId) || tx.description.startsWith(REVERSAL_PREFIX),
@@ -705,7 +855,13 @@ export const closeCashSession = mutation({
       });
     }
 
+    // Antes de marcarla cerrada: la función busca el cierre anterior
+    const { collections, orphanIds } = await sessionCollections(ctx, session);
+    for (const id of orphanIds) await ctx.db.patch(id, { sessionId: session._id });
+
     await ctx.db.patch(session._id, {
+      collections,
+      movements: await cashMovements(ctx, args.orgId, session._id),
       closedAt: now,
       closingAmount,
       expectedAmount,
@@ -746,6 +902,8 @@ export const createTransaction = mutation({
     bankId: v.optional(v.id("banks")),
     workerId: v.optional(v.id("clients")),
     confirmedAt: v.optional(v.number()),
+    reference: v.optional(v.string()),
+    cashSessionIds: v.optional(v.array(v.id("cash_sessions"))),
   },
   handler: async (ctx, args) => {
     const access = await requireOrgAccess(ctx, args.orgId);
@@ -780,6 +938,17 @@ export const createTransaction = mutation({
     // Lo que se concilia de una cuenta cerrada (comisiones, intereses) sí se puede registrar
     if (account?.status === "Inactivo" && args.kind !== "Movimiento bancario") throw new ConvexError("La cuenta bancaria está inactiva.");
     const amount = money.round(args.amount);
+    const cashSessionIds = [...new Set(args.cashSessionIds ?? [])];
+    if (cashSessionIds.length) {
+      if (!isManager(access)) throw new ConvexError("Solo el propietario o un administrador puede depositar cierres de caja.");
+      if (args.method !== "Banco" || args.flow !== "Ingreso") throw new ConvexError("Las cajas solo se registran en un depósito bancario.");
+      for (const id of cashSessionIds) {
+        const closing = await ctx.db.get(id);
+        if (!closing || closing.orgId !== args.orgId || closing.status !== "closed") throw new ConvexError("Caja no válida.");
+        if (closing.depositId) throw new ConvexError("Una de las cajas ya fue depositada.");
+      }
+    }
+    if (args.method === "Efectivo") await assertCashCurrent(ctx, session!._id);
     if (args.method === "Efectivo" && args.flow === "Salida") await assertCashAvailable(ctx, args.orgId, session!._id, amount);
     const bankId = args.method === "Efectivo" ? undefined : args.bankId;
     const now = Date.now();
@@ -796,11 +965,15 @@ export const createTransaction = mutation({
       sourceId: undefined,
       bankId,
       workerId: args.workerId,
+      reference: args.reference?.trim() || undefined,
+      cashSessionIds: cashSessionIds.length ? cashSessionIds : undefined,
       confirmedAt: args.confirmedAt ?? now,
       createdAt: now,
       updatedAt: now,
       status: "Confirmada",
     });
+
+    for (const id of cashSessionIds) await ctx.db.patch(id, { depositId: txId });
 
     await logActivity(ctx, {
       orgId: args.orgId, area: args.kind === "Anticipo" ? "nomina" : "caja", refId: String(txId),

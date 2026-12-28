@@ -383,7 +383,7 @@ export function OrderDetailsDrawer({
             <Alert variant="warning">
               <AlertTitle>Pendiente por la anulación</AlertTitle>
               <AlertDescription>
-                {paid > 0 && <span>Devolver {money.format(paid)} a mano y registrarlo en Finanzas como egreso.</span>}
+                {paid > 0 && <span>Devolver {money.format(paid)} a mano y registrarlo en Caja diaria o Bancos como egreso.</span>}
                 {hasInvoice && <span>Anular la factura en el SRI o emitir una nota de crédito.</span>}
               </AlertDescription>
             </Alert>
@@ -838,7 +838,7 @@ export function OrderDetailsDrawer({
                     {order.status !== "Cancelada" && (
                       <ul className="list-disc space-y-1 pl-4 text-sm text-warning-foreground">
                         {order.status !== "Pendiente" && <li>Los repuestos vuelven al inventario.</li>}
-                        {paid > 0 && <li>Los {money.format(paid)} cobrados no se devuelven solos: entrégalos a mano y regístralo en Finanzas como egreso.</li>}
+                        {paid > 0 && <li>Los {money.format(paid)} cobrados no se devuelven solos: entrégalos a mano y regístralo en Caja diaria o Bancos como egreso.</li>}
                         {hasInvoice && <li>La factura sigue vigente: anúlala en el SRI o emite una nota de crédito.</li>}
                       </ul>
                     )}

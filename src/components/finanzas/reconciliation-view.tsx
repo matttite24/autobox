@@ -1,5 +1,7 @@
 "use client";
 
+import { formatDay } from "@/lib/format-day";
+import { DateField } from "@/components/ui/date-field";
 import { useState } from "react";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
@@ -138,7 +140,7 @@ export function ReconciliationView({ id, onBack }: { id: Id<"bank_reconciliation
                   <Checkbox aria-label={`Conciliar ${item.description}`} disabled={closed} checked={item.marked} onCheckedChange={(v) => mark([item._id], v === true)} />
                 </TableCell>
                 <TableCell className="tabular-nums">
-                  {format(item.confirmedAt, "dd/MM/yyyy")}
+                  {formatDay(item.confirmedAt)}
                   {item.confirmedAt < data.from && <span className="block text-xs text-muted-foreground">mes anterior</span>}
                 </TableCell>
                 <TableCell>
@@ -196,7 +198,7 @@ function BankMovement({ orgId, bankId, from, to, onDone }: { orgId: Id<"organiza
 
   return (
     <form onSubmit={submit} className="grid gap-3 rounded-xl border bg-background p-4 sm:grid-cols-[10rem_8rem_1fr_8rem_auto]">
-      <Input type="date" aria-label="Fecha" required min={format(from, "yyyy-MM-dd")} max={format(to, "yyyy-MM-dd")} value={date} onChange={(e) => setDate(e.target.value)} />
+      <DateField aria-label="Fecha" min={format(from, "yyyy-MM-dd")} max={format(to, "yyyy-MM-dd")} value={date} onChange={setDate} />
       <SelectField label="Tipo" value={flow} options={[{ value: "Salida", label: "Salida" }, { value: "Ingreso", label: "Ingreso" }]} onChange={setFlow} />
       <Input aria-label="Descripción" required placeholder="Comisión bancaria" value={description} onChange={(e) => setDescription(e.target.value)} />
       <Input aria-label="Monto" required type="number" min="0.01" step="0.01" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} />

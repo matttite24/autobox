@@ -10,7 +10,7 @@ import { BALANCE_TONE_CLASS, getBalanceDisplay } from "@/lib/balance-display";
 import { daysSince, deliveryUrgency, formatDelivery } from "@/lib/format-delivery";
 import { listSymptoms } from "@convex/lib/symptoms";
 import * as money from "@convex/lib/money";
-import { AlertCircleIcon, CalendarIcon, CalendarXIcon, ClockIcon, UserIcon, UserSettingsIcon } from "@/components/icons";
+import { AlertCircleIcon, CalendarIcon, CalendarXIcon, ClockIcon, UserIcon, UserSettingsIcon, CheckCircleIcon } from "@/components/icons";
 
 export type OrderCardOrder = Doc<"work_orders"> & {
   clientName: string;
@@ -116,9 +116,13 @@ export const OrderCard = memo(function OrderCard({
           </Badge>
         </CardAction>
         <CardDescription className="col-span-2 flex items-start gap-1.5 text-xs leading-relaxed">
-          <AlertCircleIcon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+          {symptoms.total > 0 && symptoms.done === symptoms.total ? (
+            <CheckCircleIcon className="mt-0.5 size-3.5 shrink-0 text-success-foreground" />
+          ) : (
+            <AlertCircleIcon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+          )}
           <span className="line-clamp-2">
-            {symptoms.total > 0 && symptoms.done === symptoms.total ? "✓ Todos los motivos completados" : symptoms.text || "—"}
+            {symptoms.total > 0 && symptoms.done === symptoms.total ? "Todos los motivos completados" : symptoms.text || "—"}
           </span>
         </CardDescription>
       </CardHeader>

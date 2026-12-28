@@ -19,7 +19,7 @@ async function setup() {
     await ctx.db.insert("organization_settings", { orgId, commercialName: "o", taxRate: 15, zeroTaxRate: 0, roundingMode: "none", currency: "USD", enabledPaymentMethods: ["Efectivo"], profitPlans: [], createdAt: 0, updatedAt: 0 });
     const clientId = await ctx.db.insert("clients", { orgId, name: "Ana", type: "Cliente" });
     const vehicleId = await ctx.db.insert("vehicles", { orgId, clientId, plate: "S/N", make: "M", model: "X" });
-    await ctx.db.insert("cash_sessions", { orgId, openingAmount: 0, openedAt: 1, status: "open" });
+    await ctx.db.insert("cash_sessions", { orgId, openingAmount: 0, openedAt: Date.now(), status: "open" });
     return { userId, orgId, clientId, vehicleId };
   });
   const as = t.withIdentity({ subject: `${ids.userId}|s` });

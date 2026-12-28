@@ -169,7 +169,7 @@ export function CreditNotes({ invoiceId, isOwner }: { invoiceId: Id<"countelseg_
             </ul>
             <div className="flex gap-2">
               <Link className={buttonVariants({ variant: "outline", size: "sm" })} href="/inventario">Ir a Almacén</Link>
-              <Link className={buttonVariants({ variant: "outline", size: "sm" })} href="/finanzas">Ir a Finanzas</Link>
+              <Link className={buttonVariants({ variant: "outline", size: "sm" })} href="/caja">Ir a Caja</Link>
             </div>
           </div>
           <AlertDialogFooter>

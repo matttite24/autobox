@@ -19,7 +19,7 @@ async function setup() {
     const networkId = await ctx.db.insert("payment_networks", { orgId, name: "Red", commissionRate: 5, currentBalance: 0, status: "Activo", ...stamp });
     const clientId = await ctx.db.insert("clients", { orgId, name: "c", type: "Cliente" });
     const vehicleId = await ctx.db.insert("vehicles", { orgId, clientId, plate: "A", make: "M", model: "X" });
-    await ctx.db.insert("cash_sessions", { orgId, openingAmount: 100, openedAt: 1, status: "open" });
+    await ctx.db.insert("cash_sessions", { orgId, openingAmount: 100, openedAt: Date.now(), status: "open" });
     return { userId, orgId, bankId, networkId, clientId, vehicleId };
   });
   const as = t.withIdentity({ subject: `${ids.userId}|s` });

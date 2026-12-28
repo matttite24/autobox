@@ -17,6 +17,7 @@ export function PrintTemplateButton({
   label = "Imprimir",
   variant = "secondary",
   iconOnly = false,
+  compact = false,
 }: {
   kind: "orden" | "ingreso" | "cotizacion" | "venta" | "etiqueta" | "caja";
   id: string;
@@ -24,6 +25,8 @@ export function PrintTemplateButton({
   variant?: "outline" | "ghost" | "default" | "secondary";
   /** Solo el ícono (el texto queda como nombre accesible), para pies de panel con poco espacio. */
   iconOnly?: boolean;
+  /** Del tamaño de los botones del encabezado, sin ocupar todo el ancho. */
+  compact?: boolean;
 }) {
   const [printing, setPrinting] = useState(false);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
@@ -121,10 +124,10 @@ export function PrintTemplateButton({
         <Button
           variant={variant}
           loading={printing}
-          size={iconOnly ? "icon" : "default"}
+          size={iconOnly ? "icon" : compact ? "sm" : "default"}
           aria-label={iconOnly ? label : undefined}
           title={iconOnly ? label : undefined}
-          className={iconOnly ? "text-muted-foreground" : "w-full"}
+          className={iconOnly ? "text-muted-foreground" : compact ? undefined : "w-full"}
           onClick={() => print("")}
         >
           {content}

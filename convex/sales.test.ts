@@ -14,7 +14,7 @@ async function paidSale() {
     const orgId = await ctx.db.insert("organizations", { name: "o" });
     await ctx.db.insert("memberships", { userId, orgId, role: "owner" });
     const clientId = await ctx.db.insert("clients", { orgId, name: "Ana", type: "Cliente" });
-    await ctx.db.insert("cash_sessions", { orgId, openingAmount: 0, openedAt: 1, status: "open" });
+    await ctx.db.insert("cash_sessions", { orgId, openingAmount: 0, openedAt: Date.now(), status: "open" });
     return { userId, orgId, clientId };
   });
   const as = t.withIdentity({ subject: `${ids.userId}|s` });

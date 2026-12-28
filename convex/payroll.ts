@@ -6,7 +6,7 @@ import { requireManager, requireManagerDoc } from "./access";
 import * as money from "./lib/money";
 import { internal } from "./_generated/api";
 import { hasRole } from "./lib/roles";
-import { assertCashAvailable } from "./lib/cash";
+import { assertCashAvailable, assertCashCurrent } from "./lib/cash";
 
 const PAYROLL_ONLY = "La nómina es solo para el propietario y los administradores.";
 
@@ -403,6 +403,7 @@ export const payPayment = mutation({
       const sessionId = await getOpenSessionId(ctx, payment.orgId);
       if (args.method === "Efectivo" && !sessionId) throw new ConvexError("No hay una caja diaria abierta para registrar pagos en efectivo.");
       if (args.method !== "Efectivo" && !args.bankId) throw new ConvexError("Selecciona una cuenta bancaria.");
+      if (args.method === "Efectivo") await assertCashCurrent(ctx, sessionId!);
       if (args.method === "Efectivo") await assertCashAvailable(ctx, payment.orgId, sessionId!, payment.netAmount);
       financeTransactionId = await ctx.db.insert("finance_transactions", {
         orgId: payment.orgId,
