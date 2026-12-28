@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toastManager } from "@/components/ui/toast";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
-import { PlusIcon, SearchIcon } from "@/components/icons";
+import { productCodes } from "@/components/compras/code-input";
+import { CloseIcon, PlusIcon, SearchIcon } from "@/components/icons";
 import * as money from "@convex/lib/money";
 
 type Purchase = Doc<"purchases">;
@@ -76,18 +77,36 @@ export function PurchaseItemAdder({ purchase }: { purchase: Purchase }) {
         <div className="relative">
           <SearchIcon className="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            className="pl-9"
-            placeholder="Buscar producto o escribir una línea manual"
+            className="pl-9 *:data-[slot=input]:pe-9"
+            placeholder="Buscar por nombre, código o N° de parte, o escribir una línea manual"
             aria-label="Producto o descripción"
             value={search}
             onChange={(e) => { setSearch(e.target.value); setPicked(null); setDescription(e.target.value); }}
           />
+          {search && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              className="absolute right-1.5 top-1/2 z-10 -translate-y-1/2 text-muted-foreground"
+              aria-label="Limpiar búsqueda"
+              onClick={(e) => {
+                reset();
+                e.currentTarget.parentElement?.querySelector("input")?.focus();
+              }}
+            >
+              <CloseIcon className="size-4" />
+            </Button>
+          )}
           {matches.length > 0 && (
             <ul className="absolute z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-lg border bg-popover p-1 shadow-lg" role="listbox">
               {matches.map((item) => (
                 <li key={item._id}>
                   <button type="button" role="option" aria-selected={false} onClick={() => pick(item)} className="flex w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-sm hover:bg-accent">
-                    <span className="min-w-0 truncate font-medium">{item.name}</span>
+                    <span className="min-w-0">
+                      <span className="block truncate font-medium">{item.name}</span>
+                      <span className="block truncate font-mono text-xs text-muted-foreground">{productCodes(item)}</span>
+                    </span>
                     <span className="shrink-0 text-xs text-muted-foreground">Stock {item.quantity}{item.costPrice !== undefined ? ` · ${money.format(item.costPrice)}` : ""}</span>
                   </button>
                 </li>
@@ -110,7 +129,7 @@ export function PurchaseItemAdder({ purchase }: { purchase: Purchase }) {
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">
-        {picked ? `Se suma al inventario de «${picked.name}» al recibir la compra.` : "Una línea manual puede crearse como producto al cargar la compra."}
+        {picked ? `Se suma al inventario de «${picked.name}» (${productCodes(picked)}) al recibir la compra.` : "Una línea manual puede crearse como producto al cargar la compra."}
       </p>
     </form>
   );

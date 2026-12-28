@@ -65,7 +65,8 @@ export function InventoryDetails({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onEdit: (item: InventoryDoc) => void;
-  onAdjust: (item: InventoryDoc) => void;
+  /** Sin esto no se ofrece ajustar el stock (p. ej. al consultar desde una compra). */
+  onAdjust?: (item: InventoryDoc) => void;
 }) {
   const { orgId } = useOrg();
   const categories = useQuery(api.categories.list, open && orgId ? { orgId } : "skip");
@@ -102,6 +103,7 @@ export function InventoryDetails({
     { label: "Categoría", value: category ?? "Sin categoría" },
     { label: "Marca", value: item.brand || "—" },
     { label: "Unidad de medida", value: item.unit || "—" },
+    { label: "Código", value: item.sku || item.code },
     { label: "N° de parte", value: item.partNumber || "—" },
     { label: "N° alternos", value: item.altPartNumbers || "—" },
     { label: "Ubicación", value: item.location || "—" },
@@ -118,7 +120,7 @@ export function InventoryDetails({
                 {item.name}
                 {item.status === "Inactivo" && <Badge variant="secondary" size="sm">Inactivo</Badge>}
               </DrawerTitle>
-              <p className="mt-0.5 font-mono text-xs text-muted-foreground">{[item.sku, item.code].filter(Boolean).join(" · ")}</p>
+              <p className="mt-0.5 font-mono text-xs text-muted-foreground">{item.sku || item.code}</p>
             </div>
             <DrawerClose render={<Button type="button" variant="ghost" size="icon" aria-label="Cerrar panel" className="text-muted-foreground" />}>
               <CloseIcon className="size-5" />
@@ -253,10 +255,12 @@ export function InventoryDetails({
             </div>
           )}
           <div className="flex items-center gap-2">
-            <Button type="button" variant="outline" className="gap-1.5" onClick={() => onAdjust(item)}>
-              <SlidersIcon className="size-4" />
-              Ajustar stock
-            </Button>
+            {onAdjust && (
+              <Button type="button" variant="outline" className="gap-1.5" onClick={() => onAdjust(item)}>
+                <SlidersIcon className="size-4" />
+                Ajustar stock
+              </Button>
+            )}
             <Button type="button" className="gap-1.5" onClick={() => onEdit(item)}>
               <PencilIcon className="size-4" />
               Editar

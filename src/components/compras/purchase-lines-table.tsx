@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import type { Doc, Id } from "@convex/_generated/dataModel";
@@ -11,9 +11,10 @@ import { ConfirmDeleteButton } from "@/components/ui/confirm-delete-button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { InventoryDetails } from "@/components/inventario/inventory-details";
 import { InventoryForm } from "@/components/inventario/inventory-form";
-import { autoCode, CodeInput } from "@/components/compras/code-input";
-import { PlusIcon, SearchIcon } from "@/components/icons";
+import { autoCode, CodeInput, ProductCode, productCodes } from "@/components/compras/code-input";
+import { CloseIcon, EyeIcon, PlusIcon, SearchIcon } from "@/components/icons";
 import * as money from "@convex/lib/money";
 
 type Purchase = Doc<"purchases">;
@@ -29,6 +30,15 @@ export function PurchaseLinesTable({ purchase, editable, onChange }: { purchase:
   const products = useStableQuery(api.inventory.byIds, ids.length ? { orgId: purchase.orgId, ids } : "skip");
   const byId = new Map((products ?? []).map((p) => [p._id, p]));
   const [creating, setCreating] = useState<{ line: Line; sku: string; open: boolean } | null>(null);
+
+  // Ficha del producto de una línea; editarlo se hace sin salir de la compra
+  const [viewing, setViewing] = useState<{ id: Id<"inventory">; open: boolean } | null>(null);
+  const [editing, setEditing] = useState<Id<"inventory"> | null>(null);
+  const viewed = viewing ? byId.get(viewing.id) : undefined;
+  const edited = editing ? byId.get(editing) : undefined;
+
+  // Lo recién escrito: «Crear producto» se puede pulsar antes de que el guardado vuelva del servidor
+  const typed = useRef<Record<string, string>>({});
 
   const patch = (id: string, changes: Partial<Line>) =>
     onChange(items.map((line) => {
@@ -59,7 +69,9 @@ export function PurchaseLinesTable({ purchase, editable, onChange }: { purchase:
                 <TableRow key={line.id}>
                   <TableCell className="align-top font-mono text-xs">
                     {editable && !line.inventoryId ? (
-                      <LineCode key={line.code ?? ""} label={`Código de ${line.description}`} value={line.code ?? ""} onCommit={(value) => patch(line.id, { code: value.trim() || undefined })} />
+                      <LineCode key={line.code ?? ""} label={`Código de ${line.description}`} value={line.code ?? ""} onCommit={(value) => { typed.current[line.id] = value.trim(); return patch(line.id, { code: value.trim() || undefined }); }} />
+                    ) : editable && product ? (
+                      <ProductCode product={product} label={`Código de ${product.name}`} />
                     ) : (
                       <span className="inline-block py-1.5">{code || "—"}</span>
                     )}
@@ -67,11 +79,17 @@ export function PurchaseLinesTable({ purchase, editable, onChange }: { purchase:
                   <TableCell className="whitespace-normal align-top">
                     <span className="block font-medium">{product?.name ?? line.description}</span>
                     {product && product.name !== line.description && <span className="block text-xs text-muted-foreground">En la factura: {line.description}</span>}
-                    {editable && (
+                    {(editable || product) && (
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
-                        <ProductPicker orgId={purchase.orgId} linked={Boolean(line.inventoryId)} onPick={(id) => patch(line.id, { inventoryId: id })} />
-                        {!line.inventoryId && (
-                          <Button type="button" size="xs" variant="outline" onClick={() => setCreating({ line, sku: line.code || autoCode(), open: true })}>
+                        {editable && <ProductPicker orgId={purchase.orgId} linked={Boolean(line.inventoryId)} onPick={(id) => patch(line.id, { inventoryId: id })} />}
+                        {product && (
+                          <Button type="button" size="xs" variant="ghost" onClick={() => setViewing({ id: product._id, open: true })}>
+                            <EyeIcon className="size-3.5" />
+                            Ver detalles
+                          </Button>
+                        )}
+                        {editable && !line.inventoryId && (
+                          <Button type="button" size="xs" variant="outline" onClick={() => setCreating({ line, sku: (typed.current[line.id] ?? line.code) || autoCode(), open: true })}>
                             <PlusIcon className="size-3.5" />
                             Crear producto
                           </Button>
@@ -107,6 +125,15 @@ export function PurchaseLinesTable({ purchase, editable, onChange }: { purchase:
           </TableBody>
         </Table>
       </div>
+
+      {/* Siempre montado: así el cajón anima al abrir y al cerrar */}
+      <InventoryDetails
+        item={viewed ?? null}
+        open={Boolean(viewing?.open)}
+        onOpenChange={(open) => setViewing((current) => current && { ...current, open })}
+        onEdit={(item) => { setViewing((current) => current && { ...current, open: false }); setEditing(item._id); }}
+      />
+      {edited && <InventoryForm key={edited._id} item={edited} mode="edit" open onOpenChange={(open) => !open && setEditing(null)} />}
 
       {creating && (
         <InventoryForm
@@ -179,13 +206,20 @@ function ProductPicker({ orgId, linked, onPick }: { orgId: Id<"organizations">; 
         }
       />
       <PopoverContent className="w-80 p-2" align="start">
-        <Input autoFocus placeholder="Buscar por nombre, SKU o código" aria-label="Buscar producto" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <div className="relative">
+          <Input autoFocus className="*:data-[slot=input]:pe-9" placeholder="Buscar por nombre, código o N° de parte" aria-label="Buscar producto" value={search} onChange={(e) => setSearch(e.target.value)} />
+          {search && (
+            <Button type="button" variant="ghost" size="icon-xs" className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground" aria-label="Limpiar búsqueda" onClick={(e) => { setSearch(""); e.currentTarget.parentElement?.querySelector("input")?.focus(); }}>
+              <CloseIcon className="size-4" />
+            </Button>
+          )}
+        </div>
         <ul className="mt-2 max-h-64 overflow-y-auto" role="listbox">
           {matches.map((item) => (
             <li key={item._id}>
-              <button type="button" role="option" aria-selected={false} onClick={() => choose(item._id)} className="flex w-full items-center justify-between gap-3 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent">
-                <span className="min-w-0 truncate">{item.name}</span>
-                <span className="shrink-0 text-xs text-muted-foreground">{item.sku || item.code}</span>
+              <button type="button" role="option" aria-selected={false} onClick={() => choose(item._id)} className="block w-full rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent">
+                <span className="block truncate">{item.name}</span>
+                <span className="block truncate font-mono text-xs text-muted-foreground">{productCodes(item)}</span>
               </button>
             </li>
           ))}

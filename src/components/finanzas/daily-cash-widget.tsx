@@ -19,21 +19,14 @@ export function DailyCashWidget() {
   const { orgId } = useOrg();
   const { isAuthenticated } = useConvexAuth();
 
-  // Día local del navegador
-  const todayStart = new Date().setHours(0, 0, 0, 0);
-  const todayEnd = new Date().setHours(23, 59, 59, 999);
+  const cash = useQuery(api.finances.cashSummary, isAuthenticated && orgId ? { orgId } : "skip");
 
-  const dashboard = useQuery(
-    api.finances.getDashboard,
-    isAuthenticated && orgId ? { orgId, from: todayStart, to: todayEnd } : "skip",
-  );
-
-  const isOpen = dashboard?.session?.status === "open";
-  const stale = isOpen && isStaleCash(dashboard!.session!.openedAt);
-  const openingDate = dashboard?.session?.openingDate;
-  const openedBy = dashboard?.session?.openedBy;
-  const entradas = dashboard?.totals?.sessionIn ?? 0;
-  const closing = dashboard?.totals?.closing ?? 0;
+  const isOpen = !!cash;
+  const stale = !!cash && isStaleCash(cash.openedAt);
+  const openingDate = cash?.openingDate;
+  const openedBy = cash?.openedBy;
+  const entradas = cash?.sessionIn ?? 0;
+  const closing = cash?.closing ?? 0;
 
   return (
     <Link

@@ -108,3 +108,18 @@ El color nunca es la única señal: acompañarlo con signo, texto o icono.
 
 - Verlo a 375 px y en escritorio, en claro y oscuro.
 - Abrir y cerrar cada cajón para comprobar la animación.
+
+## Textos largos en diálogos
+
+Un `grid` dentro de un diálogo o cajón lleva `grid-cols-1`: sin él la columna crece hasta el texto más largo y se
+desborda. En una lista para elegir (proveedores, clientes, productos) el nombre pasa a otra línea (`break-words`), no se corta.
+
+## Procesos por pasos
+
+Si algo se completa en varias pantallas (una compra: productos → revisar → completar), las acciones del encabezado son
+los pasos numerados (`components/compras/purchase-steps.tsx`). La decisión final va en un diálogo, no en más botones del encabezado.
+
+## Volver
+
+Una pantalla de detalle usa la flecha a la izquierda del título (`<AppHeader back={{ href, label }}>`), después del botón
+de la barra lateral. No pongas botones «Volver» entre las acciones de la derecha.

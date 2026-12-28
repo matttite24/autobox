@@ -5,6 +5,23 @@ import { authTables } from "@convex-dev/auth/server";
 export const expenseCategory = v.union(v.literal("Vivienda"), v.literal("Alimentación"), v.literal("Transporte"), v.literal("Combustible"), v.literal("Otros"));
 export const expenseDocument = v.union(v.literal("Factura"), v.literal("Nota de venta"), v.literal("DNA"));
 
+const closingMovement = v.object({
+  id: v.id("finance_transactions"),
+  at: v.number(),
+  description: v.string(),
+  flow: v.union(v.literal("Ingreso"), v.literal("Salida")),
+  amount: v.number(),
+});
+const closingCollection = v.object({
+  id: v.id("finance_transactions"),
+  at: v.number(),
+  description: v.string(),
+  method: v.union(v.literal("Transferencia"), v.literal("Tarjeta")),
+  amount: v.number(), // lo que pagó el cliente
+  commission: v.number(),
+  target: v.optional(v.string()), // cuenta bancaria o red de cobro
+});
+
 export default defineSchema({
   ...authTables,
   organizations: defineTable({
@@ -243,27 +260,27 @@ export default defineSchema({
     status: v.union(v.literal("open"), v.literal("closed")),
     // El depósito bancario en el que se llevó el efectivo de este cierre
     depositId: v.optional(v.id("finance_transactions")),
-    // Lista del efectivo tal como estaba al cerrar (sin el fondo, el arqueo ni el retiro)
-    movements: v.optional(v.array(v.object({
-      id: v.id("finance_transactions"),
-      at: v.number(),
-      description: v.string(),
-      flow: v.union(v.literal("Ingreso"), v.literal("Salida")),
-      amount: v.number(),
-    }))),
-    // Foto de los cobros por banco al cerrar: anular uno después no cambia un cierre ya hecho
-    collections: v.optional(v.array(v.object({
-      id: v.id("finance_transactions"),
-      at: v.number(),
-      description: v.string(),
-      method: v.union(v.literal("Transferencia"), v.literal("Tarjeta")),
-      amount: v.number(), // lo que pagó el cliente
-      commission: v.number(),
-      target: v.optional(v.string()), // cuenta bancaria o red de cobro
-    }))),
+    totals: v.optional(v.object({
+      transferencias: v.number(),
+      tarjetas: v.number(),
+      comisiones: v.number(),
+      cuentas: v.array(v.object({ name: v.string(), amount: v.number() })),
+      redes: v.array(v.object({ name: v.string(), amount: v.number() })),
+    })),
+    // Cierres de las primeras horas: llevaban las listas aquí (ahora en `cash_closing_details`)
+    movements: v.optional(v.array(closingMovement)),
+    collections: v.optional(v.array(closingCollection)),
   })
     .index("by_org_and_status", ["orgId", "status"])
     .index("by_org_and_openedAt", ["orgId", "openedAt"]),
+
+  // La lista de movimientos de cada cierre, tal como estaba al cerrar
+  cash_closing_details: defineTable({
+    orgId: v.id("organizations"),
+    sessionId: v.id("cash_sessions"),
+    movements: v.array(closingMovement),
+    collections: v.array(closingCollection),
+  }).index("by_sessionId", ["sessionId"]),
 
   finance_transactions: defineTable({
     orgId: v.id("organizations"),

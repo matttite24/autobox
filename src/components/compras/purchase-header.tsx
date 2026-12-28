@@ -4,6 +4,8 @@ import { useState, type ReactNode } from "react";
 import type { Doc } from "@convex/_generated/dataModel";
 import { AppHeader } from "@/components/app-header";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { PencilIcon } from "@/components/icons";
 import { documentLabel } from "@/lib/purchase-document";
 import { allocateInstallments } from "@convex/lib/installments";
 import { purchaseTotals } from "@convex/lib/purchaseTax";
@@ -23,7 +25,14 @@ function Inline({ label, value }: { label: string; value: ReactNode }) {
 }
 
 /** Encabezado de una compra (título, proveedor y resumen): el mismo en todas sus pantallas; solo cambian las acciones. */
-export function PurchaseHeader({ purchase, actions, taxRate, zeroTaxRate }: { purchase: Purchase; actions: ReactNode; taxRate: number; zeroTaxRate: number }) {
+export function PurchaseHeader({ purchase, actions, taxRate, zeroTaxRate, onEdit }: {
+  purchase: Purchase;
+  actions: ReactNode;
+  taxRate: number;
+  zeroTaxRate: number;
+  /** Editar los datos de la compra: el lápiz va junto al proveedor. */
+  onEdit?: () => void;
+}) {
   const [now] = useState(() => Date.now());
   const supplier = purchase.supplierData;
   const { total } = purchaseTotals(purchase.items, taxRate, zeroTaxRate);
@@ -39,13 +48,16 @@ export function PurchaseHeader({ purchase, actions, taxRate, zeroTaxRate }: { pu
   return (
     <>
       <AppHeader
-        title={`Compra · ${documentLabel(purchase.documentType, purchase.number)}`}
-        mobileTitle="Compra"
+        back={{ href: "/compras", label: "Volver a compras" }}
+        title="Compra"
+        hideTitle
         stacked
         inlineFilters
         actions={actions}
         filters={
           <div className="flex min-w-0 items-center gap-4 text-sm">
+            <span className="shrink-0 font-semibold">{documentLabel(purchase.documentType, purchase.number)}</span>
+            <span aria-hidden className="h-5 w-px shrink-0 bg-border" />
             <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold text-muted-foreground">
               {purchase.supplierName[0]?.toUpperCase()}
             </span>
@@ -55,6 +67,11 @@ export function PurchaseHeader({ purchase, actions, taxRate, zeroTaxRate }: { pu
             {supplier?.email && <a href={`mailto:${supplier.email}`} className="shrink-0 text-muted-foreground hover:text-foreground">{supplier.email}</a>}
             {supplier?.address && <span className="max-w-64 truncate text-muted-foreground" title={supplier.address}>{supplier.address}</span>}
             {!supplier && <span className="text-muted-foreground">Proveedor sin ficha</span>}
+            {onEdit && (
+              <Button variant="ghost" size="icon-sm" className="shrink-0 text-muted-foreground" aria-label="Editar datos de la compra" title="Editar datos de la compra" onClick={onEdit}>
+                <PencilIcon className="size-4" />
+              </Button>
+            )}
           </div>
         }
       />
@@ -76,7 +93,6 @@ export function PurchaseHeader({ purchase, actions, taxRate, zeroTaxRate }: { pu
               </span>
             }
           />
-          <Inline label="Documento" value={documentLabel(purchase.documentType, purchase.number)} />
           <Inline label="Fecha de compra" value={date(purchase.issueDate)} />
           {purchase.receivedAt && <Inline label="Cargada" value={date(purchase.receivedAt)} />}
           <Inline label="Ítems" value={purchase.items.length} />

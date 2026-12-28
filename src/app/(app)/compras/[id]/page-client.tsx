@@ -3,7 +3,6 @@
 import { DocumentActivity } from "@/components/activity/document-activity";
 import { docTaxRate, docZeroTaxRate } from "@convex/lib/taxes";
 import { useState } from "react";
-import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
@@ -15,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AlertDialog, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogPopup, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { PurchaseHeader } from "@/components/compras/purchase-header";
+import { PurchaseSteps } from "@/components/compras/purchase-steps";
 import { PurchaseLinesTable } from "@/components/compras/purchase-lines-table";
 import { toastManager } from "@/components/ui/toast";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
@@ -26,7 +26,7 @@ import { PurchaseDetailsDialog } from "@/components/compras/purchase-details-dia
 import { PurchaseItemAdder } from "@/components/compras/purchase-item-adder";
 import { PurchasePaymentsPanel } from "@/components/compras/purchase-payments-panel";
 import { useOrg } from "@/components/providers/org-provider";
-import { ChevronLeftIcon, TrashIcon, PackageDownIcon, CreditCardIcon, PencilIcon } from "@/components/icons";
+import { TrashIcon, CreditCardIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import * as money from "@convex/lib/money";
 import { purchaseTotals } from "@convex/lib/purchaseTax";
@@ -62,17 +62,12 @@ export default function PurchaseClientPage() {
 
   const fail = (title: string, error: unknown) => toastManager.add({ type: "error", title, description: errorMessage(error, "Inténtalo de nuevo.") });
 
-  const back = (
-    <Button variant="ghost" size="sm" render={<Link href="/compras" />}>
-      <ChevronLeftIcon className="size-4" />
-      Compras
-    </Button>
-  );
+  const back = { href: "/compras", label: "Volver a compras" };
 
   if (purchase === undefined) {
     return (
       <div className="flex h-full flex-col">
-        <AppHeader title="Compra" actions={back} />
+        <AppHeader title="Compra" back={back} />
         <main className="space-y-4 p-6"><Skeleton className="h-10 w-1/3" /><Skeleton className="h-64 w-full" /></main>
       </div>
     );
@@ -80,7 +75,7 @@ export default function PurchaseClientPage() {
   if (purchase === null) {
     return (
       <div className="flex h-full flex-col">
-        <AppHeader title="Compra" actions={back} />
+        <AppHeader title="Compra" back={back} />
         <main className="p-6 text-sm text-muted-foreground">Esta compra no existe o fue eliminada.</main>
       </div>
     );
@@ -167,22 +162,8 @@ export default function PurchaseClientPage() {
         purchase={purchase}
         taxRate={taxRate}
         zeroTaxRate={zeroTaxRate}
-        actions={
-          <div className="flex items-center gap-2">
-            {back}
-            {isDraft && (
-              <Button variant="ghost" size="icon-sm" aria-label="Editar datos de la compra" title="Editar datos de la compra" className="text-muted-foreground" onClick={() => setEditOpen(true)}>
-                <PencilIcon className="size-4" />
-              </Button>
-            )}
-            {isDraft && (
-              <Button size="sm" variant="success" disabled={items.length === 0} render={<Link href={`/compras/${purchase._id}/cargar`} />}>
-                <PackageDownIcon className="size-4" />
-                Cargar compra
-              </Button>
-            )}
-          </div>
-        }
+        onEdit={isDraft ? () => setEditOpen(true) : undefined}
+        actions={isDraft && <PurchaseSteps purchaseId={purchase._id} current={1} disabled={items.length === 0} />}
       />
 
       <main className="flex-1 overflow-y-auto bg-muted/10 p-4 sm:p-6">

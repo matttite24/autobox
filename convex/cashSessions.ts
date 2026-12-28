@@ -21,7 +21,7 @@ function summary(session: Doc<"cash_sessions">) {
     closingNotes: session.closingNotes,
     deposited: session.depositId !== undefined,
     // Sin foto (cierres anteriores a esta función) no se conocen los cobros por banco
-    ...(session.collections ? collectionTotals(session.collections) : {}),
+    ...(session.totals ?? (session.collections ? collectionTotals(session.collections) : {})),
   };
 }
 
@@ -45,12 +45,13 @@ export const get = query({
   handler: async (ctx, { id }) => {
     const { doc: session } = await requireManagerDoc(ctx, "cash_sessions", id, CLOSINGS_ONLY);
     // Los cierres anteriores a la lista guardada se reconstruyen desde sus movimientos
-    const movements = session.movements ?? (await cashMovements(ctx, session.orgId, session._id));
+    const detail = await ctx.db.query("cash_closing_details").withIndex("by_sessionId", (q) => q.eq("sessionId", session._id)).first();
+    const movements = detail?.movements ?? session.movements ?? (await cashMovements(ctx, session.orgId, session._id));
     return {
       ...summary(session),
       orgId: session.orgId,
       movements,
-      collections: session.collections,
+      collections: detail?.collections ?? session.collections,
       entradas: money.sum(movements.filter((m) => m.flow === "Ingreso").map((m) => m.amount)),
       salidas: money.sum(movements.filter((m) => m.flow === "Salida").map((m) => m.amount)),
     };

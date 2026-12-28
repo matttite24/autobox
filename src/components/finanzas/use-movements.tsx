@@ -30,15 +30,16 @@ export function useMovements({ openCash = false }: { openCash?: boolean } = {}) 
   const [search, setSearch] = useState("");
   const query = useDebounce(search).trim().toLowerCase();
   const [dateRange, setDateRange] = useState<DateRange | undefined>(lastWeek);
+  // Mientras se elige el rango solo hay fecha inicial: se toma ese día, nunca todo el historial
+  const from = dateRange?.from ?? lastWeek().from!;
+  const to = dateRange?.to ?? dateRange?.from ?? new Date();
   const dashboard = useStableQuery(
     api.finances.getDashboard,
-    orgId && openCash
-      ? { orgId, openCash: true }
-      : orgId && dateRange?.from && dateRange?.to
-      ? { orgId, from: new Date(dateRange.from).setHours(0, 0, 0, 0), to: new Date(dateRange.to).setHours(23, 59, 59, 999) }
-      : orgId
-        ? { orgId }
-        : "skip",
+    !orgId
+      ? "skip"
+      : openCash
+        ? { orgId, openCash: true }
+        : { orgId, from: new Date(from).setHours(0, 0, 0, 0), to: new Date(to).setHours(23, 59, 59, 999) },
   );
   const matches = searchMatcher(query);
   const rows = ((dashboard?.transactions ?? []) as FinanceTransaction[]).filter((tx) =>
@@ -49,9 +50,7 @@ export function useMovements({ openCash = false }: { openCash?: boolean } = {}) 
     ? opened
       ? `Desde la apertura del ${formatDay(opened)}`
       : "Caja cerrada"
-    : dateRange?.from && dateRange?.to
-    ? `${formatDay(dateRange.from)} - ${formatDay(dateRange.to)}`
-    : "Todo el periodo";
+    : `${formatDay(from)} - ${formatDay(to)}`;
 
   const toolbar = (
     <SearchFilterBar

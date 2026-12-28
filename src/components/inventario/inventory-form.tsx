@@ -164,7 +164,8 @@ export function InventoryForm({
     name: src?.name || defaults?.name || "",
     brand: src?.brand || "",
     unit: src?.unit || "",
-    sku: src?.sku || defaults?.sku || "",
+    // El mismo código que muestran las listas: sin SKU, es el interno
+    sku: src ? src.sku || src.code || "" : defaults?.sku || "",
     partNumber: src?.partNumber || "",
     altPartNumbers: src?.altPartNumbers || "",
     code: src?.code || "",
@@ -208,7 +209,8 @@ export function InventoryForm({
         name: formData.name.trim(),
         brand: formData.brand.trim(),
         // Al editar, vacío borra el SKU guardado
-        sku: formData.sku.trim() || (isEditing ? "" : undefined),
+        // Sin tocar un código que venía del campo interno, no se copia
+        sku: item && !item.sku && formData.sku.trim() === item.code ? "" : formData.sku.trim() || (isEditing ? "" : undefined),
         // Siempre se envían: vacío borra lo guardado
         partNumber: formData.partNumber.trim(),
         altPartNumbers: formData.altPartNumbers.trim(),
@@ -303,12 +305,8 @@ export function InventoryForm({
                 <Input value={formData.altPartNumbers} onChange={(e) => set("altPartNumbers", e.target.value)} placeholder="Separados por coma" className="font-mono" />
               </Field>
               <Field>
-                <FieldLabel>SKU (opcional)</FieldLabel>
-                <Input value={formData.sku} onChange={(e) => set("sku", e.target.value)} placeholder="FLT-1002" />
-              </Field>
-              <Field>
-                <FieldLabel>Código interno</FieldLabel>
-                <Input value={formData.code} onChange={(e) => set("code", e.target.value)} placeholder="Automático" />
+                <FieldLabel>Código</FieldLabel>
+                <Input value={formData.sku} onChange={(e) => set("sku", e.target.value)} placeholder="Automático si lo dejas vacío" className="font-mono" />
               </Field>
               <Field>
                 <FieldLabel>Categoría</FieldLabel>

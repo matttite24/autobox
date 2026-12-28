@@ -306,10 +306,11 @@ export const create = mutation({
   },
 });
 
-/** Datos del documento (tipo, número y fecha). El proveedor no cambia. Solo mientras la compra no se haya cargado al inventario. */
+/** Proveedor y datos del documento (tipo, número y fecha). Solo mientras la compra no se haya cargado al inventario. */
 export const updateDetails = mutation({
   args: {
     id: v.id("purchases"),
+    supplierId: v.optional(v.id("clients")),
     documentType,
     number: v.optional(v.string()),
     issueDate: v.number(),
@@ -320,8 +321,11 @@ export const updateDetails = mutation({
     if (purchase.status !== "Borrador") throw new ConvexError("Solo se pueden editar los datos de una compra que aún no se ha cargado.");
     if (!Number.isFinite(args.issueDate)) throw new ConvexError("La fecha de compra no es válida.");
     const number = args.number?.trim() || undefined;
-    await assertUniqueNumber(ctx, purchase.orgId, purchase.supplierId, number, purchase._id);
+    const changed = args.supplierId && args.supplierId !== purchase.supplierId ? await requireSupplier(ctx, purchase.orgId, args.supplierId) : undefined;
+    await assertUniqueNumber(ctx, purchase.orgId, changed?._id ?? purchase.supplierId, number, purchase._id);
+    if (changed) await logPurchase(ctx, { ...purchase, number, supplierName: changed.name }, `Proveedor cambiado: antes ${purchase.supplierName}`);
     await ctx.db.patch(args.id, {
+      ...(changed ? { supplierId: changed._id, supplierName: changed.name } : {}),
       documentType: args.documentType,
       number,
       issueDate: args.issueDate,

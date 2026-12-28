@@ -196,7 +196,8 @@ describe("saldo por movimiento", () => {
     await deposit(5);
     const rows = async (to?: number) => (await s.as.query(api.finances.getDashboard, { orgId: s.orgId, to })).transactions;
     const all = await rows();
-    const of = (amount: number, method: string) => all.find((tx) => tx.amount === amount && tx.method === method)!;
+    const box = (await s.as.query(api.finances.getDashboard, { orgId: s.orgId, openCash: true })).transactions;
+    const of = (amount: number, method: string) => (method === "Efectivo" ? box : all).find((tx) => tx.amount === amount && tx.method === method)!;
     expect(of(100, "Efectivo").cashBalance).toBe(100);
     expect(of(30, "Efectivo").cashBalance).toBe(70);
         expect(of(50, "Banco").bankBalance).toBe(50);
@@ -252,7 +253,8 @@ describe("lista guardada en el cierre", () => {
     await s.move("Salida", 20);
     await s.close();
     const [session] = await s.sessions();
-    expect(session.movements?.map((m) => [m.flow, m.amount])).toEqual([["Ingreso", 50], ["Salida", 20]]);
+    const [saved] = await s.t.run((ctx) => ctx.db.query("cash_closing_details").collect());
+    expect(saved.movements.map((m) => [m.flow, m.amount])).toEqual([["Ingreso", 50], ["Salida", 20]]);
     await s.t.run((ctx) => ctx.db.delete(txId));
     const detail = await s.as.query(api.cashSessions.get, { id: session._id });
     expect(detail).toMatchObject({ entradas: 50, salidas: 20 });

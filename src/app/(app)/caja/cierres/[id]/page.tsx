@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
@@ -10,8 +9,6 @@ import { AppHeader } from "@/components/app-header";
 import { PrintTemplateButton } from "@/components/documentos/print-template-button";
 import { CollectionTotals } from "@/components/finanzas/collection-totals";
 import { Difference, when } from "@/components/finanzas/closing-format";
-import { Button } from "@/components/ui/button";
-import { ChevronLeftIcon } from "@/components/icons";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
@@ -36,15 +33,8 @@ export default function CierrePage() {
         title="Cierre de caja"
         mobileTitle="Cierre"
         stacked
-        actions={
-          <div className="flex items-center gap-2">
-            <Button variant="ghost" size="sm" render={<Link href="/caja/cierres" />}>
-              <ChevronLeftIcon className="size-4" />
-              Volver
-            </Button>
-            {session && <PrintTemplateButton kind="caja" id={id} variant="outline" compact />}
-          </div>
-        }
+        back={{ href: "/caja/cierres", label: "Volver a cierres" }}
+        actions={session && <PrintTemplateButton kind="caja" id={id} variant="outline" compact />}
       />
 
       <main className="min-h-0 flex-1 overflow-auto p-4 sm:p-6">

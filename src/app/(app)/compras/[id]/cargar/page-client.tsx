@@ -2,7 +2,6 @@
 
 import { docTaxRate, docZeroTaxRate } from "@convex/lib/taxes";
 import { useState } from "react";
-import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
@@ -21,9 +20,10 @@ import { toastManager } from "@/components/ui/toast";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 import { PurchasePaymentDialog } from "@/components/compras/purchase-payment-dialog";
 import { emptyPaymentDraft, type PaymentDraft } from "@/components/compras/payment-method-fields";
-import { CodeInput } from "@/components/compras/code-input";
+import { CodeInput, ProductCode } from "@/components/compras/code-input";
 import { PurchaseHeader } from "@/components/compras/purchase-header";
-import { ChevronLeftIcon, PackageDownIcon } from "@/components/icons";
+import { PurchaseSteps } from "@/components/compras/purchase-steps";
+import { Dialog, DialogDescription, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@/components/ui/dialog";
 import { allocateInstallments, nextInstallment, planIssue } from "@convex/lib/installments";
 import { isExpenseLine, purchaseTotals } from "@convex/lib/purchaseTax";
 import * as money from "@convex/lib/money";
@@ -35,12 +35,7 @@ type Plan = Record<string, NonNullable<Line["load"]>>;
 /** Valor del desplegable para la categoría que el servidor crea si hace falta. */
 const DEFAULT_CATEGORY = "importados";
 
-const back = (id: string) => (
-  <Button variant="ghost" size="sm" render={<Link href={`/compras/${id}`} />}>
-    <ChevronLeftIcon className="size-4" />
-    Compra
-  </Button>
-);
+const back = (id: string) => ({ href: `/compras/${id}`, label: "Volver a la compra" });
 
 export default function PurchaseLoadClientPage() {
   const { id } = useParams<{ id: string }>();
@@ -49,7 +44,7 @@ export default function PurchaseLoadClientPage() {
   if (!purchase) {
     return (
       <div className="flex h-full flex-col">
-        <AppHeader title="Cargar al inventario" actions={back(id)} />
+        <AppHeader title="Cargar al inventario" back={back(id)} />
         <main className="p-6">
           {purchase === null ? <p className="text-sm text-muted-foreground">Esta compra no existe o fue eliminada.</p> : <Skeleton className="h-64 w-full" />}
         </main>
@@ -74,6 +69,7 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
   const [plan, setPlan] = useState<Plan>(() => Object.fromEntries(items.map((line) => [line.id, line.load ?? {}])));
   const [margin, setMargin] = useState(() => String(purchase.loadPlan?.margin ?? 30));
   const [loading, setLoading] = useState(false);
+  const [completing, setCompleting] = useState(false);
   const [codes, setCodes] = useState<Record<string, string>>(() => Object.fromEntries(items.map((line) => [line.id, line.code ?? ""])));
   const [now] = useState(() => Date.now());
   const [pay, setPay] = useState<{ draft: PaymentDraft; title: string; open: boolean } | null>(null);
@@ -127,6 +123,7 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
         })),
       });
       toastManager.add({ type: "success", title: "Compra cargada", description: "El inventario se actualizó con los ítems." });
+      setCompleting(false);
       if (!thenPay || balance <= 0) return router.replace(`/compras/${purchase._id}`);
       const next = purchase.paymentTerms === "Credito" && purchase.installments ? nextInstallment(allocateInstallments(purchase.installments, paid, now)) : undefined;
       setPay({
@@ -158,14 +155,7 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
         taxRate={docTaxRate(purchase, settings)}
         zeroTaxRate={docZeroTaxRate(purchase, settings)}
         actions={
-          <div className="flex items-center gap-2">
-            {back(purchase._id)}
-            <Button size="sm" variant="outline" disabled={cannotLoad} onClick={() => load(false)}>Solo cargar</Button>
-            <Button size="sm" variant="success" disabled={cannotLoad} onClick={() => load(true)}>
-              <PackageDownIcon className="size-4" />
-              {loading ? "Cargando..." : "Cargar y pagar"}
-            </Button>
-          </div>
+          isDraft && <PurchaseSteps purchaseId={purchase._id} current={2} disabled={cannotLoad} onComplete={() => setCompleting(true)} />
         }
       />
 
@@ -257,8 +247,10 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
                               onChange={(value) => setCodes((current) => ({ ...current, [line.id]: value }))}
                               onCommit={(value) => save({ codes: { ...codes, [line.id]: value } })}
                             />
+                          ) : product ? (
+                            <ProductCode product={product} label={`Código de ${product.name}`} />
                           ) : (
-                            <span className="inline-block py-1.5 font-mono text-xs">{(product ? product.sku || product.code : codes[line.id]) || "—"}</span>
+                            <span className="inline-block py-1.5 font-mono text-xs">{codes[line.id] || "—"}</span>
                           )}
                         </TableCell>
                         <TableCell className="whitespace-normal align-top">
@@ -318,6 +310,32 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
           </>
         )}
       </main>
+
+      <Dialog open={completing} onOpenChange={(open) => !loading && setCompleting(open)}>
+        <DialogPopup className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Completar la compra</DialogTitle>
+            <DialogDescription>
+              {loadable.length} {loadable.length === 1 ? "línea entra" : "líneas entran"} al inventario · Total {money.format(total)}
+              {paid > 0 && ` · Pagado ${money.format(paid)}`}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogPanel className="grid grid-cols-1 gap-3">
+            {balance > 0 && (
+              <Button variant="success" className="h-auto flex-col items-start gap-0.5 whitespace-normal py-3 text-left sm:h-auto" disabled={cannotLoad} onClick={() => load(true)}>
+                <span className="font-semibold">{loading ? "Cargando..." : "Cargar y pagar"}</span>
+                <span className="text-xs font-normal opacity-90">Entra al inventario y registras el pago ahora. Saldo {money.format(balance)}.</span>
+              </Button>
+            )}
+            <Button variant="outline" className="h-auto flex-col items-start gap-0.5 whitespace-normal py-3 text-left sm:h-auto" disabled={cannotLoad} onClick={() => load(false)}>
+              <span className="font-semibold">{balance > 0 ? "Solo cargar" : "Cargar"}</span>
+              <span className="text-xs font-normal text-muted-foreground">
+                {balance > 0 ? "Entra al inventario y queda pendiente de pago con el proveedor." : "Entra al inventario. La compra ya está pagada."}
+              </span>
+            </Button>
+          </DialogPanel>
+        </DialogPopup>
+      </Dialog>
 
       {pay && (
         <PurchasePaymentDialog

@@ -5,7 +5,8 @@ import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
 import { Drawer, DrawerClose, DrawerFooter, DrawerHeader, DrawerPanel, DrawerPopup, DrawerTitle } from "@/components/ui/drawer";
 import { FiltersInSheet } from "@/components/list-toolbar";
 import { Button } from "@/components/ui/button";
-import { CloseIcon, ListFilterIcon, SearchIcon } from "@/components/icons";
+import { ChevronLeftIcon, CloseIcon, ListFilterIcon, SearchIcon } from "@/components/icons";
+import Link from "next/link";
 import { createPortal } from "react-dom";
 import { useTopbar, useTopbarActive } from "@/components/app-shell";
 import { cn } from "@/lib/utils";
@@ -117,8 +118,23 @@ function HeaderSearchField({ value, onChange, placeholder = "Buscar...", fixed =
  * - `toolbar`: pantallas antiguas con su propio buscador; se muestra entre el título y las acciones.
  * En el teléfono, con `stacked`, los filtros se abren con un botón en un panel inferior (salvo `inlineFilters`).
  */
+/** Flecha de regreso, a la izquierda del título: la navegación no se mezcla con las acciones de la derecha. */
+export type HeaderBack = { href: string; label: string };
+
+function BackArrow({ href, label }: HeaderBack) {
+  return (
+    <Button variant="ghost" size="sm" className="shrink-0 gap-1 px-2 text-muted-foreground" aria-label={label} title={label} render={<Link href={href} />}>
+      <ChevronLeftIcon className="size-5" />
+      {/* En el teléfono queda solo la flecha: el título necesita el sitio */}
+      <span className="hidden sm:inline">{label}</span>
+    </Button>
+  );
+}
+
 export function AppHeader({
   title,
+  hideTitle,
+  back,
   mobileTitle,
   filters,
   filtersActive,
@@ -134,6 +150,9 @@ export function AppHeader({
   className,
 }: {
   title: string;
+  /** El título no se ve (la pantalla ya se entiende sola), pero sigue para lectores de pantalla. Solo con `stacked`. */
+  hideTitle?: boolean;
+  back?: HeaderBack;
   mobileTitle?: string;
   filters?: ReactNode;
   /** Hay filtros o búsqueda aplicados (muestra «Limpiar filtros»). */
@@ -155,7 +174,7 @@ export function AppHeader({
   const hasFilters = Boolean(filters);
   if (stacked) {
     return (
-      <StackedHeader filtersLabel={filtersLabel} inlineFilters={inlineFilters} title={title} mobileTitle={mobileTitle} filters={filters} filtersActive={filtersActive} onClearFilters={onClearFilters} search={search} view={view} actions={actions} className={className}>
+      <StackedHeader hideTitle={hideTitle} back={back} filtersLabel={filtersLabel} inlineFilters={inlineFilters} title={title} mobileTitle={mobileTitle} filters={filters} filtersActive={filtersActive} onClearFilters={onClearFilters} search={search} view={view} actions={actions} className={className}>
         {children}
       </StackedHeader>
     );
@@ -165,6 +184,7 @@ export function AppHeader({
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 md:flex-nowrap">
         <div className="flex min-w-0 items-center gap-3 md:gap-4">
           <SidebarTrigger className="-ml-1.5 text-muted-foreground" />
+          {back && <BackArrow {...back} />}
           <h1 className="truncate text-sm font-semibold md:text-base">
             <span className="md:hidden">{mobileTitle ?? title}</span>
             <span className="hidden md:inline">{title}</span>
@@ -200,7 +220,7 @@ export function AppHeader({
 }
 
 /** Título, búsqueda y acciones van a la barra superior del shell; aquí solo queda la fila de filtros dentro del panel. */
-function StackedHeader({ title, mobileTitle, filters, filtersActive, onClearFilters, search, view, actions, children, className, filtersLabel = "Filtros", inlineFilters }: Omit<Parameters<typeof AppHeader>[0], "stacked" | "toolbar">) {
+function StackedHeader({ title, hideTitle, back, mobileTitle, filters, filtersActive, onClearFilters, search, view, actions, children, className, filtersLabel = "Filtros", inlineFilters }: Omit<Parameters<typeof AppHeader>[0], "stacked" | "toolbar">) {
   useTopbarActive();
   const { slot } = useTopbar();
   const { isMobile } = useSidebar();
@@ -212,7 +232,8 @@ function StackedHeader({ title, mobileTitle, filters, filtersActive, onClearFilt
       {slot &&
         createPortal(
           <>
-            <h1 className="min-w-0 truncate text-sm font-semibold md:text-base">
+            {back && <BackArrow {...back} />}
+            <h1 className={hideTitle ? "sr-only" : "min-w-0 truncate text-sm font-semibold md:text-base"}>
               <span className="md:hidden">{mobileTitle ?? title}</span>
               <span className="hidden md:inline">{title}</span>
             </h1>

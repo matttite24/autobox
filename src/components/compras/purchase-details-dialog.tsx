@@ -82,6 +82,7 @@ export function PurchaseDetailsDialog({ open, onOpenChange, purchase }: { open: 
       if (purchase) {
         await updateDetails({
           id: purchase._id,
+          supplierId: selected._id,
           documentType: docType,
           number: invoiceNumber.trim() || undefined,
           issueDate: issueDateValue.getTime(),
@@ -118,27 +119,16 @@ export function PurchaseDetailsDialog({ open, onOpenChange, purchase }: { open: 
 
   return (
     <Dialog open={open} onOpenChange={(next) => { onOpenChange(next); if (!next) resetForm(); }}>
-      <DialogPopup className={cn("max-w-lg", creatingSupplier && "pointer-events-none !opacity-0")}>
+      <DialogPopup className={cn("max-w-2xl", creatingSupplier && "pointer-events-none !opacity-0")}>
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-col">
           <DialogHeader>
             <DialogTitle>{isEdit ? "Editar datos de la compra" : "Nueva compra"}</DialogTitle>
-            <DialogDescription>{isEdit ? "Puedes cambiarlos mientras la compra no se haya cargado al inventario. El proveedor no se puede cambiar." : "Se crea en borrador: el inventario no cambia hasta que cargues la compra."}</DialogDescription>
+            <DialogDescription>{isEdit ? "Puedes cambiarlos, también el proveedor, mientras la compra no se haya cargado al inventario." : "Se crea en borrador: el inventario no cambia hasta que cargues la compra."}</DialogDescription>
           </DialogHeader>
-          <DialogPanel className="grid gap-5">
+          <DialogPanel className="grid grid-cols-1 gap-5">
       <section className="space-y-3">
         <Label htmlFor="supplier">Proveedor</Label>
-        {isEdit && selected ? (
-          // El proveedor de una compra existente no se cambia
-          <div className="flex items-center gap-3 rounded-xl border bg-muted/30 px-4 py-3">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted font-bold text-muted-foreground">
-              {selected.name[0]?.toUpperCase()}
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-semibold">{selected.name}</span>
-              {selected.documentId && <span className="block text-xs text-muted-foreground">RUC/CI: {selected.documentId}</span>}
-            </span>
-          </div>
-        ) : selected ? (
+        {selected ? (
           <button
             type="button"
             className="flex w-full items-center gap-3 rounded-xl border-2 border-primary bg-primary/5 px-4 py-3 text-left"
@@ -148,7 +138,7 @@ export function PurchaseDetailsDialog({ open, onOpenChange, purchase }: { open: 
               {selected.name[0]?.toUpperCase()}
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-semibold">{selected.name}</span>
+              <span className="block break-words text-sm font-semibold">{selected.name}</span>
               {selected.documentId && <span className="block text-xs text-muted-foreground">RUC/CI: {selected.documentId}</span>}
             </span>
             <span className="hidden text-xs text-muted-foreground sm:block">Cambiar</span>
@@ -160,7 +150,7 @@ export function PurchaseDetailsDialog({ open, onOpenChange, purchase }: { open: 
               <SearchIcon className="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input id="supplier" autoFocus className="pl-9" placeholder="Buscar proveedor..." value={supplierSearch} onChange={(e) => setSupplierSearch(e.target.value)} />
             </div>
-            <div className="max-h-52 space-y-1 overflow-y-auto">
+            <div className="max-h-80 space-y-1 overflow-y-auto">
               {matches.map((c) => (
                 <button
                   key={c._id}
@@ -170,7 +160,7 @@ export function PurchaseDetailsDialog({ open, onOpenChange, purchase }: { open: 
                 >
                   <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold text-muted-foreground">{c.name[0]?.toUpperCase()}</span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">{c.name}</span>
+                    <span className="block break-words text-sm font-medium">{c.name}</span>
                     {c.documentId && <span className="block text-xs text-muted-foreground">RUC/CI: {c.documentId}</span>}
                   </span>
                 </button>

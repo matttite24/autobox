@@ -6,7 +6,7 @@ import { internal } from "./_generated/api";
 import { isManager, requireDocAccess, requireManager, requireManagerDoc, requireOrgAccess } from "./access";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { recalcPayment } from "./payroll";
-import { assertCashAvailable, assertCashCurrent, cashBalance, cashMovements, sessionCollections, sessionMovements, unassignedSinceLastClosing } from "./lib/cash";
+import { assertCashAvailable, assertCashCurrent, cashBalance, cashMovements, collectionTotals, sessionCollections, sessionMovements, unassignedSinceLastClosing } from "./lib/cash";
 import { hasRole } from "./lib/roles";
 import * as money from "./lib/money";
 import { isLiveTransaction, REVERSAL_PREFIX } from "./lib/transactions";
@@ -525,6 +525,8 @@ function isTruthy(value: unknown): boolean {
   return value !== undefined && value !== null;
 }
 
+const BALANCE_WINDOW = 62 * 24 * 60 * 60 * 1000;
+
 type Balances = { bankBalance?: number; totalBalance?: number; networkBalance?: number; cashBalance?: number };
 
 /**
@@ -533,13 +535,17 @@ type Balances = { bankBalance?: number; totalBalance?: number; networkBalance?: 
  */
 async function runningBalances(
   ctx: QueryCtx,
-  args: { orgId: Id<"organizations">; to?: number },
+  args: { orgId: Id<"organizations">; to?: number; openCash?: boolean },
   inRange: Doc<"finance_transactions">[],
   banks: Doc<"banks">[],
   networks: Doc<"payment_networks">[],
 ) {
+  // Para un periodo antiguo habría que leer todo lo posterior: ahí no se calculan saldos de banco
   const to = args.to;
-  const later = to
+  const tooOld = to !== undefined && Date.now() - to > BALANCE_WINDOW;
+  if (tooOld) banks = [];
+  if (tooOld) networks = [];
+  const later = to && !tooOld
     ? await ctx.db.query("finance_transactions").withIndex("by_org_and_confirmedAt", (q) => q.eq("orgId", args.orgId).gt("confirmedAt", to)).collect()
     : [];
   const newestFirst = [...later, ...inRange]
@@ -569,11 +575,11 @@ async function runningBalances(
     result.set(tx._id, row);
   }
 
-  const sessionIds = new Set(inRange.flatMap((tx) => (tx.method === "Efectivo" && tx.sessionId ? [tx.sessionId] : [])));
-  for (const sessionId of sessionIds) {
-    const rows = (await sessionMovements(ctx, args.orgId, sessionId)).sort((a, b) => a.createdAt - b.createdAt);
+  // La caja solo se ve con sus propias filas, que ya están leídas: se acumula desde la apertura
+  if (args.openCash) {
     let balance = 0;
-    for (const tx of rows) {
+    const cash = inRange.filter((tx) => tx.status === "Confirmada" && tx.method === "Efectivo" && tx.sessionId).sort((a, b) => a.createdAt - b.createdAt);
+    for (const tx of cash) {
       balance = money.add(balance, tx.flow === "Ingreso" ? tx.amount : -tx.amount);
       result.set(tx._id, { ...result.get(tx._id), cashBalance: balance });
     }
@@ -608,14 +614,13 @@ export const getDashboard = query({
         })
         .order("desc")
         .collect();
-    const openCashRows = async () => {
-      if (!session) return [];
-      const own = await ctx.db
-        .query("finance_transactions")
-        .withIndex("by_org_and_sessionId", (q) => q.eq("orgId", args.orgId).eq("sessionId", session._id))
-        .collect();
-      return [...own, ...(await unassignedSinceLastClosing(ctx, session))];
-    };
+    const ownRows = session
+      ? await ctx.db
+          .query("finance_transactions")
+          .withIndex("by_org_and_sessionId", (q) => q.eq("orgId", args.orgId).eq("sessionId", session._id))
+          .collect()
+      : [];
+    const openCashRows = async () => (session ? [...ownRows, ...(await unassignedSinceLastClosing(ctx, session))] : []);
 
     const [manualTransactions, banks, paymentNetworks] = await Promise.all([
       args.openCash ? openCashRows() : periodRows(),
@@ -628,11 +633,7 @@ export const getDashboard = query({
     let sessionIn = 0;
     let sessionOut = 0;
     if (session) {
-      const sessionTxs = await ctx.db
-        .query("finance_transactions")
-        .withIndex("by_org_and_sessionId", (q) => q.eq("orgId", args.orgId).eq("sessionId", session._id))
-        .collect();
-      const cash = sessionTxs.filter((tx) => tx.status === "Confirmada" && tx.method === "Efectivo");
+      const cash = ownRows.filter((tx) => tx.status === "Confirmada" && tx.method === "Efectivo");
       sessionClosing = cashBalance(cash);
       // Lo que entró y salió durante la sesión, sin contar el fondo inicial
       sessionIn = money.sum(cash.filter((tx) => tx.flow === "Ingreso" && !isCashBookkeeping(tx)).map((tx) => tx.amount));
@@ -735,6 +736,27 @@ export const getDashboard = query({
         sessionIn,
         sessionOut,
       },
+    };
+  },
+});
+
+/** Lo que muestra la tarjeta de Inicio: solo la caja abierta, sin bancos ni historial. */
+export const cashSummary = query({
+  args: { orgId: v.id("organizations") },
+  handler: async (ctx, { orgId }) => {
+    await requireOrgAccess(ctx, orgId);
+    const session = await ctx.db
+      .query("cash_sessions")
+      .withIndex("by_org_and_status", (q) => q.eq("orgId", orgId).eq("status", "open"))
+      .first();
+    if (!session) return null;
+    const cash = await sessionMovements(ctx, orgId, session._id);
+    return {
+      openingDate: session.openingDate,
+      openedBy: session.openedBy,
+      openedAt: session.openedAt,
+      sessionIn: money.sum(cash.filter((tx) => tx.flow === "Ingreso" && !isCashBookkeeping(tx)).map((tx) => tx.amount)),
+      closing: cashBalance(cash),
     };
   },
 });
@@ -859,9 +881,15 @@ export const closeCashSession = mutation({
     const { collections, orphanIds } = await sessionCollections(ctx, session);
     for (const id of orphanIds) await ctx.db.patch(id, { sessionId: session._id });
 
-    await ctx.db.patch(session._id, {
-      collections,
+    // Las listas van aparte: así el listado de cierres no las lee
+    await ctx.db.insert("cash_closing_details", {
+      orgId: args.orgId,
+      sessionId: session._id,
       movements: await cashMovements(ctx, args.orgId, session._id),
+      collections,
+    });
+    await ctx.db.patch(session._id, {
+      totals: collectionTotals(collections),
       closedAt: now,
       closingAmount,
       expectedAmount,
