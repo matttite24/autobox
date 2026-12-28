@@ -49,7 +49,7 @@ import { FinancialSummaryFooter } from "@/components/ui/financial-summary-footer
 import { toastManager } from "@/components/ui/toast";
 import { FacturarButton } from "@/components/facturacion/facturar-button";
 import { PrintTemplateButton } from "@/components/documentos/print-template-button";
-import { CloseIcon, MoreHorizontalIcon, TrashIcon, SaveIcon, StickyNoteIcon, EditIcon, PencilIcon, PlusIcon, UserIcon, UserSettingsIcon, UndoIcon } from "@/components/icons";
+import { AlertCircleIcon, CloseIcon, MoreHorizontalIcon, TrashIcon, SaveIcon, StickyNoteIcon, EditIcon, PencilIcon, PlusIcon, UserIcon, UserSettingsIcon, UndoIcon } from "@/components/icons";
 import { InsetPanel } from "@/components/ordenes/inset-panel";
 import { ORDER_STATUS_ACCENT, ORDER_STATUS_ACTION } from "@/components/ordenes/order-status-badge";
 import { OrderStatusProgress } from "./order-status-progress";
@@ -761,6 +761,19 @@ export function OrderDetailsDrawer({
                 Editar
               </Button>
             )}
+          </div>
+        )}
+
+        {order.status === "Entregado" && (
+          <div role="status" className="flex shrink-0 items-start gap-2 border-t border-warning/32 bg-warning/8 px-4 py-2.5 text-xs">
+            <AlertCircleIcon className="mt-0.5 size-4 shrink-0 text-warning-foreground" />
+            <p>
+              <span className="font-semibold">Entregada, pero sin cerrar.</span>{" "}
+              {balance > 0
+                ? `Registra el cobro de ${money.format(balance)} y pulsa «Cerrar orden». Si el cliente paga después, «Cerrar orden» permite dejarla a crédito.`
+                : "Pulsa «Cerrar orden» para pasarla al historial."}
+              {" "}Para facturarla también debe estar cerrada.
+            </p>
           </div>
         )}
 

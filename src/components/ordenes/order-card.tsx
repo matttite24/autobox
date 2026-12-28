@@ -165,6 +165,14 @@ export const OrderCard = memo(function OrderCard({
         </CardPanel>
       )}
 
+      {/* Entregada y sin cerrar: se dice qué falta para que salga del tablero */}
+      {order.status === "Entregado" && (
+        <p className="mx-4 mt-3 rounded-lg border border-warning/32 bg-warning/8 px-2.5 py-1.5 text-xs">
+          <span className="font-semibold text-warning-foreground">Falta cerrar.</span>{" "}
+          {money.compare(balance, 0) > 0 ? `Cobra ${money.format(balance)} o ciérrala a crédito.` : "Ábrela y pulsa «Cerrar orden»."}
+        </p>
+      )}
+
       <CardFooter className="mt-3 items-center justify-between gap-2 border-t px-4 py-3">
         <div className="flex min-h-10 min-w-0 flex-col justify-center">
           <span className="flex items-center gap-1.5 text-sm">
