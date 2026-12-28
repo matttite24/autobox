@@ -162,4 +162,27 @@ describe("nómina", () => {
     await s.t.run((ctx) => ctx.db.patch(s.workerId, { employmentStatus: "Inactivo" }));
     await expect(s.run()).rejects.toThrow(/trabajadores activos/);
   });
+
+  test("los anticipos pendientes se cargan solos, antes o después de crear el lote", async () => {
+    const s = await setup();
+    await s.advance(100, march);
+    const runId = await s.run();
+    expect((await s.only(runId)).netAmount).toBe(400);
+    await s.advance(50, march);
+    expect((await s.only(runId)).netAmount).toBe(350);
+    const next = await s.run(4);
+    expect((await s.only(next)).advanceAmount).toBe(0);
+  });
+
+  test("un lote en borrador o anulado se borra; uno confirmado no", async () => {
+    const s = await setup();
+    await s.advance(100, march);
+    const runId = await s.run();
+    await s.as.mutation(api.payroll.confirmRun, { runId });
+    await expect(s.as.mutation(api.payroll.deleteRun, { runId })).rejects.toThrow(/anúlalo/i);
+    await s.as.mutation(api.payroll.annulRun, { runId, reason: "prueba" });
+    await s.as.mutation(api.payroll.deleteRun, { runId });
+    expect(await s.as.query(api.payroll.getRunDetails, { runId })).toBeNull();
+    expect((await s.only(await s.run())).advanceAmount).toBe(100);
+  });
 });

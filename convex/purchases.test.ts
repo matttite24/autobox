@@ -105,6 +105,20 @@ describe("compras", () => {
     expect(await s.t.run((ctx) => ctx.db.query("inventory").collect())).toMatchObject([{ quantity: 9, salePrice: 13 }]);
   });
 
+  test("un servicio comprado queda en Servicios y la siguiente compra le actualiza el costo", async () => {
+    const s = await setup();
+    const buy = async (unitCost: number, salePrice: number) => {
+      const items = [{ id: "r", description: "Rectificación de motor", quantity: 1, unitCost, total: unitCost }];
+      const id = await s.as.mutation(api.purchases.create, { orgId: s.orgId, supplierId: s.supplierId, supplierName: "Prov", issueDate: 1, items });
+      await s.as.mutation(api.purchases.closePurchase, { id, newServices: [{ lineId: "r", name: "Rectificación de motor", salePrice }] });
+    };
+    await buy(100, 130);
+    await buy(120, 160);
+    const services = await s.t.run((ctx) => ctx.db.query("services").collect());
+    expect(services).toMatchObject([{ name: "Rectificación de motor", billingType: "unit", costPrice: 120, salePrice: 160, status: "Activo" }]);
+    expect((await s.as.query(api.services.searchActive, { orgId: s.orgId, term: "rectif" })).items).toHaveLength(1);
+  });
+
   test("pagar con tarjeta a un proveedor no toca la red de cobro ni descuenta comisión", async () => {
     const s = await setup();
     const id = await s.purchase();

@@ -54,6 +54,7 @@ const SALE_ACCENT: Record<string, string> = { ...ORDER_STATUS_ACCENT, Completada
 const COMPLETE_ACTION = "bg-success text-white border-transparent hover:bg-success/90";
 import { FacturarButton } from "@/components/facturacion/facturar-button";
 import { LineItemsTable } from "@/components/ui/line-items-table";
+import { VatToggle, useShowVat } from "@/components/ui/vat-toggle";
 import { PrintTemplateButton } from "@/components/documentos/print-template-button";
 import * as money from "@convex/lib/money";
 
@@ -106,6 +107,8 @@ export function SaleDetailsDrawer({ sale, open, onOpenChange }: SaleDetailsDrawe
   const items    = sale?.items    || [];
   const payments = sale?.payments || [];
   const taxRate  = docTaxRate(sale, settings);
+  const [showsVat, setShowsVat] = useShowVat();
+  const showVat = showsVat("sale");
   const { subtotal, tax: iva, total } = purchaseTotals(items, taxRate);
   const pagado   = money.sum(payments.map((pay) => pay.amount));
   const balance  = money.sub(total, pagado);
@@ -254,39 +257,45 @@ export function SaleDetailsDrawer({ sale, open, onOpenChange }: SaleDetailsDrawe
                       Aún no hay productos en esta venta.
                     </p>
                   ) : (
-                    <LineItemsTable
-                      className="[&_th]:font-semibold [&_th]:text-foreground/80"
-                      items={items}
-                      editable={editable}
-                      onItemClick={editable ? (item) => setEditingItemId(item.id) : undefined}
-                      onRemoveItem={editable ? handleRemoveItem : undefined}
-                      onQuantitySubmit={editable ? handleQuantitySubmit : undefined}
-                      onUnitPriceSubmit={editable ? handleUnitPriceSubmit : undefined}
-                      getPricePrefix={(item) => <ItemKindIcon kind={itemKind(item)} />}
-                      getDescriptionBadge={(item) => {
-                        const zero = item.vat === "cero";
-                        const label = `IVA ${zero ? 0 : taxRate}%`;
-                        if (!editable) return zero ? <Badge variant="outline" size="sm">{label}</Badge> : null;
-                        return (
-                          <Badge
-                            size="sm"
-                            variant={zero ? "warning" : "outline"}
-                            className="cursor-pointer"
-                            render={<button type="button" />}
-                            title={zero ? `Cambiar a IVA ${taxRate}%` : "Cambiar a IVA 0%"}
-                            onClick={(event) => {
-                              // La fila abre el editor: este toque solo cambia el IVA
-                              event.stopPropagation();
-                              void saveChange({ op: "update", id: item.id, vat: zero ? "iva" : "cero" });
-                            }}
-                          >
-                            {label}
-                          </Badge>
-                        );
-                      }}
-                      getUnitPrice={(item) => item.unitPrice}
-                      getTotal={(item) => item.total}
-                    />
+                    <div className="space-y-2">
+                      <div className="flex justify-end">
+                        <VatToggle pressed={showVat} onPressedChange={(next) => setShowsVat("sale", next)} />
+                      </div>
+                      <LineItemsTable
+                        className="[&_th]:font-semibold [&_th]:text-foreground/80"
+                        items={items}
+                        editable={editable}
+                        onItemClick={editable ? (item) => setEditingItemId(item.id) : undefined}
+                        onRemoveItem={editable ? handleRemoveItem : undefined}
+                        onQuantitySubmit={editable ? handleQuantitySubmit : undefined}
+                        onUnitPriceSubmit={editable ? handleUnitPriceSubmit : undefined}
+                        getPricePrefix={(item) => <ItemKindIcon kind={itemKind(item)} />}
+                        getDescriptionBadge={(item) => {
+                          const zero = item.vat === "cero";
+                          const label = `IVA ${zero ? 0 : taxRate}%`;
+                          if (!editable) return zero ? <Badge variant="outline" size="sm">{label}</Badge> : null;
+                          return (
+                            <Badge
+                              size="sm"
+                              variant={zero ? "warning" : "outline"}
+                              className="cursor-pointer"
+                              render={<button type="button" />}
+                              title={zero ? `Cambiar a IVA ${taxRate}%` : "Cambiar a IVA 0%"}
+                              onClick={(event) => {
+                                // La fila abre el editor: este toque solo cambia el IVA
+                                event.stopPropagation();
+                                void saveChange({ op: "update", id: item.id, vat: zero ? "iva" : "cero" });
+                              }}
+                            >
+                              {label}
+                            </Badge>
+                          );
+                        }}
+                        getUnitPrice={(item) => item.unitPrice}
+                        getTotal={(item) => item.total}
+                        vatRateOf={showVat ? (item) => (item.vat === "cero" ? 0 : taxRate) : undefined}
+                      />
+                    </div>
                   )}
                 </ItemSearchBar>
               </DrawerPanel>

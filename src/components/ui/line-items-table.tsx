@@ -34,6 +34,8 @@ type Props<T extends BaseLineItem> = {
   /** Etiqueta junto al nombre (p. ej. "Esperando repuesto"). */
   getDescriptionBadge?: (item: T) => ReactNode;
   className?: string;
+  /** Si se pasa, precio y total se muestran con ese IVA (en %). La edición sigue siendo sin IVA. */
+  vatRateOf?: (item: T) => number;
 };
 
 export function LineItemsTable<T extends BaseLineItem>({
@@ -54,7 +56,9 @@ export function LineItemsTable<T extends BaseLineItem>({
   getPricePrefix,
   getDescriptionBadge,
   className,
+  vatRateOf,
 }: Props<T>) {
+  const shown = (item: T, amount: number) => (vatRateOf ? money.withTax(amount, vatRateOf(item)).total : amount);
   const [editingCell, setEditingCell] = useState<{ id: string; field: "quantity" | "unitPrice" } | null>(null);
   const [draftQuantity, setDraftQuantity] = useState("");
   const [draftUnitPrice, setDraftUnitPrice] = useState("");
@@ -153,7 +157,7 @@ export function LineItemsTable<T extends BaseLineItem>({
                   </span>
                   {/* En el teléfono no cabe la columna de precio: va bajo el nombre */}
                   <span className="mt-1 text-xs font-normal text-muted-foreground sm:hidden">
-                    {money.format(getUnitPrice(item))} c/u
+                    {money.format(shown(item, getUnitPrice(item)))} c/u
                   </span>
                   {showType && item.type ? (
                     <span className="text-xs text-muted-foreground">
@@ -199,11 +203,21 @@ export function LineItemsTable<T extends BaseLineItem>({
                     className="h-7 w-full rounded border border-input bg-background px-2 text-right text-sm outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                   />
                 ) : (
-                  money.format(getUnitPrice(item))
+                  money.format(shown(item, getUnitPrice(item)))
                 )}
+                {vatRateOf && editingCell?.id === item.id && editingCell.field === "unitPrice" ? (
+                  <span className="mt-1 block text-2xs">Se escribe sin IVA</span>
+                ) : null}
                 {getPriceSuffix ? <span className="ml-1">{getPriceSuffix(item)}</span> : null}
               </TableCell>
-              <TableCell className="text-right font-semibold">{money.format(getTotal(item))}</TableCell>
+              <TableCell className="text-right font-semibold">
+                {money.format(shown(item, getTotal(item)))}
+                {vatRateOf ? (
+                  <span className="mt-1 block text-2xs font-normal text-muted-foreground">
+                    IVA {money.format(money.percent(getTotal(item), vatRateOf(item)))}
+                  </span>
+                ) : null}
+              </TableCell>
               <TableCell className="text-right max-sm:px-1!">
                 {editable && onRemoveItem ? (
                   <ConfirmDeleteButton label={`Eliminar ${item.description}`} onConfirm={() => onRemoveItem(item.id)} />

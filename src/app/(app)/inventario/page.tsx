@@ -255,7 +255,7 @@ export default function InventarioPage() {
             </div>
 
             <Table>
-              <TableHeader className="[&_th]:bg-muted/72 [&_th]:font-semibold [&_th]:text-foreground/80 [&_th:first-child]:pl-6 [&_th:last-child]:pr-6">
+              <TableHeader className="[&_th]:bg-muted/72 [&_th]:font-semibold [&_th]:text-foreground/80 [&_th:first-child]:pl-3 [&_th:last-child]:pr-3 sm:[&_th:first-child]:pl-6 sm:[&_th:last-child]:pr-6">
                 <TableRow>
                   <TableHead className="w-10">
                     <label className="-m-2.5 flex cursor-pointer items-center justify-center p-2.5">
@@ -268,14 +268,14 @@ export default function InventarioPage() {
                     </label>
                   </TableHead>
                   <TableHead className="hidden sm:table-cell">SKU</TableHead>
-                  <TableHead>Producto</TableHead>
+                  <TableHead className="w-full">Producto</TableHead>
                   <TableHead className="hidden lg:table-cell">Categoría</TableHead>
                   <TableHead className="text-right">Precio</TableHead>
                   <TableHead className="text-center">Stock</TableHead>
                   <TableHead className="w-12"><span className="sr-only">Acciones</span></TableHead>
                 </TableRow>
               </TableHeader>
-              <TableBody className="[&_td]:py-3 [&_td:first-child]:pl-6 [&_td:last-child]:pr-6">
+              <TableBody className="[&_td]:py-3 [&_td:first-child]:pl-3 [&_td:last-child]:pr-3 sm:[&_td:first-child]:pl-6 sm:[&_td:last-child]:pr-6">
                 {items === undefined ? (
                   Array.from({ length: 8 }, (_, i) => (
                     <TableRow key={i}>
@@ -317,25 +317,26 @@ export default function InventarioPage() {
                           </label>
                         </TableCell>
                         <TableCell className="hidden font-mono text-xs text-muted-foreground sm:table-cell">{item.sku ?? item.code}</TableCell>
-                        <TableCell>
+                        {/* max-w-0: la columna toma el espacio libre y el texto se ajusta a él, sin ensanchar la tabla */}
+                        <TableCell className="w-full max-w-0 whitespace-normal break-words leading-snug">
                           <div className="flex min-w-0 flex-col">
                             {/* El botón se estira sobre la fila: toda la fila abre la ficha y es operable con teclado */}
                             <button
                               type="button"
                               onClick={() => setSelectedItem(item)}
                               aria-haspopup="dialog"
-                              className="flex w-fit items-center gap-2 rounded-sm text-left font-medium outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/50"
+                              className="flex w-fit max-w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-sm text-left font-medium outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/50"
                             >
-                              {item.name}
+                              <span className="min-w-0 wrap-anywhere">{item.name}</span>
                               {item.status === "Inactivo" && <Badge variant="secondary" size="sm">Inactivo</Badge>}
                             </button>
                             <span className="font-mono text-xs text-muted-foreground sm:hidden">{item.sku ?? item.code}</span>
-                            {(item.brand || item.description) && <span className="max-w-xs truncate text-xs text-muted-foreground">{[item.brand, item.description].filter(Boolean).join(" · ")}</span>}
+                            {(item.brand || item.description) && <span className="truncate text-xs text-muted-foreground">{[item.brand, item.description].filter(Boolean).join(" · ")}</span>}
                           </div>
                         </TableCell>
                         <TableCell className="hidden lg:table-cell">
                           <div className="flex flex-col">
-                            <span className="text-sm">{categoryMap.get(item.categoryId) ?? "Sin categoría"}</span>
+                            <span className="max-w-[12rem] truncate text-sm">{categoryMap.get(item.categoryId) ?? "Sin categoría"}</span>
                             {supplierNames.length > 0 && <span className="max-w-[12rem] truncate text-xs text-muted-foreground">{supplierNames.join(", ")}</span>}
                           </div>
                         </TableCell>

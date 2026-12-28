@@ -83,9 +83,40 @@ export async function recalcPayment(ctx: MutationCtx, paymentId: Id<"payroll_pay
   await recalcRun(ctx, payment.runId);
 }
 
+/** Carga en el pago los anticipos pendientes hasta el fin del período que no estén ya en otro lote. */
+async function loadPendingAdvances(
+  ctx: MutationCtx,
+  run: Pick<Doc<"payroll_runs">, "_id" | "orgId" | "periodYear" | "periodMonth">,
+  paymentId: Id<"payroll_payments">,
+  workerId: Id<"clients">,
+) {
+  const advances = await ctx.db.query("salary_advances").withIndex("by_workerId", (q) => q.eq("workerId", workerId)).collect();
+  const end = periodEnd(run.periodYear, run.periodMonth);
+  for (const advance of advances.filter((a) => a.status === "Pendiente" && a.requestedAt <= end)) {
+    const loaded = await ctx.db.query("payroll_payment_advances").withIndex("by_advanceId", (q) => q.eq("advanceId", advance._id)).first();
+    if (loaded) continue;
+    const now = Date.now();
+    await ctx.db.insert("payroll_payment_advances", {
+      orgId: run.orgId, runId: run._id, paymentId, workerId, advanceId: advance._id,
+      amount: roundMoney(advance.amount), createdAt: now, updatedAt: now,
+    });
+  }
+  await recalcPayment(ctx, paymentId);
+}
+
+/** Un anticipo nuevo entra solo en el borrador más antiguo que lo cubra. */
+export async function loadAdvanceIntoDraft(ctx: MutationCtx, orgId: Id<"organizations">, workerId: Id<"clients">) {
+  const drafts = await ctx.db.query("payroll_runs").withIndex("by_org_and_status", (q) => q.eq("orgId", orgId).eq("status", "Borrador")).collect();
+  drafts.sort((a, b) => a.periodYear - b.periodYear || a.periodMonth - b.periodMonth);
+  for (const run of drafts) {
+    const payment = await ctx.db.query("payroll_payments").withIndex("by_runId_and_workerId", (q) => q.eq("runId", run._id).eq("workerId", workerId)).first();
+    if (payment) await loadPendingAdvances(ctx, run, payment._id, workerId);
+  }
+}
+
 async function createPaymentForWorker(
   ctx: MutationCtx,
-  run: { _id: Id<"payroll_runs">; orgId: Id<"organizations"> },
+  run: Pick<Doc<"payroll_runs">, "_id" | "orgId" | "periodYear" | "periodMonth">,
   workerId: Id<"clients">,
 ) {
   const worker = await ctx.db.get(workerId);
@@ -99,7 +130,7 @@ async function createPaymentForWorker(
   if (existing) throw new ConvexError("El trabajador ya está en este lote.");
   const now = Date.now();
   const salaryAmount = roundMoney(worker.baseSalary ?? 0);
-  return await ctx.db.insert("payroll_payments", {
+  const paymentId = await ctx.db.insert("payroll_payments", {
     orgId: run.orgId,
     runId: run._id,
     workerId,
@@ -113,6 +144,8 @@ async function createPaymentForWorker(
     createdAt: now,
     updatedAt: now,
   });
+  await loadPendingAdvances(ctx, run, paymentId, workerId);
+  return paymentId;
 }
 
 export const listRuns = query({
@@ -139,8 +172,9 @@ export const listRuns = query({
 export const getRunDetails = query({
   args: { runId: v.id("payroll_runs") },
   handler: async (ctx, args) => {
+    // El lote puede haberse borrado mientras la pantalla lo tenía abierto
+    if (!(await ctx.db.get(args.runId))) return null;
     const { doc: run } = await requireManagerDoc(ctx, "payroll_runs", args.runId, PAYROLL_ONLY);
-    if (!run) return null;
     const [payments, adjustments, advances, banks] = await Promise.all([
       ctx.db.query("payroll_payments").withIndex("by_runId", (q) => q.eq("runId", args.runId)).collect(),
       ctx.db.query("payroll_adjustments").withIndex("by_runId", (q) => q.eq("runId", args.runId)).collect(),
@@ -208,7 +242,7 @@ export const createRun = mutation({
       createdAt: now,
       updatedAt: now,
     });
-    const run = { _id: runId, orgId: args.orgId };
+    const run = { _id: runId, orgId: args.orgId, periodYear: args.periodYear, periodMonth: args.periodMonth };
     for (const worker of workers) {
       await createPaymentForWorker(ctx, run, worker._id);
     }
@@ -224,7 +258,7 @@ export const addWorker = mutation({
     const { doc: run } = await requireManagerDoc(ctx, "payroll_runs", args.runId, PAYROLL_ONLY);
     if (!run) throw new ConvexError("Lote no encontrado.");
     if (run.status !== "Borrador") throw new ConvexError("Solo se puede agregar trabajadores en borrador.");
-    const id = await createPaymentForWorker(ctx, { _id: run._id, orgId: run.orgId }, args.workerId);
+    const id = await createPaymentForWorker(ctx, run, args.workerId);
     await recalcRun(ctx, run._id);
     await logPayroll(ctx, run, `Se agregó a ${(await ctx.db.get(args.workerId))?.name ?? "un trabajador"}`);
     return id;
@@ -525,5 +559,20 @@ export const annulRun = mutation({
     for (const link of advanceLinks) await ctx.db.delete(link._id);
     await ctx.db.patch(run._id, { status: "Anulado", annulReason: args.reason.trim(), annulledAt: Date.now(), updatedAt: Date.now() });
     await logPayroll(ctx, run, `Lote anulado: ${args.reason.trim()}`);
+  },
+});
+
+/** Solo borradores y anulados: en ellos no hay dinero pagado ni anticipos retenidos. */
+export const deleteRun = mutation({
+  args: { runId: v.id("payroll_runs") },
+  handler: async (ctx, args) => {
+    const { doc: run } = await requireManagerDoc(ctx, "payroll_runs", args.runId, PAYROLL_ONLY);
+    if (run.status !== "Borrador" && run.status !== "Anulado") throw new ConvexError("Solo se puede borrar un lote en borrador o anulado. Anúlalo primero.");
+    const links = await ctx.db.query("payroll_payment_advances").withIndex("by_runId", (q) => q.eq("runId", run._id)).collect();
+    const adjustments = await ctx.db.query("payroll_adjustments").withIndex("by_runId", (q) => q.eq("runId", run._id)).collect();
+    const payments = await ctx.db.query("payroll_payments").withIndex("by_runId", (q) => q.eq("runId", run._id)).collect();
+    for (const doc of [...links, ...adjustments, ...payments]) await ctx.db.delete(doc._id);
+    await ctx.db.delete(run._id);
+    await logPayroll(ctx, run, "Lote borrado");
   },
 });

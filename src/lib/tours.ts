@@ -59,7 +59,7 @@ export const EXPENSES_TOUR: TourStep[] = [
 export const PAYROLL_TOUR: TourStep[] = [
   { target: "nomina-nuevo", title: "Crear lote", text: "Elige año y mes, y crea el lote con los trabajadores activos." },
   { target: "nomina-lotes", title: "Lotes", text: "Cada lote es un periodo. Selecciónalo para ver su detalle." },
-  { target: "nomina-detalle", title: "Detalle del lote", text: "Ajusta sueldos, anticipos y descuentos; confirma el lote y registra cada pago." },
+  { target: "nomina-detalle", title: "Detalle del lote", text: "Los anticipos pendientes se cargan solos. Ajusta sueldos y descuentos, confirma y registra cada pago." },
 ];
 
 export const PURCHASES_TOUR: TourStep[] = [
@@ -79,7 +79,7 @@ export const PURCHASE_ITEMS_TOUR: TourStep[] = [
 
 export const PURCHASE_REVIEW_TOUR: TourStep[] = [
   { target: "carga-margen", title: "Ganancia", text: "Porcentaje para proponer el precio de venta de los productos nuevos." },
-  { target: "carga-tabla", title: "Revisar líneas", text: "«Entra» decide qué suma al inventario. Desmarca los servicios: quedan como gasto." },
+  { target: "carga-tabla", title: "Revisar líneas", text: "«Entra» decide qué suma al inventario. Un servicio queda fuera y puedes guardarlo en Servicios para cobrarlo en una orden." },
   { target: "pasos", title: "Completar", text: "Elige «Cargar y pagar» o «Solo cargar», si queda pendiente con el proveedor." },
 ];
 

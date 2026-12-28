@@ -26,7 +26,8 @@ import { PurchaseHeader } from "@/components/compras/purchase-header";
 import { PurchaseSteps } from "@/components/compras/purchase-steps";
 import { Dialog, DialogDescription, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@/components/ui/dialog";
 import { allocateInstallments, nextInstallment, planIssue } from "@convex/lib/installments";
-import { isExpenseLine, purchaseTotals } from "@convex/lib/purchaseTax";
+import { isExpenseLine, isServiceLine, purchaseTotals } from "@convex/lib/purchaseTax";
+import { normalizeSearch } from "@convex/lib/searchText";
 import * as money from "@convex/lib/money";
 
 type Purchase = Doc<"purchases">;
@@ -66,6 +67,7 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
   const categories = useQuery(api.categories.list, { orgId: purchase.orgId });
   const matches = useHeavyQuery(api.purchases.loadMatches, purchase.status === "Borrador" ? { id: purchase._id } : "skip");
   const settings = useQuery(api.organizations.settings, { orgId: purchase.orgId });
+  const services = useQuery(api.services.get, { orgId: purchase.orgId });
 
   const [plan, setPlan] = useState<Plan>(() => Object.fromEntries(items.map((line) => [line.id, line.load ?? {}])));
   const [margin, setMargin] = useState(() => String(purchase.loadPlan?.margin ?? 30));
@@ -83,9 +85,14 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
 
   const skippedOf = (line: Line) => !line.inventoryId && (plan[line.id]?.skip ?? isExpenseLine(line.description));
   const nameOf = (line: Line) => plan[line.id]?.name ?? line.description;
-  const priceOf = (line: Line) => plan[line.id]?.salePrice ?? money.round(line.unitCost * (1 + (Number(margin) || 0) / 100));
+  const isService = (line: Line) => skippedOf(line) && (plan[line.id]?.service ?? isServiceLine(line.description));
+  const serviceByName = new Map((services ?? []).map((service) => [normalizeSearch(service.name), service]));
+  const serviceOf = (line: Line) => (isService(line) ? serviceByName.get(normalizeSearch(nameOf(line))) : undefined);
+  // Un servicio que ya existe conserva su precio mientras no se escriba otro
+  const priceOf = (line: Line) => plan[line.id]?.salePrice ?? serviceOf(line)?.salePrice ?? money.round(line.unitCost * (1 + (Number(margin) || 0) / 100));
   const creating = items.filter((line) => !line.inventoryId && !skippedOf(line));
-  const incomplete = creating.some((line) => !nameOf(line).trim() || !(priceOf(line) >= 0));
+  const asServices = items.filter(isService);
+  const incomplete = [...creating, ...asServices].some((line) => !nameOf(line).trim() || !(priceOf(line) >= 0));
   const loadable = items.filter((line) => line.inventoryId || !skippedOf(line));
 
   const categoryOptions = [
@@ -122,8 +129,9 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
           salePrice: priceOf(line),
           categoryId: plan[line.id]?.categoryId,
         })),
+        newServices: asServices.map((line) => ({ lineId: line.id, name: nameOf(line).trim(), salePrice: priceOf(line) })),
       });
-      toastManager.add({ type: "success", title: "Compra cargada", description: "El inventario se actualizó con los ítems." });
+      toastManager.add({ type: "success", title: "Compra cargada", description: asServices.length ? "Los servicios ya se pueden agregar a una orden." : "El inventario se actualizó con los ítems." });
       setCompleting(false);
       if (!thenPay || balance <= 0) return router.replace(`/compras/${purchase._id}`);
       const next = purchase.paymentTerms === "Credito" && purchase.installments ? nextInstallment(allocateInstallments(purchase.installments, paid, now)) : undefined;
@@ -200,7 +208,7 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
                 </>
               )}
               <p className="ml-auto text-sm text-muted-foreground">
-                {loadable.length} de {items.length} {items.length === 1 ? "línea entra" : "líneas entran"} al inventario · Total <span className="font-semibold text-foreground tabular-nums">{money.format(total)}</span>
+                {loadable.length} de {items.length} {items.length === 1 ? "línea entra" : "líneas entran"} al inventario{asServices.length > 0 && ` · ${asServices.length} a Servicios`} · Total <span className="font-semibold text-foreground tabular-nums">{money.format(total)}</span>
               </p>
             </div>
 
@@ -256,12 +264,20 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
                           )}
                         </TableCell>
                         <TableCell className="whitespace-normal align-top">
-                          {!line.inventoryId && !skipped ? (
-                            <Input size="sm" aria-label="Nombre del producto nuevo" value={nameOf(line)} onChange={(e) => change(line.id, { name: e.target.value })} onBlur={() => save({})} />
+                          {(!line.inventoryId && !skipped) || isService(line) ? (
+                            <Input size="sm" aria-label={skipped ? "Nombre del servicio" : "Nombre del producto nuevo"} value={nameOf(line)} onChange={(e) => change(line.id, { name: e.target.value })} onBlur={() => save({})} />
                           ) : (
                             <span className="inline-block py-1.5 font-medium">{product?.name ?? line.description}</span>
                           )}
                           {!line.inventoryId && !match && <span className="mt-1 block text-xs text-muted-foreground">{skipped ? "Gasto: no entra al inventario" : "Producto nuevo"}</span>}
+                          {skipped && (
+                            <label className="mt-1.5 flex w-fit cursor-pointer items-center gap-2 text-xs font-medium">
+                              <Checkbox checked={isService(line)} onCheckedChange={(checked) => save({ plan: change(line.id, { service: checked === true, salePrice: undefined }) })} />
+                              Guardar como servicio
+                            </label>
+                          )}
+                          {serviceOf(line) && <span className="mt-1 block text-xs font-medium text-warning-foreground">Ya existe en Servicios: se actualizan su costo y precio.</span>}
+                          {isService(line) && line.unitCost > priceOf(line) && <span className="mt-1 block text-xs font-medium text-destructive-foreground">El precio de venta queda por debajo del costo.</span>}
                           {match && <span className="mt-1 block text-xs font-medium text-warning-foreground">Se sumará a «{match.name}» ({match.code}), que ya existe.</span>}
                           {line.unitCost === 0 && <span className="mt-1 block text-xs font-medium text-warning-foreground">El costo es $0.</span>}
                           {changesCost && (
@@ -296,7 +312,7 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
                           <span className="inline-block py-1.5">{skipped ? "—" : `${before} → ${before + line.quantity}`}</span>
                         </TableCell>
                         <TableCell className="text-right align-top tabular-nums">
-                          {!line.inventoryId && !skipped && !match ? (
+                          {(!line.inventoryId && !skipped && !match) || isService(line) ? (
                             <Input size="sm" type="number" min="0" step="0.01" aria-label="Precio de venta sin IVA" className="text-right" value={priceOf(line)} onChange={(e) => change(line.id, { salePrice: e.target.value === "" ? undefined : Number(e.target.value) })} onBlur={() => save({})} />
                           ) : (
                             <span className="inline-block py-1.5 text-muted-foreground">{product || match ? money.format((product ?? match)!.salePrice) : "—"}</span>
@@ -318,7 +334,7 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
           <DialogHeader>
             <DialogTitle>Completar la compra</DialogTitle>
             <DialogDescription>
-              {loadable.length} {loadable.length === 1 ? "línea entra" : "líneas entran"} al inventario · Total {money.format(total)}
+              {loadable.length} {loadable.length === 1 ? "línea entra" : "líneas entran"} al inventario{asServices.length > 0 && ` · ${asServices.length} a Servicios`} · Total {money.format(total)}
               {paid > 0 && ` · Pagado ${money.format(paid)}`}
             </DialogDescription>
           </DialogHeader>

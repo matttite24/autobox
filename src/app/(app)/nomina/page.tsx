@@ -144,6 +144,7 @@ export default function NominaPage() {
   const payPayment = useMutation(api.payroll.payPayment);
   const undoPaidPayment = useMutation(api.payroll.undoPaidPayment);
   const annulRun = useMutation(api.payroll.annulRun);
+  const deleteRun = useMutation(api.payroll.deleteRun);
 
   const filteredRuns = useMemo(() => {
     if (!runs) return [];
@@ -376,6 +377,20 @@ export default function NominaPage() {
                     {details.run.status !== "Pagado" && details.run.status !== "Anulado" && (
                       <Button size="sm" variant="destructive" onClick={() => setAnnulDialogOpen(true)}>Anular</Button>
                     )}
+                    {(details.run.status === "Borrador" || details.run.status === "Anulado") && (
+                      <ConfirmDeleteButton
+                        label={`Borrar ${details.run.name}`}
+                        variant="outline"
+                        size="sm"
+                        armedChildren="Confirmar"
+                        onConfirm={() => runAction(async () => {
+                          await deleteRun({ runId: details.run._id });
+                          setSelectedRunId(null);
+                        }, "Lote borrado")}
+                      >
+                        Borrar
+                      </ConfirmDeleteButton>
+                    )}
                   </div>
                 </div>
               </div>
@@ -492,11 +507,11 @@ export default function NominaPage() {
       </Dialog>
 
       <Drawer position="right" open={!!selectedPayment} onOpenChange={(open) => !open && setSelectedPaymentId(null)}>
-        <DrawerPopup variant="inset">
+        <DrawerPopup variant="inset" className="sm:max-w-2xl">
           <DrawerHeader>
             <DrawerTitle>{selectedPayment?.workerName}</DrawerTitle>
           </DrawerHeader>
-          <DrawerPanel className="grid gap-5">
+          <DrawerPanel className="grid grid-cols-1 gap-5">
             <div className="grid gap-3">
               <div className="flex items-end gap-2">
                 <div className="min-w-0 flex-1 space-y-2">

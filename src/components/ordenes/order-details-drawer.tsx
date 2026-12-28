@@ -67,6 +67,7 @@ import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@/components/ui/tooltip";
 import { OrdenForm } from "@/components/ordenes/orden-form";
 import { LineItemsTable } from "@/components/ui/line-items-table";
+import { VatToggle, useShowVat } from "@/components/ui/vat-toggle";
 
 type OrderPayment = {
   id: string;
@@ -264,6 +265,7 @@ export function OrderDetailsDrawer({
     { key: "services", title: "Servicios y mano de obra", list: items.filter((item) => item.type !== "part") },
   ];
   const taxRate = docTaxRate(order, settings);
+  const [showsVat, setShowsVat] = useShowVat();
   const { subtotal, tax: iva, total } = money.withTax(money.sum(items.map((item) => item.total)), taxRate);
   const balance = money.sub(total, money.sum(payments.map((payment) => payment.amount)));
   const isFacturada = order.facturacionStatus === "enviada";
@@ -485,10 +487,13 @@ export function OrderDetailsDrawer({
                 {itemGroups.map(({ key, title, list }) =>
                   list.length === 0 ? null : (
                     <section key={key} className="space-y-2">
-                      <div className="flex items-baseline justify-between gap-3 px-1">
-                        <h4 className="text-sm font-semibold">{title}</h4>
+                      <div className="flex items-center justify-between gap-3 px-1">
+                        <div className="flex min-w-0 flex-wrap items-center gap-2">
+                          <h4 className="text-sm font-semibold">{title}</h4>
+                          <VatToggle pressed={showsVat(key)} onPressedChange={(next) => setShowsVat(key, next)} />
+                        </div>
                         <span className="text-xs text-muted-foreground">
-                          Subtotal <span className="ml-1 text-sm font-semibold tabular-nums text-foreground">{money.format(money.sum(list.map((i) => i.total)))}</span>
+                          {showsVat(key) ? "Total con IVA" : "Subtotal"} <span className="ml-1 text-sm font-semibold tabular-nums text-foreground">{money.format(money.withTax(money.sum(list.map((i) => i.total)), showsVat(key) ? taxRate : 0).total)}</span>
                         </span>
                       </div>
                       <LineItemsTable
@@ -514,6 +519,7 @@ export function OrderDetailsDrawer({
                         }}
                         getUnitPrice={(item) => item.unitPrice}
                         getTotal={(item) => item.total}
+                        vatRateOf={showsVat(key) ? () => taxRate : undefined}
                       />
                     </section>
                   ),

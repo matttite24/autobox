@@ -13,6 +13,7 @@ import { purchaseTotals } from "./lib/purchaseTax";
 import { allocateInstallments, isOverdue, planDueDate, planIssue } from "./lib/installments";
 import { checkStock } from "./lib/stock";
 import { createLineProducts, productFinder } from "./lib/purchaseProducts";
+import { saveLineServices } from "./lib/purchaseServices";
 import { inventorySearchText } from "./inventory";
 import { moveStock } from "./lib/stockMovement";
 import { openLot, removePurchaseLots, syncPurchaseLots, trimLots } from "./lib/lots";
@@ -684,6 +685,7 @@ export const closePurchase = mutation({
     newProducts: v.optional(
       v.array(v.object({ lineId: v.string(), name: v.string(), salePrice: v.number(), categoryId: v.optional(v.id("categories")) })),
     ),
+    newServices: v.optional(v.array(v.object({ lineId: v.string(), name: v.string(), salePrice: v.number() }))),
   },
   handler: async (ctx, args) => {
     const { doc: purchase } = await requireDocAccess(ctx, "purchases", args.id);
@@ -739,7 +741,9 @@ export const closePurchase = mutation({
       });
     }
 
-    await logPurchase(ctx, purchase, "Compra cargada al almacén");
+    const services = await saveLineServices(ctx, purchase.orgId, items, args.newServices ?? []);
+
+    await logPurchase(ctx, purchase, services ? `Compra cargada al almacén; ${services} en Servicios` : "Compra cargada al almacén");
     return await ctx.db.patch(args.id, {
       status: "Recibida",
       items,
@@ -773,7 +777,7 @@ export const saveLoadPlan = mutation({
   args: {
     id: v.id("purchases"),
     lines: v.array(
-      v.object({ lineId: v.string(), code: v.optional(v.string()), skip: v.optional(v.boolean()), name: v.optional(v.string()), salePrice: v.optional(v.number()), categoryId: v.optional(v.id("categories")) }),
+      v.object({ lineId: v.string(), code: v.optional(v.string()), skip: v.optional(v.boolean()), service: v.optional(v.boolean()), name: v.optional(v.string()), salePrice: v.optional(v.number()), categoryId: v.optional(v.id("categories")) }),
     ),
     margin: v.number(),
   },
@@ -807,7 +811,7 @@ export const updateItems = mutation({
         unitCost: v.number(),
         total: v.number(),
         vat: v.optional(v.union(v.literal("iva"), v.literal("cero"))),
-        load: v.optional(v.object({ skip: v.optional(v.boolean()), name: v.optional(v.string()), salePrice: v.optional(v.number()), categoryId: v.optional(v.id("categories")) })),
+        load: v.optional(v.object({ skip: v.optional(v.boolean()), service: v.optional(v.boolean()), name: v.optional(v.string()), salePrice: v.optional(v.number()), categoryId: v.optional(v.id("categories")) })),
       })
     ),
   },

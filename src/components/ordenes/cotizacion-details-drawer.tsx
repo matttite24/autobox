@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { FinancialSummaryFooter } from "@/components/ui/financial-summary-footer";
 import { LineItemsTable } from "@/components/ui/line-items-table";
+import { VatToggle, useShowVat } from "@/components/ui/vat-toggle";
 import { ItemSearchBar } from "./add-item/item-search-bar";
 import { ItemKindIcon, itemKind } from "./add-item/item-kind";
 import { InventoryItemEditor } from "./edit-item/inventory-item-editor";
@@ -85,6 +86,7 @@ export function CotizacionDetailsDrawer({ order, trigger, onConverted, open: con
 
   const items = (order.items ?? []) as OrderItem[];
   const taxRate = docTaxRate(order, settings);
+  const [showsVat, setShowsVat] = useShowVat();
   const { subtotal, tax: iva, total } = money.withTax(money.sum(items.map((i) => i.total)), taxRate);
 
   // Atajo "A": enfoca el buscador de ítems
@@ -240,10 +242,13 @@ export function CotizacionDetailsDrawer({ order, trigger, onConverted, open: con
                   {itemGroups.map(({ key, title, list }) =>
                     list.length === 0 ? null : (
                       <section key={key} className="space-y-2">
-                        <div className="flex items-baseline justify-between gap-3 px-1">
-                          <h4 className="text-sm font-semibold">{title}</h4>
+                        <div className="flex items-center justify-between gap-3 px-1">
+                          <div className="flex min-w-0 flex-wrap items-center gap-2">
+                            <h4 className="text-sm font-semibold">{title}</h4>
+                            <VatToggle pressed={showsVat(key)} onPressedChange={(next) => setShowsVat(key, next)} />
+                          </div>
                           <span className="text-xs text-muted-foreground">
-                            Subtotal <span className="ml-1 text-sm font-semibold tabular-nums text-foreground">{money.format(money.sum(list.map((i) => i.total)))}</span>
+                            {showsVat(key) ? "Total con IVA" : "Subtotal"} <span className="ml-1 text-sm font-semibold tabular-nums text-foreground">{money.format(money.withTax(money.sum(list.map((i) => i.total)), showsVat(key) ? taxRate : 0).total)}</span>
                           </span>
                         </div>
                         <LineItemsTable
@@ -257,6 +262,7 @@ export function CotizacionDetailsDrawer({ order, trigger, onConverted, open: con
                           getPricePrefix={(item) => <ItemKindIcon kind={itemKind(item)} />}
                           getUnitPrice={(item) => item.unitPrice}
                           getTotal={(item) => item.total}
+                          vatRateOf={showsVat(key) ? () => taxRate : undefined}
                         />
                       </section>
                     ),

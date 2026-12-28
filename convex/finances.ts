@@ -5,7 +5,7 @@ import { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { isManager, requireDocAccess, requireManager, requireManagerDoc, requireOrgAccess } from "./access";
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { recalcPayment } from "./payroll";
+import { loadAdvanceIntoDraft, recalcPayment } from "./payroll";
 import { assertCashAvailable, assertCashCurrent, cashBalance, cashMovements, collectionTotals, sessionCollections, sessionMovements, unassignedSinceLastClosing } from "./lib/cash";
 import { hasRole } from "./lib/roles";
 import * as money from "./lib/money";
@@ -1062,6 +1062,7 @@ export const createTransaction = mutation({
         createdAt: now,
         updatedAt: now,
       });
+      await loadAdvanceIntoDraft(ctx, args.orgId, args.workerId);
     }
 
     if (bankId) {

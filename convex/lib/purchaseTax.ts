@@ -31,5 +31,8 @@ export function vatFromRate(rate: number, taxRate: number, zeroTaxRate = 0): { v
  * Fletes, servicios y trabajos de terceros: por defecto no entran al inventario. Solo si la descripción empieza así.
  * «Soldadura» y «torno» solo seguidos de «de»: a secas pueden ser un producto (soldadura 6011).
  */
+/** Un gasto que es un trabajo que se puede revender (no un flete): se propone guardarlo como servicio. */
+export const isServiceLine = (description: string) => isExpenseLine(description) && !/^(flete|fletes|transporte|envio|encomienda)\b/.test(normalizeSearch(description));
+
 export const isExpenseLine = (description: string) =>
   /^(flete|fletes|transporte|envio|encomienda|servicio|mano de obra|trabajo de|rectificacion|rectificado|rectificada|rectificar|torneado|torno de|soldadura de|enderezado|calibracion|reparacion)\b/.test(normalizeSearch(description));

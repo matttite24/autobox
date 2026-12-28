@@ -6,7 +6,7 @@ import { internal } from "./_generated/api";
 import { buildSearchText, searchMatcher, normalizeSearch } from "./lib/searchText";
 import * as money from "./lib/money";
 
-const serviceSearchText = (service: { name: string; description?: string; billingType?: string }) =>
+export const serviceSearchText = (service: { name: string; description?: string; billingType?: string }) =>
   buildSearchText([service.name, service.description, service.billingType === "hour" ? "hora" : "unidad"]);
 
 
