@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, type MutationCtx } from "../_generated/server";
+import { motivoDelError } from "./calculo";
 import { clasificarCreacion, descargar, llamar, type ResultadoCreacion } from "./cliente";
 
 const SEG = 1000;
@@ -190,7 +191,7 @@ export const guardarEstado = internalMutation({
     await cambiar(ctx, id, {
       estado: estado as Doc<"countelseg_invoices">["estado"],
       claveAcceso: json.clave_acceso ? String(json.clave_acceso) : factura.claveAcceso,
-      mensaje: estado === "ERROR" ? String(json.mensaje ?? "COUNTELSEG reporta un error. Revísala en su portal.") : factura.mensaje,
+      mensaje: estado === "ERROR" ? motivoDelError(json) : factura.mensaje,
       ultimaRespuesta: respuesta,
       ...(estado === "ERROR" ? { proximaAccionEn: undefined } : {}),
     });

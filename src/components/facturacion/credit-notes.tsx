@@ -8,6 +8,7 @@ import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import type { Disponible } from "@convex/countelseg/notas";
 import * as money from "@convex/lib/money";
+import { useOrg } from "@/components/providers/org-provider";
 import { invoiceLabel } from "@/components/facturacion/invoice-card";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -21,6 +22,7 @@ import { AlertTriangleIcon } from "@/components/icons";
 
 /** Notas de crédito de una factura autorizada: historial y emisión. */
 export function CreditNotes({ invoiceId, isOwner }: { invoiceId: Id<"countelseg_invoices">; isOwner: boolean }) {
+  const { isManager } = useOrg();
   const notas = useQuery(api.countelseg.notas.deFactura, { invoiceId });
   const disponible = useAction(api.countelseg.notas.disponible);
   const emitir = useAction(api.countelseg.notas.emitir);
@@ -80,9 +82,11 @@ export function CreditNotes({ invoiceId, isOwner }: { invoiceId: Id<"countelseg_
               <AlertTriangleIcon />
               <AlertTitle>Revisar inventario y pagos</AlertTitle>
               <AlertDescription>La devolución no se ha registrado en Autobox.</AlertDescription>
-              <AlertAction>
-                <Button size="sm" variant="outline" onClick={() => setRevisandoId(nota._id)}>Revisar</Button>
-              </AlertAction>
+              {isManager && (
+                <AlertAction>
+                  <Button size="sm" variant="outline" onClick={() => setRevisandoId(nota._id)}>Revisar</Button>
+                </AlertAction>
+              )}
             </Alert>
           )}
           <div className="flex flex-wrap gap-2">
@@ -104,7 +108,7 @@ export function CreditNotes({ invoiceId, isOwner }: { invoiceId: Id<"countelseg_
         </div>
       ))}
 
-      {!saldo && !enProceso && (
+      {isManager && !saldo && !enProceso && (
         <Button size="sm" variant="outline" loading={busy} onClick={abrir}>Nota de crédito</Button>
       )}
 

@@ -141,6 +141,8 @@ export const emitir = mutation({
       ? (await requireDocAccess(ctx, "sales", venta)).doc
       : (await requireDocAccess(ctx, "work_orders", orden!)).doc;
     if (doc.status === "Cancelada") throw new ConvexError("El documento está anulado.");
+    // También en el servidor: una cotización o una orden abierta todavía puede cambiar
+    if (doc.status !== "Completada") throw new ConvexError(venta ? "Completa la venta antes de facturar." : "Completa la orden antes de facturar.");
 
     const row = await ctx.db.get(args.cuentaId);
     if (!row || row.orgId !== doc.orgId || !row.activa || !row.token) throw new ConvexError("Elige una cuenta de Ajustes → Facturación.");

@@ -12,6 +12,13 @@ const diasHasta = (desde: number, hasta: number) => Math.max(1, Math.round((ecua
 /** Sobre este monto el SRI exige identificar al comprador. */
 export const LIMITE_CONSUMIDOR_FINAL = 50;
 
+/** El motivo del SRI llega en `mensaje_sri`; `mensaje` queda de respaldo. */
+export function motivoDelError(json: Record<string, unknown>) {
+  const motivo = [json.mensaje_sri, json.mensaje].find(Boolean);
+  if (!motivo) return "COUNTELSEG reporta un error. Revísala en su portal.";
+  return typeof motivo === "string" ? motivo : JSON.stringify(motivo);
+}
+
 /** Convex corre en UTC. Ecuador continental es UTC-5 todo el año. */
 export const fechaEcuador = (ms: number) => new Date(ms - 5 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
@@ -63,7 +70,9 @@ export function armarFactura(datos: {
   const { total } = purchaseTotals(datos.lineas, datos.tasaIva);
   if (total <= 0) throw new Error("El total debe ser mayor a cero.");
 
-  const documento = datos.cliente?.documentId?.trim() ?? "";
+  const escrito = datos.cliente?.documentId?.trim() ?? "";
+  // Cédula o RUC con guiones, puntos o espacios: sin limpiarlos saldría como pasaporte
+  const documento = /^[\d\s.-]+$/.test(escrito) ? escrito.replace(/\D/g, "") : escrito;
   const consumidorFinal = !documento || /^9{13}$/.test(documento);
   if (consumidorFinal && total > LIMITE_CONSUMIDOR_FINAL) {
     throw new Error(`Para montos superiores a $${LIMITE_CONSUMIDOR_FINAL} se requiere la cédula o RUC del cliente.`);

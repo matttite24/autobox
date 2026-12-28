@@ -3,8 +3,8 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { action, internalAction, internalMutation, internalQuery, mutation, query, type QueryCtx } from "../_generated/server";
-import { requireDocAccess, requireOrgAccess } from "../access";
-import { fechaEcuador, type Payload } from "./calculo";
+import { requireDocAccess, requireManagerDoc, requireOrgAccess } from "../access";
+import { fechaEcuador, motivoDelError, type Payload } from "./calculo";
 import { clasificarNota, descargar, llamar, type ResultadoCreacion } from "./cliente";
 import { AUTORIZADOS, esperaConsulta, MAX_CONSULTAS } from "./facturas";
 
@@ -24,11 +24,11 @@ export type Disponible = {
 const notasDe = (ctx: QueryCtx, invoiceId: Id<"countelseg_invoices">) =>
   ctx.db.query("countelseg_credit_notes").withIndex("by_invoice", (q) => q.eq("invoiceId", invoiceId)).collect();
 
-/** La factura del usuario, con su token, solo si admite nota de crédito. */
+/** La factura, con su token, solo si admite nota de crédito. Solo propietario y administradores. */
 export const preparar = internalQuery({
   args: { invoiceId: v.id("countelseg_invoices") },
   handler: async (ctx, { invoiceId }) => {
-    const { doc: factura } = await requireDocAccess(ctx, "countelseg_invoices", invoiceId);
+    const { doc: factura } = await requireManagerDoc(ctx, "countelseg_invoices", invoiceId, "Solo el propietario o un administrador puede emitir notas de crédito.");
     const config = await ctx.db.get(factura.cuentaId);
     if (!config?.token || config.ambiente !== factura.ambiente) throw new ConvexError("El token configurado no es del ambiente de esta factura.");
     if (!AUTORIZADOS.includes(factura.estado) || !factura.apiId) throw new ConvexError("La factura todavía no está autorizada.");
@@ -265,7 +265,7 @@ export const guardarEstado = internalMutation({
     await ctx.db.patch(id, {
       estado: estado as Nota["estado"],
       claveAcceso: json.clave_acceso ? String(json.clave_acceso) : nota.claveAcceso,
-      mensaje: estado === "ERROR" ? String(json.mensaje ?? "COUNTELSEG reporta un error. Revísala en su portal.") : nota.mensaje,
+      mensaje: estado === "ERROR" ? motivoDelError(json) : nota.mensaje,
       ultimaRespuesta: respuesta,
       ...(estado === "ERROR" || estado === "ANULADA" ? { proximaAccionEn: undefined } : {}),
     });
@@ -308,7 +308,7 @@ export const deFactura = query({
 export const marcarRevisada = mutation({
   args: { id: v.id("countelseg_credit_notes") },
   handler: async (ctx, { id }) => {
-    const { access } = await requireDocAccess(ctx, "countelseg_credit_notes", id);
+    const { access } = await requireManagerDoc(ctx, "countelseg_credit_notes", id);
     await ctx.db.patch(id, { revisada: { userId: access.userId, at: Date.now() } });
   },
 });

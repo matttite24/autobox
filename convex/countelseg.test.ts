@@ -21,7 +21,7 @@ async function setup(ambiente: "PRUEBAS" | "PRODUCCION" = "PRODUCCION") {
     await ctx.db.insert("memberships", { userId: workerId, orgId, role: "member" });
     const clientId = await ctx.db.insert("clients", { orgId, name: "Ana Paz", documentId: "0102030405", type: "Cliente" });
     const saleId = await ctx.db.insert("sales", {
-      orgId, number: 7, clientId, clientName: "Ana Paz", status: "Pendiente",
+      orgId, number: 7, clientId, clientName: "Ana Paz", status: "Completada",
       items: [{ id: "1", type: "part", description: "Aceite", quantity: 2, unitPrice: 10, total: 20 }],
       payments: [{ id: "p", amount: 23, method: "Efectivo", date: 0 }],
       createdAt: 0, updatedAt: 0,
@@ -148,7 +148,7 @@ async function autorizada(cliente?: string) {
   const invoiceId = await s.emitir();
   await s.t.action(internal.countelseg.facturas.enviar, { id: invoiceId });
   await s.t.action(internal.countelseg.facturas.consultar, { id: invoiceId });
-  const emitirNota = (cantidad = 1) => s.worker.action(api.countelseg.notas.emitir, { invoiceId, motivo: "Devolución", devolucionTotal: false, lineas: [{ detalleId: 8, cantidad }] });
+  const emitirNota = (cantidad = 1) => s.owner.action(api.countelseg.notas.emitir, { invoiceId, motivo: "Devolución", devolucionTotal: false, lineas: [{ detalleId: 8, cantidad }] });
   const notas = () => s.t.run((ctx) => ctx.db.query("countelseg_credit_notes").collect());
   return { ...s, invoiceId, emitirNota, notas, posts, nota, setRegistradas: (r: unknown[]) => (registradas = r) };
 }
@@ -169,11 +169,12 @@ test("nota de crédito: valida cantidades, va sin precios y no admite dos a la v
 });
 
 test("una nota queda por revisar hasta que alguien confirma stock y dinero", async () => {
-  const { worker, invoiceId, emitirNota } = await autorizada();
+  const { worker, owner, invoiceId, emitirNota } = await autorizada();
   const id = await emitirNota();
   const ver = () => worker.query(api.countelseg.notas.deFactura, { invoiceId });
   expect((await ver())[0]).toMatchObject({ porRevisar: true, devuelto: [{ cantidad: 1 }] });
-  await worker.mutation(api.countelseg.notas.marcarRevisada, { id });
+  await expect(worker.mutation(api.countelseg.notas.marcarRevisada, { id })).rejects.toThrow("administrador");
+  await owner.mutation(api.countelseg.notas.marcarRevisada, { id });
   expect((await ver())[0].porRevisar).toBe(false);
 });
 
@@ -228,4 +229,37 @@ test("armado: una orden a crédito factura el saldo a plazo, en días", () => {
     { forma_pago: "20", total: 100, plazo: 30, tiempo: 1 },
   ]);
   expect(() => armarFactura({ ...base, pagos: [] })).toThrow("sumar el total");
+});
+
+test("no se factura un documento sin completar", async () => {
+  const { t, emitir, saleId } = await setup();
+  await t.run((ctx) => ctx.db.patch(saleId, { status: "Pendiente" }));
+  await expect(emitir()).rejects.toThrow("Completa la venta");
+});
+
+test("una cédula con guiones o espacios se envía como cédula", () => {
+  const datos = { establecimiento: "001", puntoEmision: "001", ahora: 0, tasaIva: 15, referencia: "x", lineas: [{ description: "a", quantity: 1, unitPrice: 20, total: 20 }], pagos: [{ method: "Efectivo", amount: 23 }] };
+  for (const documentId of ["010203040-5", "01 0203 0405"]) {
+    expect(armarFactura({ ...datos, cliente: { name: "Ana", documentId } }).payload.cliente).toMatchObject({ identificacion: "0102030405", tipo_identificacion: "05" });
+  }
+  expect(armarFactura({ ...datos, cliente: { name: "Ana", documentId: "AB-12345" } }).payload.cliente).toMatchObject({ identificacion: "AB-12345", tipo_identificacion: "06" });
+});
+
+test("el motivo del rechazo del SRI queda en la factura", async () => {
+  const { t, emitir, factura } = await setup();
+  vi.stubGlobal("fetch", vi.fn(async (url: string) =>
+    url.endsWith("/factura") ? respuesta(202, { result: "ok", id: 4, total: 23 }) : respuesta(200, { estado: "ERROR", mensaje_sri: "RUC no existe" }),
+  ));
+  const id = await emitir();
+  await t.action(internal.countelseg.facturas.enviar, { id });
+  await t.action(internal.countelseg.facturas.consultar, { id });
+  expect((await factura())[0]).toMatchObject({ estado: "ERROR", mensaje: "RUC no existe" });
+});
+
+test("solo propietario o administrador emite notas de crédito", async () => {
+  const { t, emitir, worker } = await setup();
+  vi.stubGlobal("fetch", vi.fn(async () => respuesta(202, { result: "ok", id: 5, total: 23 })));
+  const id = await emitir();
+  await t.action(internal.countelseg.facturas.enviar, { id });
+  await expect(worker.action(api.countelseg.notas.disponible, { invoiceId: id })).rejects.toThrow("administrador");
 });
