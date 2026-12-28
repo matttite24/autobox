@@ -140,10 +140,18 @@ export const QUOTES_TOUR: TourStep[] = [
 ];
 
 export const HOME_TOUR: TourStep[] = [
+  { target: "inicio-citas", title: "Citas de hoy", text: "Los vehículos que se esperan hoy. «Ver citas» abre la semana completa." },
   { target: "inicio-resumen", title: "Inicio", text: "Accesos a los módulos y el estado de la caja del día." },
 ];
 
 export const SETTINGS_TOUR: TourStep[] = [
   { target: "ajustes-menu", title: "Secciones", text: "Datos del taller, operación y tu cuenta." },
   { target: "ajustes-contenido", title: "Ajustes", text: "Edita la sección elegida y pulsa «Guardar» cuando aparezca arriba." },
+];
+
+export const CITAS_TOUR: TourStep[] = [
+  { target: "cita-nueva", title: "Nueva cita", text: "Anota cuándo viene o debe volver un vehículo. El cliente puede no estar registrado todavía." },
+  { target: "cita-semana", title: "Semana", text: "Avanza o retrocede por semanas; «Hoy» vuelve a la actual." },
+  { target: "cita-vencidas", title: "Sin atender", text: "Citas pendientes de días anteriores. Selecciona una para reprogramarla." },
+  { target: "cita-dias", title: "Días", text: "Cuando llegue el vehículo, pulsa «Crear orden»: los datos pasan a la orden de trabajo." },
 ];

@@ -551,6 +551,23 @@ export default defineSchema({
     .searchIndex("search_make", { searchField: "make", filterFields: ["orgId"] })
     .searchIndex("search_model", { searchField: "model", filterFields: ["orgId"] }),
 
+  // Cuándo se espera a un vehículo; puede convertirse en orden de trabajo
+  appointments: defineTable({
+    orgId: v.id("organizations"),
+    date: v.string(), // "yyyy-MM-dd"
+    time: v.optional(v.string()), // "HH:mm"
+    clientId: v.optional(v.id("clients")),
+    vehicleId: v.optional(v.id("vehicles")),
+    clientName: v.string(), // También sirve para quien aún no está registrado
+    phone: v.optional(v.string()),
+    reason: v.string(),
+    status: v.union(v.literal("pendiente"), v.literal("convertida"), v.literal("cancelada")),
+    workOrderId: v.optional(v.id("work_orders")),
+    createdBy: v.optional(v.id("users")),
+  })
+    .index("by_org_and_date", ["orgId", "date"])
+    .index("by_org_and_status_and_date", ["orgId", "status", "date"]),
+
   work_orders: defineTable({
     orgId: v.id("organizations"),
     // IVA con el que se creó el documento

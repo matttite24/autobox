@@ -22,6 +22,7 @@ import {
   Tooltip,
   TooltipTrigger,
   TooltipPopup,
+  TooltipProvider,
 } from "@/components/ui/tooltip";
 import {
   DropdownMenu,
@@ -30,7 +31,7 @@ import {
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { BellIcon, BriefcaseIcon, ChevronDownIcon, CircleUserIcon, ClockIcon, HomeIcon, KanbanIcon, MonitorIcon, MoonIcon, PackageIcon, ReceiptIcon, SettingsIcon, ShoppingCartPlusIcon, SunIcon, UsersIcon, WalletIcon, type IconComponent, BankIcon, BanknoteDownIcon, BanknoteIcon } from "@/components/icons";
+import { BellIcon, BriefcaseIcon, CalendarIcon, ChevronDownIcon, CircleUserIcon, ClockIcon, HomeIcon, KanbanIcon, MonitorIcon, MoonIcon, PackageIcon, ReceiptIcon, SettingsIcon, ShoppingCartPlusIcon, SunIcon, UsersIcon, WalletIcon, type IconComponent, BankIcon, BanknoteDownIcon, BanknoteIcon } from "@/components/icons";
 import Link from "next/link";
 import { NEW_SHORTCUT_EVENT } from "@/lib/shortcuts";
 import { useOrg } from "@/components/providers/org-provider";
@@ -43,6 +44,7 @@ import { useAssetConfig } from "@/hooks/use-asset-config";
 const NAV_ICONS: Record<string, IconComponent> = {
   "/inicio": HomeIcon,
   "/ordenes": KanbanIcon,
+  "/citas": CalendarIcon,
   "/servicios": BriefcaseIcon,
   "/ventas": ReceiptIcon,
   "/compras": ShoppingCartPlusIcon,
@@ -140,6 +142,7 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
         "/bancos": "/bancos",
         "/gastos": "/gastos",
         "/nomina": "/nomina?new=1",
+        "/citas": "/citas",
       };
       const target = routes[pathname];
       if (!target) return;
@@ -173,7 +176,7 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
     return (
       <Tooltip>
         <TooltipTrigger render={element} />
-        <TooltipPopup align="center" side="right" hidden={!isCollapsed}>
+        <TooltipPopup align="center" side="right" sideOffset={8} hidden={!isCollapsed}>
           {tooltipText}
         </TooltipPopup>
       </Tooltip>
@@ -204,33 +207,42 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
         open={isCollapsed && historialMenu}
         onOpenChange={(next) => isCollapsed && setHistorialMenu(next)}
       >
-        <DropdownMenuTrigger
-          render={
-            <button
-              type="button"
-              className={cn(getButtonClass(active), "relative")}
-              aria-label={isCollapsed ? label : undefined}
-              aria-expanded={isCollapsed ? historialMenu : open}
-              onClick={() => {
-                if (!isCollapsed) onToggle();
-              }}
-            >
-              {icon}
-              <span className="max-w-40 overflow-hidden whitespace-nowrap transition-[max-width,opacity] duration-200 ease-out group-data-[collapsible=icon]:duration-100 group-data-[collapsible=icon]:max-w-0 group-data-[collapsible=icon]:opacity-0">
-                {label}
-              </span>
-              <ChevronDownIcon
-                size={16}
-                // Fuera del flujo (absolute): así no desplaza al icono cuando el botón se centra al colapsar
-                className={cn(
-                  "absolute right-3 top-1/2 size-4 -translate-y-1/2 transition-all duration-200 ease-linear",
-                  open && "rotate-180",
-                  "group-data-[collapsible=icon]:opacity-0",
-                )}
-              />
-            </button>
-          }
-        />
+        <Tooltip>
+          <TooltipTrigger
+            render={
+            <DropdownMenuTrigger
+              render={
+                <button
+                  type="button"
+                  className={cn(getButtonClass(active), "relative")}
+                  aria-label={isCollapsed ? label : undefined}
+                  aria-expanded={isCollapsed ? historialMenu : open}
+                  onClick={() => {
+                    if (!isCollapsed) onToggle();
+                  }}
+                >
+                  {icon}
+                  <span className="max-w-40 overflow-hidden whitespace-nowrap transition-[max-width,opacity] duration-200 ease-out group-data-[collapsible=icon]:duration-100 group-data-[collapsible=icon]:max-w-0 group-data-[collapsible=icon]:opacity-0">
+                    {label}
+                  </span>
+                  <ChevronDownIcon
+                    size={16}
+                    // Fuera del flujo (absolute): así no desplaza al icono cuando el botón se centra al colapsar
+                    className={cn(
+                      "absolute right-3 top-1/2 size-4 -translate-y-1/2 transition-all duration-200 ease-linear",
+                      open && "rotate-180",
+                      "group-data-[collapsible=icon]:opacity-0",
+                    )}
+                  />
+                </button>
+              }
+            />
+            }
+          />
+          <TooltipPopup align="center" side="right" sideOffset={8} hidden={!isCollapsed || historialMenu}>
+            {label}
+          </TooltipPopup>
+        </Tooltip>
         <DropdownMenuPopup align="start" side="right" sideOffset={14} className="min-w-48 py-1.5">
           <div className="px-3 py-1.5 text-xs font-semibold text-muted-foreground">{label}</div>
           {items.map((item) => (
@@ -289,7 +301,7 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
 
   /** Título de grupo. Con el menú colapsado queda una línea divisoria en el mismo alto, así los iconos no saltan. */
   const renderSection = (title: string) => (
-    <li role="presentation" className="relative flex h-7 items-end px-3 pb-1 after:absolute after:inset-x-2 after:top-1/2 after:h-px after:bg-sidebar-border after:opacity-0 group-data-[collapsible=icon]:after:opacity-100">
+    <li role="presentation" className="relative flex h-7 w-0 min-w-full items-end px-3 pb-1 after:absolute after:inset-x-2 after:top-1/2 after:h-px after:bg-sidebar-border after:opacity-0 group-data-[collapsible=icon]:after:opacity-100">
       <span className="overflow-hidden whitespace-nowrap text-2xs font-semibold uppercase tracking-wide text-muted-foreground group-data-[collapsible=icon]:opacity-0">
         {title}
       </span>
@@ -297,6 +309,7 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
   );
 
   return (
+    <TooltipProvider delay={0}>
     <Sidebar collapsible="icon" variant="inset">
 
       {/* ── Logo / Notificaciones ── */}
@@ -307,7 +320,7 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
               <DropdownMenuTrigger
                 render={
                   <button type="button" className={cn(getButtonClass(false), "relative")} aria-label={`Taller ${org?.name ?? ""}. Cambiar de taller`}>
-                    <div className="relative m-px flex aspect-square size-[18px] shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
+                    <div className="relative m-px flex aspect-square size-[18px] shrink-0 items-center justify-center rounded-md bg-red-600 text-white">
                       <SettingsIcon size={10} />
                     </div>
                     <span className="min-w-0 flex-1 truncate pr-5 text-left font-semibold text-[14px] transition-[max-width,opacity] duration-200 ease-out group-data-[collapsible=icon]:duration-100 whitespace-nowrap overflow-hidden max-w-40 group-data-[collapsible=icon]:max-w-0 group-data-[collapsible=icon]:opacity-0">
@@ -369,6 +382,7 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
                 items: HISTORIAL_SUB.map((sub) => ({ key: sub.title, url: sub.url, title: sub.title, active: pathname === sub.url, badge: null })),
               })}
               {renderLink("/ventas", "Ventas", pathname === "/ventas")}
+              {renderLink("/citas", "Citas", pathname === "/citas")}
 
               {renderSection("Directorio")}
               {renderLink("/vehiculos", config.assetLabelPlural, pathname === "/vehiculos")}
@@ -462,5 +476,6 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
       </SidebarFooter>
 
     </Sidebar>
+    </TooltipProvider>
   );
 }

@@ -1,4 +1,5 @@
 import { logActivity } from "./lib/activity";
+import { convertAppointment } from "./appointments";
 import { applyItemChange, itemChange, type Line } from "./lib/items";
 import { checkedPayment, isResend, paymentValidator } from "./lib/payments";
 import { docTaxRate, taxStamp, generalTaxStamp } from "./lib/taxes";
@@ -400,6 +401,8 @@ export const create = mutation({
     nextMileage: v.optional(v.number()),
     assignedWorkerId: v.optional(v.id("clients")),
     estimatedDeliveryDate: v.optional(v.number()),
+    // Cita de la que sale la orden
+    appointmentId: v.optional(v.id("appointments")),
   },
   handler: async (ctx, args) => {
     await requireOrgAccess(ctx, args.orgId);
@@ -443,6 +446,8 @@ export const create = mutation({
     }
 
     await logOrder(ctx, { _id: orderId, orgId: args.orgId }, [{ kind: "creada", text: "Orden creada" }]);
+    if (args.appointmentId) await convertAppointment(ctx, args.orgId, args.appointmentId, orderId);
+
     return orderId;
   },
 });

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 
 import { HOME_TOUR } from "@/lib/tours";
 import { AppHeader } from "@/components/app-header";
+import { TodayAppointments } from "@/components/citas/today-appointments";
 import { DailyCashWidget } from "@/components/finanzas/daily-cash-widget";
 import { RevenueChartWidget } from "@/components/reports/revenue-chart-widget";
 import { OnboardingChecklist } from "@/components/onboarding/onboarding-checklist";
@@ -29,6 +30,8 @@ export default function InicioPage() {
           </section>
 
           <OnboardingChecklist />
+
+          <TodayAppointments />
 
           <div className="grid items-stretch gap-6 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
             <DailyCashWidget />

@@ -84,7 +84,8 @@ const parseReasons = (text?: string) =>
     .filter(Boolean);
 const joinReasons = (reasons: string[]) => reasons.map((reason) => `- ${reason}`).join("\n");
 
-export type OrderPrefill = { clientId: Id<"clients">; clientName: string; vehicleId: Id<"vehicles">; mileage?: number };
+/** Lo que no venga se completa en el formulario. */
+export type OrderPrefill = { clientId?: Id<"clients">; clientName: string; vehicleId?: Id<"vehicles">; mileage?: number; reasons?: string[]; appointmentId?: Id<"appointments"> };
 
 interface OrdenFormProps {
   trigger?: React.ReactElement | null;
@@ -248,8 +249,10 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
         setStep(3);
       } else if (prefill) {
         resetForm();
-        setForm({ ...EMPTY, clientId: prefill.clientId, clientName: prefill.clientName, vehicleId: prefill.vehicleId, mileage: prefill.mileage?.toString() ?? "" });
-        setStep(3);
+        setForm({ ...EMPTY, clientId: prefill.clientId ?? "", clientName: prefill.clientName, vehicleId: prefill.vehicleId ?? "", mileage: prefill.mileage?.toString() ?? "", reasons: prefill.reasons ?? [] });
+        // Sin cliente registrado se empieza por buscarlo con el nombre anotado
+        if (!prefill.clientId) setClientSearch(prefill.clientName);
+        setStep(!prefill.clientId ? 1 : !prefill.vehicleId ? 2 : 3);
       } else {
         resetForm();
       }
@@ -373,6 +376,7 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
           mileage,
           assignedWorkerId: form.assignedWorkerId,
           estimatedDeliveryDate: form.estimatedDeliveryDate,
+          appointmentId: prefill?.appointmentId,
         });
         setCreatedId(orderId);
       }
