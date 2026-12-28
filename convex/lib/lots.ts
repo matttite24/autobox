@@ -5,6 +5,7 @@
  */
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { roundQty } from "./units";
 
 type Db = Pick<MutationCtx, "db">;
 
@@ -34,7 +35,7 @@ export async function openLot(
   await ctx.db.insert("inventory_lots", {
     ...lot,
     orgId: product.orgId,
-    remaining: Math.max(0, Math.min(lot.quantity, free)),
+    remaining: roundQty(Math.max(0, Math.min(lot.quantity, free))),
     receivedAt: Date.now(),
   });
 }
@@ -48,8 +49,8 @@ export async function trimLots(ctx: Db, inventoryId: Id<"inventory">) {
   for (const lot of lots) {
     if (excess <= 0) break;
     const take = Math.min(lot.remaining, excess);
-    if (take > 0) await ctx.db.patch(lot._id, { remaining: lot.remaining - take });
-    excess -= take;
+    if (take > 0) await ctx.db.patch(lot._id, { remaining: roundQty(lot.remaining - take) });
+    excess = roundQty(excess - take);
   }
 }
 
@@ -61,7 +62,7 @@ export async function releaseAllocations(ctx: Db, docId: string, inventoryId: Id
     .collect();
   for (const row of rows) {
     const lot = await ctx.db.get(row.lotId);
-    if (lot) await ctx.db.patch(lot._id, { remaining: lot.remaining + row.quantity });
+    if (lot) await ctx.db.patch(lot._id, { remaining: roundQty(lot.remaining + row.quantity) });
     await ctx.db.delete(row._id);
   }
 }
@@ -86,17 +87,17 @@ export async function allocateLines(
   const take = (lotId: Id<"inventory_lots">, need: number) => {
     const amount = Math.min(left.get(lotId) ?? 0, need);
     if (amount <= 0) return need;
-    left.set(lotId, left.get(lotId)! - amount);
-    taken.set(lotId, (taken.get(lotId) ?? 0) + amount);
-    return need - amount;
+    left.set(lotId, roundQty(left.get(lotId)! - amount));
+    taken.set(lotId, roundQty((taken.get(lotId) ?? 0) + amount));
+    return roundQty(need - amount);
   };
 
   for (const line of [...lines].sort((a, b) => Number(!a.lotId) - Number(!b.lotId))) {
     let need = line.quantity;
     if (line.lotId) need = take(line.lotId, need);
     const fromUntracked = Math.min(untracked, need);
-    untracked -= fromUntracked;
-    need -= fromUntracked;
+    untracked = roundQty(untracked - fromUntracked);
+    need = roundQty(need - fromUntracked);
     for (const lot of lots) {
       if (need <= 0) break;
       need = take(lot._id, need);
@@ -125,7 +126,7 @@ export async function syncPurchaseLots(
     if (lot && lot.inventoryId === line.inventoryId) {
       byLine.delete(line.id);
       const consumed = lot.quantity - lot.remaining;
-      await ctx.db.patch(lot._id, { quantity: line.quantity, unitCost: line.unitCost, remaining: Math.max(0, line.quantity - consumed) });
+      await ctx.db.patch(lot._id, { quantity: line.quantity, unitCost: line.unitCost, remaining: roundQty(Math.max(0, line.quantity - consumed)) });
     } else {
       await openLot(ctx, {
         inventoryId: line.inventoryId,

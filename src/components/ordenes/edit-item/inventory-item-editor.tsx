@@ -98,7 +98,8 @@ export function InventoryItemEditor({ target, item, onClose, onRemove }: Invento
           <FieldLabel>Cantidad</FieldLabel>
           <NumberInput
             autoFocus
-            min={1}
+            min={0}
+            step="any"
             max={Number.isFinite(maxQuantity) ? maxQuantity : undefined}
             value={quantity}
             onValueChange={setQuantity}

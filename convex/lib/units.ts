@@ -11,6 +11,9 @@ const ABBREVIATIONS: Record<string, (typeof UNITS)[number]> = {
   g: "Gramo", gr: "Gramo", grs: "Gramo", gramos: "Gramo", m: "Metro", mt: "Metro", mts: "Metro", metros: "Metro",
 };
 
+/** Las cantidades admiten decimales (1.5 litros); se redondean a milésimas para no arrastrar 8.299999999. */
+export const roundQty = (quantity: number) => Math.round(quantity * 1000) / 1000;
+
 /** "und", "LTS." o "galon" → la unidad de la lista. Una que no se reconoce se conserva como venga. */
 export function normalizeUnit(value?: string): string | undefined {
   const text = value?.trim();

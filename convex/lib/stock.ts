@@ -3,6 +3,7 @@ import type { Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { allocateLines, releaseAllocations, trimLots } from "./lots";
 import { moveStock, type MovementOrigin } from "./stockMovement";
+import { roundQty } from "./units";
 
 /** Línea de un documento (orden, venta) que puede estar enlazada a un producto de inventario. */
 export type StockItem = { inventoryId?: Id<"inventory">; quantity: number; lotId?: Id<"inventory_lots"> };
@@ -25,7 +26,7 @@ export async function applyStockDelta(
   for (const [inventoryId, d] of delta.entries()) {
     // Los lotes se rehacen aunque la cantidad no cambie: puede haber cambiado el lote elegido
     if (docId) await releaseAllocations(ctx, docId, inventoryId);
-    if (d !== 0) await moveStock(ctx, inventoryId, d, origin);
+    if (roundQty(d) !== 0) await moveStock(ctx, inventoryId, roundQty(d), origin);
     if (docId) await allocateLines(ctx, docId, inventoryId, nextItems.filter((item) => item.inventoryId === inventoryId));
     await trimLots(ctx, inventoryId);
   }
@@ -51,7 +52,8 @@ export async function checkStock(
   for (const item of prevItems) {
     if (item.inventoryId) netRemove.set(item.inventoryId, (netRemove.get(item.inventoryId) ?? 0) - item.quantity);
   }
-  for (const [inventoryId, need] of netRemove.entries()) {
+  for (const [inventoryId, total] of netRemove.entries()) {
+    const need = roundQty(total);
     if (need <= 0) continue;
     const inv = await ctx.db.get(inventoryId);
     if (inv && inv.quantity < need) {

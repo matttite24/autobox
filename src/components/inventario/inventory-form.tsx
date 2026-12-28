@@ -382,13 +382,13 @@ export function InventoryForm({
                     {item?.quantity ?? 0} <span className="ml-2 text-xs text-muted-foreground">Cámbialo con «Ajustar»</span>
                   </p>
                 ) : (
-                  <NumberInput min={0} step={1} value={formData.quantity} onValueChange={(next) => set("quantity", next)} />
+                  <NumberInput min={0} step="any" value={formData.quantity} onValueChange={(next) => set("quantity", next)} />
                 )}
               </Field>
 )}
               <Field>
                 <FieldLabel>Stock mínimo (alerta)</FieldLabel>
-                <NumberInput min={0} step={1} value={formData.minQuantity} onValueChange={(next) => set("minQuantity", next)} />
+                <NumberInput min={0} step="any" value={formData.minQuantity} onValueChange={(next) => set("minQuantity", next)} />
               </Field>
             </div>
 

@@ -27,7 +27,8 @@ export function useAddActions(target: ItemsTarget) {
           id: crypto.randomUUID(),
           type: "part",
           description: item.description?.trim() || item.name,
-          quantity: 1,
+          // Si queda menos de 1 (medio litro), se añade lo que hay
+          quantity: Math.min(1, available),
           unitPrice: item.salePrice,
           total: item.salePrice,
           inventoryId: item._id,

@@ -1,5 +1,6 @@
 "use client";
 
+import { roundQty } from "@convex/lib/units";
 import { useState } from "react";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
@@ -146,7 +147,7 @@ export function AdjustmentDialog({
                 <tbody className="divide-y divide-border">
                   {rows.map((item) => {
                     const q = parsedQty(item._id);
-                    const delta = q === null ? null : q - item.quantity;
+                    const delta = q === null ? null : roundQty(q - item.quantity);
                     return (
                       <tr key={item._id}>
                         <td className="max-w-[200px] truncate px-3 py-2 font-medium">{item.name}</td>
@@ -156,6 +157,7 @@ export function AdjustmentDialog({
                           <Input
                             type="number"
                             min={0}
+                            step="any"
                             value={quantities[item._id] ?? ""}
                             onChange={(e) => setQuantities((prev) => ({ ...prev, [item._id]: e.target.value }))}
                             className={cn("h-8 w-24 text-right tabular-nums ml-auto", q === null && "border-destructive")}

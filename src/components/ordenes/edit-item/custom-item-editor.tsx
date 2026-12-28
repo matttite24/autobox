@@ -55,7 +55,7 @@ export function CustomItemEditor({ target, item, onClose, onRemove }: CustomItem
       <div className="grid gap-3 sm:grid-cols-[8rem_1fr_9rem]">
         <Field>
           <FieldLabel>{isService ? "Cantidad / Horas" : "Cantidad"}</FieldLabel>
-          <NumberInput autoFocus min={isService ? 0.25 : 1} step={isService ? 0.25 : 1} value={quantity} onValueChange={setQuantity} />
+          <NumberInput autoFocus min={0} step="any" value={quantity} onValueChange={setQuantity} />
         </Field>
         <Field>
           <FieldLabel>{isService ? "Descripción / Detalle" : "Descripción"}</FieldLabel>

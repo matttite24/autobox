@@ -4,6 +4,7 @@ import { requireOrgAccess, requireDocAccess } from "./access";
 import * as money from "./lib/money";
 import { moveStock } from "./lib/stockMovement";
 import { trimLots } from "./lib/lots";
+import { roundQty } from "./lib/units";
 
 // Los ajustes son un registro de auditoría inmutable: solo existe `create`.
 // No hay mutación de edición ni borrado, para que un ajuste fraudulento
@@ -51,7 +52,7 @@ export const create = mutation({
       if (item.expectedQuantity !== undefined && item.expectedQuantity !== product.quantity) {
         throw new ConvexError(`El stock de "${product.name}" cambió mientras ajustabas (ahora hay ${product.quantity}). Revisa la cantidad y vuelve a intentar.`);
       }
-      const delta = item.newQuantity - product.quantity;
+      const delta = roundQty(item.newQuantity - product.quantity);
       if (delta === 0) continue;
 
       items.push({
@@ -86,7 +87,7 @@ export const create = mutation({
       userId,
       userName,
       items,
-      totalDelta: items.reduce((acc, i) => acc + i.delta, 0),
+      totalDelta: roundQty(items.reduce((acc, i) => acc + i.delta, 0)),
       totalCostImpact: money.sum(items.map((i) => money.mul(i.costPrice ?? 0, i.delta))),
       createdAt: Date.now(),
     });

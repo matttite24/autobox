@@ -31,6 +31,7 @@ export function ManualItemForm({
     if (!draft.description.trim()) return notifyError("La descripción es requerida.");
     const quantity = Number(draft.quantity) || 0;
     const unitPrice = Number(draft.unitPrice) || 0;
+    if (quantity <= 0) return notifyError("La cantidad debe ser mayor a 0.");
     if (unitPrice <= 0) return notifyError("El precio debe ser mayor a 0.");
 
     const item: OrderItem = {
@@ -80,7 +81,7 @@ export function ManualItemForm({
         </div>
         <div className="space-y-1.5">
           <Label className="text-xs">Cantidad</Label>
-          <NumberInput min={1} value={draft.quantity} onValueChange={(v) => setDraft({ ...draft, quantity: v })} />
+          <NumberInput min={0} step="any" value={draft.quantity} onValueChange={(v) => setDraft({ ...draft, quantity: v })} />
         </div>
         <div className="space-y-1.5">
           <Label className="text-xs">Precio unitario ($)</Label>

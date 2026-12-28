@@ -1,5 +1,6 @@
 import { ConvexError, v, type Infer } from "convex/values";
 import * as money from "./money";
+import { roundQty } from "./units";
 
 /**
  * Los ítems de órdenes y ventas se cambian de uno en uno. Enviar la lista entera hacía que, con dos personas
@@ -41,10 +42,11 @@ export type ItemChange = Infer<typeof itemChange>;
 const GONE = "Ese ítem ya no está en el documento: alguien lo quitó.";
 
 function checked(line: Omit<Line, "total">): Line {
-  if (!Number.isFinite(line.quantity) || line.quantity <= 0) throw new ConvexError(`Cantidad inválida en "${line.description}".`);
+  const quantity = roundQty(line.quantity);
+  if (!Number.isFinite(quantity) || quantity <= 0) throw new ConvexError(`Cantidad inválida en "${line.description}".`);
   if (!Number.isFinite(line.unitPrice) || line.unitPrice < 0) throw new ConvexError(`Precio inválido en "${line.description}".`);
   // El total siempre se calcula en el servidor
-  return { ...line, unitPrice: money.round(line.unitPrice), total: money.mul(line.unitPrice, line.quantity) };
+  return { ...line, quantity, unitPrice: money.round(line.unitPrice), total: money.mul(line.unitPrice, quantity) };
 }
 
 export function applyItemChange(items: Line[], change: ItemChange): Line[] {
@@ -70,7 +72,7 @@ export function applyItemChange(items: Line[], change: ItemChange): Line[] {
   if (!current) throw new ConvexError(GONE);
 
   if (change.op === "increment") {
-    const quantity = current.quantity + change.delta;
+    const quantity = roundQty(current.quantity + change.delta);
     return quantity <= 0 ? items.filter((item) => item.id !== change.id) : replace(checked({ ...current, quantity }));
   }
 

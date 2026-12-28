@@ -126,7 +126,7 @@ export function LineItemsTable<T extends BaseLineItem>({
                     ref={inputRef}
                     type="number"
                     min="0"
-                    step="1"
+                    step="any"
                     value={draftQuantity}
                     onChange={(e) => setDraftQuantity(e.target.value)}
                     onClick={(e) => e.stopPropagation()}

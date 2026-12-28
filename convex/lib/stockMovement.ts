@@ -1,5 +1,6 @@
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
+import { roundQty } from "./units";
 
 export type MovementSource = "alta" | "importacion" | "orden" | "venta" | "compra" | "ajuste";
 
@@ -26,7 +27,7 @@ export async function moveStock(
   const item = await ctx.db.get(inventoryId);
   if (!item) return null;
   const now = Date.now();
-  const after = item.quantity + delta;
+  const after = roundQty(item.quantity + delta);
   await ctx.db.patch(inventoryId, { quantity: after, updatedAt: now });
   await ctx.db.insert("inventory_movements", {
     orgId: item.orgId,

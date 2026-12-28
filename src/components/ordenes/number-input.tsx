@@ -15,7 +15,8 @@ type NumberInputProps = {
   onValueChange: (value: number | "") => void;
   min?: number;
   max?: number;
-  step?: number;
+  /** "any" admite cualquier decimal; los botones − / + siguen sumando de 1 en 1. */
+  step?: number | "any";
   autoFocus?: boolean;
   placeholder?: string;
   onKeyDown?: React.KeyboardEventHandler<HTMLInputElement>;
