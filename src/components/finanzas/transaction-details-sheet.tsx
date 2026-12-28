@@ -3,7 +3,7 @@
 import { formatDay, formatDayTime } from "@/lib/format-day";
 import { useOrg } from "@/components/providers/org-provider";
 import Link from "next/link";
-import { useMutation } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
 import { type Id } from "@convex/_generated/dataModel";
 import { useState } from "react";
@@ -65,6 +65,10 @@ export function TransactionDetailsSheet({
   onOpenChange,
 }: TransactionDetailsSheetProps) {
   const { isManager } = useOrg();
+  const detail = useQuery(api.finances.movementDetail, open && transaction ? { id: transaction.id as Id<"finance_transactions"> } : "skip");
+  const reference = detail?.reference ?? transaction?.reference;
+  // Por banco o tarjeta siempre se espera un comprobante: si falta, se dice
+  const expectsReference = transaction && transaction.method !== "Efectivo";
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetPopup side="right" className="sm:max-w-md">
@@ -77,7 +81,7 @@ export function TransactionDetailsSheet({
                   <Badge variant="outline">{transaction.reversed ? "Anulado" : transaction.status}</Badge>
                   <span className="rounded-full px-2 py-0.5 text-xs font-medium bg-muted">
                     {transaction.method}
-                    {transaction.method === "Banco" && transaction.bankName ? ` · ${transaction.bankName}` : ""}
+                    {transaction.bankName ? ` · ${transaction.bankName}` : ""}
                   </span>
                 </div>
                 <SheetTitle>{transaction.description}</SheetTitle>
@@ -129,21 +133,9 @@ export function TransactionDetailsSheet({
                     {transaction.source}
                   </span>
                 </div>
-                {transaction.method === "Banco" && transaction.bankName ? (
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-sm text-muted-foreground">Banco</span>
-                    <span className="text-sm font-medium">
-                      {transaction.bankName}
-                      {transaction.bankAccountNumber ? ` · ${transaction.bankAccountNumber}` : ""}
-                    </span>
-                  </div>
-                ) : null}
-                {transaction.reference ? (
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-sm text-muted-foreground">Comprobante</span>
-                    <span className="text-sm font-medium">{transaction.reference}</span>
-                  </div>
-                ) : null}
+                {detail?.party && <Row label={detail.party.label} value={detail.party.name} />}
+                {transaction.bankName && <Row label="Banco" value={[transaction.bankName, transaction.bankAccountNumber].filter(Boolean).join(" · ")} />}
+                {reference ? <Row label="Comprobante" value={reference} /> : expectsReference && detail !== undefined ? <Row label="Comprobante" value="Sin registrar" /> : null}
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-sm text-muted-foreground">Fecha</span>
                   <span className="text-sm font-medium">
@@ -173,6 +165,15 @@ export function TransactionDetailsSheet({
         ) : null}
       </SheetPopup>
     </Sheet>
+  );
+}
+
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-start justify-between gap-3">
+      <span className="shrink-0 text-sm text-muted-foreground">{label}</span>
+      <span className="min-w-0 break-words text-right text-sm font-medium">{value}</span>
+    </div>
   );
 }
 

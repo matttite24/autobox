@@ -284,6 +284,7 @@ export const addPayment = mutation({
       sourceModule: "ventas",
       sourceId: String(sale._id),
       paymentId: payment.id,
+      reference: payment.reference,
       bankId: payment.method === "Transferencia" ? payment.bankId : undefined,
       paymentNetworkId: payment.method === "Tarjeta" ? payment.networkId : undefined,
       grossAmount: payment.method === "Tarjeta" ? payment.amount : undefined,

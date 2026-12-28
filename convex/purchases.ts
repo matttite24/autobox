@@ -374,6 +374,7 @@ async function recordPurchasePayment(ctx: MutationCtx, purchase: Doc<"purchases"
     sourceModule: "compras",
     sourceId: String(purchase._id),
     paymentId: payment.id,
+    reference: payment.reference,
     bankId: payment.method !== "Efectivo" ? payment.bankId : undefined,
     grossAmount: payment.method === "Tarjeta" ? payment.amount : undefined,
     confirmedAt: payment.date,

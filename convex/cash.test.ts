@@ -260,3 +260,20 @@ describe("lista guardada en el cierre", () => {
     expect(detail).toMatchObject({ entradas: 50, salidas: 20 });
   });
 });
+
+describe("detalle de un movimiento", () => {
+  test("trae cliente y comprobante del cobro, también en movimientos que no lo guardaron", async () => {
+    const s = await setup();
+    const saleId = await s.t.run(async (ctx) =>
+      ctx.db.insert("sales", {
+        orgId: s.orgId, number: 1, clientName: "Juan Pérez", status: "Pendiente", items: [], createdAt: 0, updatedAt: 0,
+        payments: [{ id: "p1", amount: 30, method: "Transferencia", date: 0, reference: "TRX-99" }],
+      } as never),
+    );
+    const id = await s.as.mutation(internal.finances.recordAutomaticPayment, {
+      orgId: s.orgId, kind: "Cobro", flow: "Ingreso", method: "Transferencia", amount: 30, description: "Cobro", source: "Venta",
+      sourceModule: "ventas", sourceId: String(saleId), paymentId: "p1", confirmedAt: Date.now(),
+    });
+    expect(await s.as.query(api.finances.movementDetail, { id: id! })).toEqual({ party: { label: "Cliente", name: "Juan Pérez" }, reference: "TRX-99" });
+  });
+});

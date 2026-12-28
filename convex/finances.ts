@@ -73,6 +73,7 @@ async function recordMovement(
     commissionAmount?: number;
     netAmount?: number;
     groupId?: string;
+    reference?: string;
     confirmedAt: number;
   },
 ) {
@@ -160,6 +161,7 @@ async function recordMovement(
     commissionAmount,
     netAmount,
     groupId: args.groupId ?? args.paymentId,
+    reference: args.reference?.trim() || undefined,
     amount: storedAmount,
     description: args.description,
     source: args.source,
@@ -258,6 +260,46 @@ async function recordPaymentNetworkLiquidation(
   return txId;
 }
 
+/**
+ * Lo que la lista no trae y se pide al abrir un movimiento: a quién se cobró o pagó y el comprobante, que en los
+ * movimientos antiguos solo está en el cobro o pago de su documento.
+ */
+export const movementDetail = query({
+  args: { id: v.id("finance_transactions") },
+  handler: async (ctx, args) => {
+    if (!(await ctx.db.get(args.id))) return null;
+    const { doc: tx } = await requireDocAccess(ctx, "finance_transactions", args.id);
+    const payment = <T extends { id: string }>(list: T[] | undefined) => list?.find((item) => item.id === tx.paymentId);
+    let party: { label: "Cliente" | "Proveedor"; name: string } | undefined;
+    let reference = tx.reference;
+
+    if (tx.sourceId && tx.sourceModule === "ordenes") {
+      const id = ctx.db.normalizeId("work_orders", tx.sourceId);
+      const order = id ? await ctx.db.get(id) : null;
+      if (order?.orgId === tx.orgId) {
+        const client = await ctx.db.get(order.clientId);
+        if (client) party = { label: "Cliente", name: client.name };
+        reference ??= payment(order.payments)?.reference;
+      }
+    } else if (tx.sourceId && tx.sourceModule === "ventas") {
+      const id = ctx.db.normalizeId("sales", tx.sourceId);
+      const sale = id ? await ctx.db.get(id) : null;
+      if (sale?.orgId === tx.orgId) {
+        party = { label: "Cliente", name: sale.clientName };
+        reference ??= payment(sale.payments)?.reference;
+      }
+    } else if (tx.sourceId && tx.sourceModule === "compras") {
+      const id = ctx.db.normalizeId("purchases", tx.sourceId);
+      const purchase = id ? await ctx.db.get(id) : null;
+      if (purchase?.orgId === tx.orgId) {
+        party = { label: "Proveedor", name: purchase.supplierName };
+        reference ??= payment(purchase.payments)?.reference;
+      }
+    }
+    return { party, reference };
+  },
+});
+
 // Interna: los cobros y pagos entran por su documento, nunca directo desde el navegador
 export const recordAutomaticPayment = internalMutation({
   args: {
@@ -283,6 +325,7 @@ export const recordAutomaticPayment = internalMutation({
     commissionAmount: v.optional(v.number()),
     netAmount: v.optional(v.number()),
     groupId: v.optional(v.string()),
+    reference: v.optional(v.string()),
     confirmedAt: v.number(),
   },
   handler: async (ctx, args) => {

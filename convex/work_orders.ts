@@ -812,6 +812,7 @@ export const addPayment = mutation({
       sourceModule: "ordenes",
       sourceId: String(order._id),
       paymentId: payment.id,
+      reference: payment.reference,
       bankId: payment.method === "Transferencia" ? payment.bankId : undefined,
       paymentNetworkId: payment.method === "Tarjeta" ? payment.networkId : undefined,
       grossAmount: payment.method === "Tarjeta" ? payment.amount : undefined,
