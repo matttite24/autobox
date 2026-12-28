@@ -1,5 +1,6 @@
 "use client";
 
+import { RECONCILIATION_TOUR } from "@/lib/tours";
 import { useState } from "react";
 import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
@@ -23,15 +24,15 @@ export default function ConciliacionPage() {
 
   return (
     <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
-      <AppHeader title="Conciliación" mobileTitle="Conciliación">
-        <Button size="sm" onClick={() => setCreating(true)}>
+      <AppHeader tour={RECONCILIATION_TOUR} title="Conciliación" mobileTitle="Conciliación">
+        <Button data-tour="conciliacion-nueva" size="sm" onClick={() => setCreating(true)}>
           <PlusIcon className="size-4" />
           <span className="hidden sm:inline">Nueva conciliación</span>
         </Button>
       </AppHeader>
       <ModuleTabs tabs={BANK_TABS} />
 
-      <main className="min-h-0 flex-1 overflow-auto p-4 sm:p-6">
+      <main data-tour="conciliacion-lista" className="min-h-0 flex-1 overflow-auto p-4 sm:p-6">
         {selected ? (
           <ReconciliationView id={selected} onBack={() => setSelected(null)} />
         ) : rows === undefined ? null : rows.length === 0 ? (

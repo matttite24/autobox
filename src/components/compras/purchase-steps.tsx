@@ -14,7 +14,7 @@ const STEPS = ["Productos", "Revisar", "Completar"] as const;
  */
 export function PurchaseSteps({ purchaseId, current, disabled, onComplete }: { purchaseId: string; current: 1 | 2; disabled?: boolean; onComplete?: () => void }) {
   return (
-    <nav aria-label="Pasos de la compra" className="flex items-center gap-1">
+    <nav data-tour="pasos" aria-label="Pasos de la compra" className="flex items-center gap-1">
       {STEPS.map((label, index) => {
         const step = index + 1;
         const active = step === current;

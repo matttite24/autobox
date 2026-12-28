@@ -12,7 +12,7 @@ export function ModuleTabs({ tabs }: { tabs: { href: string; label: string; mana
   const visible = tabs.filter((tab) => isManager || !tab.managerOnly);
   if (visible.length < 2) return null;
   return (
-    <nav aria-label="Secciones" className="flex shrink-0 gap-1 border-b px-4 sm:px-6">
+    <nav data-tour="secciones" aria-label="Secciones" className="flex shrink-0 gap-1 border-b px-4 sm:px-6">
       {visible.map((tab) => (
         <Link
           key={tab.href}

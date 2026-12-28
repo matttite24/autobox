@@ -1,5 +1,6 @@
 "use client";
 
+import { SERVICES_TOUR } from "@/lib/tours";
 import { useState } from "react";
 import { useMutation } from "convex/react";
 import { api } from "@convex/_generated/api";
@@ -92,7 +93,7 @@ export default function ServiciosPage() {
 
   return (
     <div className="flex flex-col h-full w-full min-w-0 overflow-hidden">
-      <AppHeader
+      <AppHeader tour={SERVICES_TOUR}
         title="Servicios"
         mobileTitle="Servicios"
         stacked
@@ -109,7 +110,7 @@ export default function ServiciosPage() {
         view={
           <>
             <ViewToggle value={view} onChange={setView} />
-            <Button size="sm" className="shrink-0" onClick={() => setNewFormOpen(true)} aria-label="Nuevo servicio">
+            <Button data-tour="servicio-nuevo" size="sm" className="shrink-0" onClick={() => setNewFormOpen(true)} aria-label="Nuevo servicio">
               <PlusIcon className="size-4" />
               <span className="hidden sm:inline">Nuevo Servicio</span>
             </Button>
@@ -118,7 +119,7 @@ export default function ServiciosPage() {
       >
       </AppHeader>
 
-      <main className="flex-1 min-w-0 flex flex-col overflow-hidden">
+      <main data-tour="lista" className="flex-1 min-w-0 flex flex-col overflow-hidden">
         <div className={cn("flex-1 overflow-y-auto pb-6", view === "cards" && "pt-4")}>
           {view === "cards" ? (
             <div className="grid grid-cols-1 gap-4 px-6 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">

@@ -1,5 +1,6 @@
 "use client";
 
+import type { TourStep } from "@/lib/tours";
 import { useState, type ReactNode } from "react";
 import type { Doc } from "@convex/_generated/dataModel";
 import { AppHeader } from "@/components/app-header";
@@ -25,13 +26,14 @@ function Inline({ label, value }: { label: string; value: ReactNode }) {
 }
 
 /** Encabezado de una compra (título, proveedor y resumen): el mismo en todas sus pantallas; solo cambian las acciones. */
-export function PurchaseHeader({ purchase, actions, taxRate, zeroTaxRate, onEdit }: {
+export function PurchaseHeader({ purchase, actions, taxRate, zeroTaxRate, onEdit, tour }: {
   purchase: Purchase;
   actions: ReactNode;
   taxRate: number;
   zeroTaxRate: number;
   /** Editar los datos de la compra: el lápiz va junto al proveedor. */
   onEdit?: () => void;
+  tour?: TourStep[];
 }) {
   const [now] = useState(() => Date.now());
   const supplier = purchase.supplierData;
@@ -48,6 +50,7 @@ export function PurchaseHeader({ purchase, actions, taxRate, zeroTaxRate, onEdit
   return (
     <>
       <AppHeader
+        tour={tour}
         back={{ href: "/compras", label: "Volver a compras" }}
         title="Compra"
         hideTitle

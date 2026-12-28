@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import {
@@ -52,24 +52,13 @@ const NAV_ICONS: Record<string, IconComponent> = {
   "/bancos": BankIcon,
   "/gastos": BanknoteDownIcon,
   "/nomina": BanknoteIcon,
+  "/ajustes": SettingsIcon,
 };
 
 
 const HISTORIAL_SUB = [
   { title: "Órdenes",      url: "/ordenes/historial" },
   { title: "Cotizaciones", url: "/ordenes/cotizaciones" },
-];
-
-const SETTINGS_SECTIONS = [
-  { title: "Mi Empresa",  url: "/ajustes" },
-  { title: "Facturación", url: "/ajustes?section=facturacion" },
-  { title: "Inventario",  url: "/ajustes?section=inventario" },
-  { title: "Finanzas",    url: "/ajustes?section=finanzas" },
-  { title: "Activo",      url: "/ajustes?section=activo" },
-  { title: "Impresión",   url: "/ajustes?section=impresion" },
-  { title: "Equipo",      url: "/ajustes?section=equipo" },
-  { title: "Bitácora",    url: "/ajustes?section=bitacora" },
-  { title: "Perfil",      url: "/ajustes?section=perfil" },
 ];
 
 /**
@@ -95,7 +84,6 @@ export function AppSidebar() {
 }
 
 function AppSidebarContent({ pathname }: { pathname: string }) {
-  const searchParams = useSearchParams();
   const router = useRouter();
   const { state: sidebarState } = useSidebar();
   const isCollapsed = sidebarState === "collapsed";
@@ -110,17 +98,12 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
     org?._id ? { orgId: org._id } : "skip",
   );
 
-  const currentSection = searchParams.get("section") ?? "general";
   const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
 
   const isHistorialActive = HISTORIAL_SUB.some((s) => pathname === s.url);
-  const isSettingsActive =
-    pathname === "/ajustes";
-
   const [historialOpen, setHistorialOpen] = useState(isHistorialActive);
-  const [settingsOpen, setSettingsOpen] = useState(isSettingsActive);
-  const [collapsedMenu, setCollapsedMenu] = useState<"historial" | "ajustes" | null>(null);
+  const [historialMenu, setHistorialMenu] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const notificationCount = useNotificationCount(org?._id);
 
@@ -132,13 +115,6 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
       theme === "system" ? "light" : theme === "light" ? "dark" : "system";
     if (!document.startViewTransition) { setTheme(next); return; }
     document.startViewTransition(() => { flushSync(() => setTheme(next)); });
-  };
-
-  const isSettingsSectionActive = (url: string) => {
-    if (!url.startsWith("/ajustes")) return pathname === url;
-    const u = new URL(url, "http://localhost");
-    const target = u.searchParams.get("section") ?? "general";
-    return pathname === "/ajustes" && currentSection === target;
   };
 
   useEffect(() => {
@@ -209,7 +185,6 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
    * sidebar); colapsado, el clic abre un menú flotante y expandido, despliega los subitems debajo.
    */
   const renderSubmenuItem = ({
-    id,
     label,
     active,
     open,
@@ -217,7 +192,6 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
     icon,
     items,
   }: {
-    id: "historial" | "ajustes";
     label: string;
     active: boolean;
     open: boolean;
@@ -227,8 +201,8 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
   }) => (
     <SidebarMenuItem>
       <DropdownMenu
-        open={isCollapsed && collapsedMenu === id}
-        onOpenChange={(next) => isCollapsed && setCollapsedMenu(next ? id : null)}
+        open={isCollapsed && historialMenu}
+        onOpenChange={(next) => isCollapsed && setHistorialMenu(next)}
       >
         <DropdownMenuTrigger
           render={
@@ -236,7 +210,7 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
               type="button"
               className={cn(getButtonClass(active), "relative")}
               aria-label={isCollapsed ? label : undefined}
-              aria-expanded={isCollapsed ? collapsedMenu === id : open}
+              aria-expanded={isCollapsed ? historialMenu : open}
               onClick={() => {
                 if (!isCollapsed) onToggle();
               }}
@@ -313,6 +287,15 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
     );
   };
 
+  /** Título de grupo. Con el menú colapsado queda una línea divisoria en el mismo alto, así los iconos no saltan. */
+  const renderSection = (title: string) => (
+    <li role="presentation" className="relative flex h-7 items-end px-3 pb-1 after:absolute after:inset-x-2 after:top-1/2 after:h-px after:bg-sidebar-border after:opacity-0 group-data-[collapsible=icon]:after:opacity-100">
+      <span className="overflow-hidden whitespace-nowrap text-2xs font-semibold uppercase tracking-wide text-muted-foreground group-data-[collapsible=icon]:opacity-0">
+        {title}
+      </span>
+    </li>
+  );
+
   return (
     <Sidebar collapsible="icon" variant="inset">
 
@@ -368,17 +351,16 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
 
       {/* ── Navegación ── */}
       <SidebarContent className="gap-0">
+        <nav aria-label="Navegación principal" className="contents">
         <SidebarGroup className="py-1">
           <SidebarGroupContent>
-            <nav aria-label="Navegación principal">
             <SidebarMenu>
 
-              {/* Una sola lista, sin separadores: hoy → con quién → qué vendemos → el dinero → ajustes. */}
               {renderLink("/inicio", "Inicio", pathname === "/inicio")}
 
+              {renderSection("Taller")}
               {renderLink("/ordenes", "Tablero", pathname === "/ordenes")}
               {renderSubmenuItem({
-                id: "historial",
                 label: "Historial",
                 active: isHistorialActive,
                 open: historialOpen,
@@ -388,40 +370,33 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
               })}
               {renderLink("/ventas", "Ventas", pathname === "/ventas")}
 
-              {renderLink("/clientes", "Personas", pathname === "/clientes")}
+              {renderSection("Directorio")}
               {renderLink("/vehiculos", config.assetLabelPlural, pathname === "/vehiculos")}
+              {renderLink("/clientes", "Personas", pathname === "/clientes")}
 
+              {renderSection("Inventario")}
               {renderLink("/inventario", "Almacén", pathname.startsWith("/inventario"))}
               {renderLink("/compras", "Compras", pathname === "/compras")}
               {renderLink("/servicios", "Servicios", pathname === "/servicios")}
 
+              {renderSection("Finanzas")}
               {renderLink("/caja", "Caja diaria", pathname.startsWith("/caja"), openCashSession ? "text-success-foreground" : "")}
               {renderLink("/bancos", "Bancos", pathname.startsWith("/bancos"))}
               {renderLink("/gastos", "Gastos", pathname === "/gastos")}
               {isManager && renderLink("/nomina", "Nómina", pathname === "/nomina")}
-              {renderSubmenuItem({
-                id: "ajustes",
-                label: "Ajustes",
-                active: isSettingsActive,
-                open: settingsOpen,
-                onToggle: () => {
-                  const opening = !settingsOpen;
-                  setSettingsOpen(opening);
-                  if (opening) router.push("/ajustes");
-                },
-                icon: <SettingsIcon size={18} fill={isSettingsActive ? "filled" : "outlined"} className="m-px shrink-0" />,
-                items: SETTINGS_SECTIONS.map((item) => ({
-                  key: item.title,
-                  url: item.url,
-                  title: item.title,
-                  active: isSettingsSectionActive(item.url),
-                  badge: null,
-                })),
-              })}
             </SidebarMenu>
-            </nav>
           </SidebarGroupContent>
         </SidebarGroup>
+
+        {/* Ajustes queda al fondo, separado del trabajo diario */}
+        <SidebarGroup className="mt-auto py-1">
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {renderLink("/ajustes", "Ajustes", pathname === "/ajustes")}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+        </nav>
       </SidebarContent>
 
       {/* ── Footer ── */}

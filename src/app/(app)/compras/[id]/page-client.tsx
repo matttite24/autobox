@@ -1,5 +1,6 @@
 "use client";
 
+import { PURCHASE_ITEMS_TOUR } from "@/lib/tours";
 import { DocumentActivity } from "@/components/activity/document-activity";
 import { docTaxRate, docZeroTaxRate } from "@convex/lib/taxes";
 import { useState } from "react";
@@ -162,6 +163,7 @@ export default function PurchaseClientPage() {
         purchase={purchase}
         taxRate={taxRate}
         zeroTaxRate={zeroTaxRate}
+        tour={isDraft ? PURCHASE_ITEMS_TOUR : undefined}
         onEdit={isDraft ? () => setEditOpen(true) : undefined}
         actions={isDraft && <PurchaseSteps purchaseId={purchase._id} current={1} disabled={items.length === 0} />}
       />
@@ -170,14 +172,14 @@ export default function PurchaseClientPage() {
         <div className="w-full">
           <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_19rem]">
           {/* 2 · Ítems y buscador */}
-          <section className="min-w-0">
+          <section data-tour="compra-lineas" className="min-w-0">
             <h2 className="mb-4 text-base font-semibold">Ítems de la compra</h2>
             {isDraft && purchase.xmlInfo && !money.eq(total, purchase.xmlInfo.total) && (
               <p role="alert" className="mb-4 rounded-lg border border-warning/40 bg-warning/8 px-3 py-2 text-sm text-warning-foreground">
                 El total no coincide con la factura: {money.format(total)} aquí, {money.format(purchase.xmlInfo.total)} en el XML.
               </p>
             )}
-            {isDraft && <div className="mb-4"><PurchaseItemAdder purchase={purchase} /></div>}
+            {isDraft && <div data-tour="compra-buscador" className="mb-4"><PurchaseItemAdder purchase={purchase} /></div>}
             {items.length === 0 ? (
               <p className="rounded-lg border border-dashed py-10 text-center text-sm text-muted-foreground">
                 {isDraft ? "Agrega los productos con el buscador de arriba." : "Esta compra no tiene ítems."}
@@ -189,7 +191,7 @@ export default function PurchaseClientPage() {
           </section>
 
           {/* 3 · Totales y pagos */}
-          <aside className="min-w-0 space-y-6">
+          <aside data-tour="compra-totales" className="min-w-0 space-y-6">
             <section className="rounded-xl border bg-card p-5">
               <h2 className="mb-2 text-base font-semibold">Totales</h2>
               <dl className="divide-y divide-border">

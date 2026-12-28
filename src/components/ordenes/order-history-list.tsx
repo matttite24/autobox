@@ -1,5 +1,6 @@
 "use client";
 
+import { HISTORY_TOUR, QUOTES_TOUR } from "@/lib/tours";
 import { docTaxRate } from "@convex/lib/taxes";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "convex-helpers/react/cache";
@@ -154,6 +155,7 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
   return (
     <div className="flex flex-col h-full w-full min-w-0 overflow-hidden">
       <AppHeader
+        tour={view === "historial" ? HISTORY_TOUR : QUOTES_TOUR}
         title={view === "historial" ? "Historial de Órdenes" : "Cotizaciones"}
         mobileTitle={view === "historial" ? "Historial" : "Cotizaciones"}
         stacked
@@ -211,7 +213,7 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
         <OrdenForm open={newCotizacionOpen} onOpenChange={setNewCotizacionOpen} kind="cotizacion" />
       </AppHeader>
 
-      <main className="flex-1 min-w-0 flex flex-col overflow-hidden">
+      <main data-tour="lista" className="flex-1 min-w-0 flex flex-col overflow-hidden">
 
         <div className="flex-1 overflow-y-auto">
           <MobileList

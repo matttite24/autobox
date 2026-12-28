@@ -137,3 +137,14 @@ que en escritorio es una columna lateral pasa a ser una fila que se desliza. La 
 ## Elegir una cuenta bancaria
 
 Siempre con `bankOption` (`components/finanzas/bank-option.tsx`): nombre y, debajo, banco y número.
+
+## Ayudas en pantalla (recorridos)
+
+- Cada pantalla pasa su recorrido a `AppHeader` con `tour={…}`; el botón «?» solo sale en PC.
+- Los pasos viven en `src/lib/tours.ts` y apuntan a `data-tour="nombre"`. Un paso cuyo objetivo no está visible se omite.
+- Al cambiar lo que hace una pantalla, revisa también el texto de su recorrido.
+
+## Menús
+
+- El menú lateral agrupa por tarea (Taller, Directorio, Inventario, Finanzas) y Ajustes va al fondo.
+- Una pantalla con muchas secciones lleva su propio menú dentro (ver `settings-nav.tsx`), no subitems en el lateral. En el teléfono es una fila que se desliza.

@@ -1,5 +1,6 @@
 "use client";
 
+import { HISTORY_TOUR } from "@/lib/tours";
 import { MobileCard, MobileList } from "@/components/mobile-list";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMutation } from "convex/react";
@@ -105,7 +106,7 @@ export function LegacyOrderList({ origin }: { origin: ReactNode }) {
 
   return (
     <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
-      <AppHeader
+      <AppHeader tour={HISTORY_TOUR}
         title="Historial de Órdenes"
         mobileTitle="Historial"
         stacked
@@ -153,7 +154,7 @@ export function LegacyOrderList({ origin }: { origin: ReactNode }) {
         view={orgId ? <ImportLegacyDialog orgId={orgId} hasOrders={Boolean(summary?.length)} /> : null}
       />
 
-      <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <main data-tour="lista" className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <div className="flex-1 overflow-auto">
           <MobileList
             loading={visible === undefined}

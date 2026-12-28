@@ -1,5 +1,6 @@
 "use client";
 
+import { ADJUSTMENTS_TOUR } from "@/lib/tours";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery } from "convex-helpers/react/cache";
@@ -37,7 +38,7 @@ export default function AjustesInventarioPage() {
 
   return (
     <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
-      <AppHeader title="Ajustes de inventario" mobileTitle="Ajustes">
+      <AppHeader tour={ADJUSTMENTS_TOUR} title="Ajustes de inventario" mobileTitle="Ajustes">
         <Button
           variant="outline"
           size="sm"
@@ -49,7 +50,7 @@ export default function AjustesInventarioPage() {
         </Button>
       </AppHeader>
 
-      <main className="flex-1 min-w-0 overflow-y-auto pb-6">
+      <main data-tour="ajuste-lista" className="flex-1 min-w-0 overflow-y-auto pb-6">
         <p className="px-6 py-4 text-xs text-muted-foreground">
           Cada ajuste queda registrado de forma permanente con usuario, fecha, motivo y las cantidades
           antes y después del cambio. Los ajustes no se pueden editar ni eliminar.

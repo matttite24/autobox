@@ -1,5 +1,6 @@
 "use client";
 
+import { STOCK_TOUR } from "@/lib/tours";
 import { useEffect, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useMutation } from "convex/react";
@@ -192,7 +193,7 @@ export default function InventarioPage() {
 
   return (
     <div className="flex flex-col h-full w-full min-w-0 overflow-hidden">
-      <AppHeader
+      <AppHeader tour={STOCK_TOUR}
         title="Almacén"
         mobileTitle="Almacén"
         stacked
@@ -210,11 +211,11 @@ export default function InventarioPage() {
         }
         view={
           <>
-            <Button variant="outline" size="icon" onClick={() => router.push("/inventario/ajustes")} title="Historial de ajustes" aria-label="Historial de ajustes">
+            <Button data-tour="ajustes-historial" variant="outline" size="icon" onClick={() => router.push("/inventario/ajustes")} title="Historial de ajustes" aria-label="Historial de ajustes">
               <HistoryIcon className="size-4" />
             </Button>
             <ImportInventoryDialog orgId={orgId} />
-            <Button size="sm" className="shrink-0 gap-2" onClick={() => setNewFormOpen(true)} aria-label="Nuevo producto">
+            <Button data-tour="producto-nuevo" size="sm" className="shrink-0 gap-2" onClick={() => setNewFormOpen(true)} aria-label="Nuevo producto">
               <PlusIcon className="size-4" />
               <span className="hidden sm:inline">Nuevo Producto</span>
             </Button>
@@ -223,7 +224,7 @@ export default function InventarioPage() {
       >
       </AppHeader>
 
-      <main className="flex-1 min-w-0 flex flex-col overflow-hidden">
+      <main data-tour="lista" className="flex-1 min-w-0 flex flex-col overflow-hidden">
         <div className="flex flex-1 min-h-0">
           <div className="hidden shrink-0 overflow-y-auto border-r py-4 pl-6 pr-4 md:block">
             <CategorySidebar

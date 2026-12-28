@@ -1,5 +1,6 @@
 "use client";
 
+import { PURCHASES_TOUR } from "@/lib/tours";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -160,7 +161,7 @@ export default function ComprasPage() {
 
   return (
     <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
-      <AppHeader
+      <AppHeader tour={PURCHASES_TOUR}
         title="Compras"
         mobileTitle="Compras"
         stacked
@@ -202,11 +203,11 @@ export default function ComprasPage() {
         view={
           <>
             {section === "compras" && <ViewToggle value={view} onChange={setView} />}
-            <Button size="sm" variant="outline" className="shrink-0" render={<Link href="/compras/importar" />} aria-label="Importar factura XML">
+            <Button data-tour="compra-xml" size="sm" variant="outline" className="shrink-0" render={<Link href="/compras/importar" />} aria-label="Importar factura XML">
               <FileIcon className="size-4" />
               <span className="hidden sm:inline">Importar XML</span>
             </Button>
-            <Button size="sm" className="shrink-0" onClick={() => setNewOpen(true)} aria-label="Nueva compra">
+            <Button data-tour="compra-nueva" size="sm" className="shrink-0" onClick={() => setNewOpen(true)} aria-label="Nueva compra">
               <PlusIcon className="size-4" />
               <span className="hidden sm:inline">Nueva Compra</span>
             </Button>
@@ -217,7 +218,7 @@ export default function ComprasPage() {
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <div className="flex-1 overflow-y-auto">
           {/* Resumen que también filtra: pulsar una tarjeta lleva a las compras que la componen */}
-          <div className="grid grid-cols-2 gap-3 px-4 pt-4 sm:px-6 lg:grid-cols-4">
+          <div data-tour="compra-resumen" className="grid grid-cols-2 gap-3 px-4 pt-4 sm:px-6 lg:grid-cols-4">
             {cards.map((card) => {
               const active = section === "compras" && status === card.id;
               return (

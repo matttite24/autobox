@@ -1,5 +1,6 @@
 "use client";
 
+import { XML_TOUR } from "@/lib/tours";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -144,7 +145,7 @@ export default function PurchaseXmlImportPage() {
 
   return (
     <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
-      <AppHeader
+      <AppHeader tour={XML_TOUR}
         title="Cargar factura XML"
         mobileTitle="Cargar XML"
         actions={
@@ -154,7 +155,7 @@ export default function PurchaseXmlImportPage() {
           </Button>
         }
       />
-      <main className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+      <main data-tour="xml-zona" className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
         <input ref={fileInput} type="file" accept=".xml,text/xml,application/xml" className="hidden" onChange={(e) => { void readFile(e.target.files?.[0]); e.target.value = ""; }} />
 
         <div className="mx-auto max-w-2xl space-y-4">

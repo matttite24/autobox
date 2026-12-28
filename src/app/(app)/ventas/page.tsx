@@ -1,5 +1,6 @@
 "use client";
 
+import { SALES_TOUR } from "@/lib/tours";
 import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import { useOrg } from "@/components/providers/org-provider";
@@ -99,7 +100,7 @@ export default function VentasPage() {
 
   return (
     <div className="flex flex-col h-full w-full min-w-0 overflow-hidden">
-      <AppHeader
+      <AppHeader tour={SALES_TOUR}
         title="Ventas"
         mobileTitle="Ventas"
         stacked
@@ -139,7 +140,7 @@ export default function VentasPage() {
           </>
         }
         view={
-          <Button size="sm" className="shrink-0" onClick={() => setNewFormOpen(true)} aria-label="Nueva venta">
+          <Button data-tour="venta-nueva" size="sm" className="shrink-0" onClick={() => setNewFormOpen(true)} aria-label="Nueva venta">
             <PlusIcon className="size-4" />
             <span className="hidden sm:inline">Nueva Venta</span>
           </Button>
@@ -155,7 +156,7 @@ export default function VentasPage() {
         />
       </AppHeader>
 
-      <main className="flex-1 min-w-0 flex flex-col overflow-hidden">
+      <main data-tour="lista" className="flex-1 min-w-0 flex flex-col overflow-hidden">
         <div className="flex-1 overflow-y-auto pb-6">
           <MobileList
             loading={rows === undefined}

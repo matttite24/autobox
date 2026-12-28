@@ -1,5 +1,6 @@
 "use client";
 
+import { PAYROLL_TOUR } from "@/lib/tours";
 import { DateField } from "@/components/ui/date-field";
 import { searchMatcher } from "@convex/lib/searchText";
 import { useMemo, useState } from "react";
@@ -198,7 +199,7 @@ export default function NominaPage() {
 
   return (
     <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
-      <AppHeader
+      <AppHeader tour={PAYROLL_TOUR}
         title="Nómina"
         mobileTitle="Nómina"
         toolbar={
@@ -236,6 +237,7 @@ export default function NominaPage() {
             </SelectPopup>
           </Select>
           <Button
+            data-tour="nomina-nuevo"
             size="sm"
             onClick={() => orgId && runAction(async () => {
               if (runExistsForSelection) {
@@ -258,7 +260,7 @@ export default function NominaPage() {
         </div>
       </AppHeader>
       <main className="flex min-h-0 min-w-0 flex-1 flex-col xl:flex-row xl:overflow-hidden p-4 sm:p-6 gap-5 overflow-y-auto">
-        <aside className="flex flex-col gap-5 xl:overflow-y-auto w-full xl:w-[25%] xl:shrink-0 pr-1 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+        <aside data-tour="nomina-lotes" className="flex flex-col gap-5 xl:overflow-y-auto w-full xl:w-[25%] xl:shrink-0 pr-1 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
           <section className="space-y-2">
             <div className="flex items-center justify-between gap-2 px-1">
               <h2 className="text-base font-semibold">Lotes</h2>
@@ -329,7 +331,7 @@ export default function NominaPage() {
           </section>
         </aside>
 
-        <section className="min-h-0 flex-1 overflow-hidden rounded-3xl border bg-background">
+        <section data-tour="nomina-detalle" className="min-h-0 flex-1 overflow-hidden rounded-3xl border bg-background">
           {!details ? (
             selectedRunId && details === undefined ? (
               <div className="grid gap-3 p-4">{Array.from({ length: 5 }, (_, i) => <Skeleton key={i} className="h-9 w-full" />)}</div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { EXPENSES_TOUR } from "@/lib/tours";
 import { bankOption } from "@/components/finanzas/bank-option";
 import { formatDay } from "@/lib/format-day";
 import { DateField } from "@/components/ui/date-field";
@@ -173,7 +174,7 @@ export default function GastosPage() {
 
   return (
     <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
-      <AppHeader
+      <AppHeader tour={EXPENSES_TOUR}
         title="Gastos"
         mobileTitle="Gastos"
         stacked
@@ -182,14 +183,14 @@ export default function GastosPage() {
         onClearFilters={() => { setSearch(""); setCategory("Todas"); }}
         filters={<FilterChips label="Categoría" caption="Categoría:" value={category} onChange={setCategory} options={CATEGORY_OPTIONS} />}
         view={
-          <Button size="sm" className="shrink-0" onClick={() => setCreating(true)} aria-label="Nuevo gasto">
+          <Button data-tour="gasto-nuevo" size="sm" className="shrink-0" onClick={() => setCreating(true)} aria-label="Nuevo gasto">
             <PlusIcon className="size-4" />
             <span className="hidden sm:inline">Nuevo gasto</span>
           </Button>
         }
       />
 
-      <main className="min-h-0 flex-1 overflow-auto p-4 sm:p-6">
+      <main data-tour="gasto-lista" className="min-h-0 flex-1 overflow-auto p-4 sm:p-6">
         <div className="rounded-xl border bg-card">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
             <p className="text-sm">

@@ -1,5 +1,6 @@
 "use client";
 
+import { CLOSINGS_TOUR } from "@/lib/tours";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery } from "convex-helpers/react/cache";
@@ -19,9 +20,9 @@ export default function CajasPage() {
 
   return (
     <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
-      <AppHeader title="Cierres de caja" mobileTitle="Cierres" />
+      <AppHeader tour={CLOSINGS_TOUR} title="Cierres de caja" mobileTitle="Cierres" />
       <ModuleTabs tabs={CASH_TABS} />
-      <main className="min-h-0 flex-1 overflow-auto p-4 sm:p-6">
+      <main data-tour="cierres-lista" className="min-h-0 flex-1 overflow-auto p-4 sm:p-6">
         {rows === undefined ? (
           <Skeleton className="h-40 w-full rounded-xl" />
         ) : rows.length === 0 ? (

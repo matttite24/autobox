@@ -1,5 +1,6 @@
 "use client";
 
+import { SETTINGS_TOUR } from "@/lib/tours";
 import { Suspense } from "react";
 import { CountelsegSettings } from "@/components/facturacion/countelseg-settings";
 import { useSearchParams } from "next/navigation";
@@ -8,6 +9,7 @@ import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import { useOrg } from "@/components/providers/org-provider";
 import { AppHeader } from "@/components/app-header";
+import { SettingsNav } from "@/components/ajustes/settings-nav";
 import { GeneralSettingsSection } from "@/components/ajustes/general-settings-section";
 import { FiscalSettingsSection } from "@/components/ajustes/fiscal-settings-section";
 import { InventarioSettingsSection } from "@/components/ajustes/inventario-settings-section";
@@ -71,7 +73,7 @@ function AjustesPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <AppHeader title="Ajustes" mobileTitle="Ajustes">
+      <AppHeader tour={SETTINGS_TOUR} title="Ajustes" mobileTitle="Ajustes">
         {activeFormId && editable ? (
           <Button type="submit" form={activeFormId} size="sm" className="shrink-0 gap-2">
             <SaveIcon className="size-4" />
@@ -80,7 +82,9 @@ function AjustesPage() {
         ) : null}
       </AppHeader>
 
-      <div className="flex flex-1 flex-col gap-6 overflow-auto p-4 sm:p-6">
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+      <SettingsNav section={section} />
+      <div data-tour="ajustes-contenido" className="flex min-w-0 flex-1 flex-col gap-6 overflow-auto p-4 sm:p-6">
         {managed && !ready && <Skeleton className="mx-auto h-64 w-full max-w-3xl rounded-xl" />}
         {managed && ready && !isManager && (
           <p className="mx-auto w-full max-w-3xl py-10 text-center text-sm text-muted-foreground">Solo el propietario o un administrador puede cambiar estos ajustes.</p>
@@ -258,6 +262,7 @@ function AjustesPage() {
         <EquipoSettingsSection visible={section === "equipo"} />
         <BitacoraSettingsSection visible={section === "bitacora"} />
         <PerfilSettingsSection visible={section === "perfil"} />
+      </div>
       </div>
     </div>
   );

@@ -1,5 +1,6 @@
 "use client";
 
+import { CASH_TOUR } from "@/lib/tours";
 import { formatDay } from "@/lib/format-day";
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -135,8 +136,8 @@ export default function CajaPage() {
 
   return (
     <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
-      <AppHeader title="Caja diaria" mobileTitle="Caja" toolbar={toolbar}>
-        <Button onClick={() => setMovementDrawer(true)} size="sm">
+      <AppHeader tour={CASH_TOUR} title="Caja diaria" mobileTitle="Caja" toolbar={toolbar}>
+        <Button data-tour="caja-movimiento" onClick={() => setMovementDrawer(true)} size="sm">
           <PlusIcon className="size-4" />
           <span className="hidden sm:inline">Movimiento</span>
         </Button>
@@ -145,7 +146,7 @@ export default function CajaPage() {
 
       <main className="flex min-w-0 flex-1 flex-col gap-5 overflow-y-auto p-4 sm:p-6 xl:flex-row xl:overflow-hidden">
         <aside className="flex w-full flex-col gap-5 xl:w-[25%] xl:shrink-0 xl:overflow-y-auto">
-          <section>
+          <section data-tour="caja-estado">
               <div
               className={cn(
                 "flex flex-col gap-2 rounded-3xl border p-3 sm:p-4 transition-colors",
@@ -198,7 +199,7 @@ export default function CajaPage() {
             </div>
           </section>
 
-          <section className="space-y-2">
+          <section data-tour="caja-saldos" className="space-y-2">
             <h2 className="text-base font-semibold">Saldos por método</h2>
             <dl className="divide-y rounded-2xl border bg-background">
               {([

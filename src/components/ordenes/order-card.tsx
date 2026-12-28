@@ -87,28 +87,31 @@ export const OrderCard = memo(function OrderCard({
   return (
     <Card className="group/order transition-shadow duration-150 hover:shadow-md has-[button[data-card-open]:focus-visible]:ring-1 has-[button[data-card-open]:focus-visible]:ring-ring/50">
       <CardHeader className="gap-2 px-4 pb-0 pt-4">
-        <CardTitle className="flex min-w-0 items-center gap-2 text-sm">
+        <CardTitle className="flex min-w-0 items-center gap-2.5 text-sm">
           <span
-            className="flex size-7 shrink-0 items-center justify-center rounded-full border border-foreground/10 bg-muted text-muted-foreground"
+            className="flex size-9 shrink-0 items-center justify-center rounded-full border border-foreground/10 bg-muted text-muted-foreground"
             style={vehicleColor ? { backgroundColor: vehicleColor, color: contrastColor(vehicleColor) } : undefined}
             title={config.useColor ? order.vehicleData?.color : undefined}
           >
-            <config.AssetIcon className="size-4" />
+            <config.AssetIcon className="size-5.5" />
           </span>
-          <button
-            type="button"
-            data-card-open
-            onClick={() => onOpen(order._id)}
-            className="min-w-0 cursor-pointer truncate text-left outline-none after:absolute after:inset-0 after:rounded-[inherit]"
-            aria-label={`Abrir orden #${order.number ?? ""}: ${vehicleName ?? ""}`}
-          >
-            {vehicleName}
-          </button>
-          {config.useIdentifier && order.vehicleData?.plate && (
-            <Badge variant="outline" className="shrink-0 font-mono uppercase tracking-widest">
-              {order.vehicleData.plate}
-            </Badge>
-          )}
+          {/* El nombre tiene la línea para él: la placa va debajo */}
+          <span className="flex min-w-0 flex-col items-start gap-1">
+            <button
+              type="button"
+              data-card-open
+              onClick={() => onOpen(order._id)}
+              className="line-clamp-2 cursor-pointer break-words text-left leading-tight outline-none after:absolute after:inset-0 after:rounded-[inherit]"
+              aria-label={`Abrir orden #${order.number ?? ""}: ${vehicleName ?? ""}`}
+            >
+              {vehicleName}
+            </button>
+            {config.useIdentifier && order.vehicleData?.plate && (
+              <Badge variant="outline" className="shrink-0 font-mono uppercase tracking-widest">
+                {order.vehicleData.plate}
+              </Badge>
+            )}
+          </span>
         </CardTitle>
         <CardAction>
           <Badge variant="secondary" className="font-semibold tabular-nums">

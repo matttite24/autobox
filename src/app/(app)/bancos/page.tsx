@@ -1,5 +1,6 @@
 "use client";
 
+import { BANK_TOUR } from "@/lib/tours";
 import { useState } from "react";
 import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
@@ -46,8 +47,8 @@ export default function BancosPage() {
 
   return (
     <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
-      <AppHeader title="Bancos" mobileTitle="Bancos" toolbar={toolbar}>
-        <Button onClick={() => setMovementDrawer(true)} size="sm">
+      <AppHeader tour={BANK_TOUR} title="Bancos" mobileTitle="Bancos" toolbar={toolbar}>
+        <Button data-tour="banco-movimiento" onClick={() => setMovementDrawer(true)} size="sm">
           <PlusIcon className="size-4" />
           <span className="hidden sm:inline">Movimiento</span>
         </Button>
@@ -56,7 +57,7 @@ export default function BancosPage() {
 
       <main className="flex min-w-0 flex-1 flex-col gap-5 overflow-y-auto p-4 sm:p-6 xl:flex-row xl:overflow-hidden">
         {/* En pantallas chicas las cuentas son una fila que se desliza, para dejar el alto a los movimientos */}
-        <aside className="-mx-4 flex shrink-0 items-stretch gap-2 overflow-x-auto px-4 [scrollbar-width:none] sm:-mx-6 sm:px-6 xl:mx-0 xl:w-[25%] xl:flex-col xl:gap-5 xl:overflow-x-visible xl:overflow-y-auto xl:px-0">
+        <aside data-tour="banco-cuentas" className="-mx-4 flex shrink-0 items-stretch gap-2 overflow-x-auto px-4 [scrollbar-width:none] sm:-mx-6 sm:px-6 xl:mx-0 xl:w-[25%] xl:flex-col xl:gap-5 xl:overflow-x-visible xl:overflow-y-auto xl:px-0">
           <button
             type="button"
             aria-pressed={!selectedBankId && !selectedPaymentNetworkId}

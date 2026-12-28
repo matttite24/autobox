@@ -252,7 +252,7 @@ function CategoriesList({
   };
 
   return (
-    <div className="flex flex-col gap-1.5 flex-1 min-h-0">
+    <div data-tour="categorias" className="flex flex-col gap-1.5 flex-1 min-h-0">
       <div className="flex items-center justify-between">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground px-1">Categorías</h2>
         <CategoryForm trigger={<Button variant="outline" size="sm">+ Crear</Button>} />

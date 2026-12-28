@@ -5,6 +5,8 @@ import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
 import { Drawer, DrawerClose, DrawerFooter, DrawerHeader, DrawerPanel, DrawerPopup, DrawerTitle } from "@/components/ui/drawer";
 import { FiltersInSheet } from "@/components/list-toolbar";
 import { Button } from "@/components/ui/button";
+import { TourButton } from "@/components/help/tour-button";
+import type { TourStep } from "@/lib/tours";
 import { ChevronLeftIcon, CloseIcon, ListFilterIcon, SearchIcon } from "@/components/icons";
 import Link from "next/link";
 import { createPortal } from "react-dom";
@@ -133,6 +135,7 @@ function BackArrow({ href, label }: HeaderBack) {
 
 export function AppHeader({
   title,
+  tour,
   hideTitle,
   back,
   mobileTitle,
@@ -150,6 +153,8 @@ export function AppHeader({
   className,
 }: {
   title: string;
+  /** Recorrido de ayuda de la pantalla: pone el botón «?» entre las acciones. */
+  tour?: TourStep[];
   /** El título no se ve (la pantalla ya se entiende sola), pero sigue para lectores de pantalla. Solo con `stacked`. */
   hideTitle?: boolean;
   back?: HeaderBack;
@@ -174,7 +179,7 @@ export function AppHeader({
   const hasFilters = Boolean(filters);
   if (stacked) {
     return (
-      <StackedHeader hideTitle={hideTitle} back={back} filtersLabel={filtersLabel} inlineFilters={inlineFilters} title={title} mobileTitle={mobileTitle} filters={filters} filtersActive={filtersActive} onClearFilters={onClearFilters} search={search} view={view} actions={actions} className={className}>
+      <StackedHeader tour={tour} hideTitle={hideTitle} back={back} filtersLabel={filtersLabel} inlineFilters={inlineFilters} title={title} mobileTitle={mobileTitle} filters={filters} filtersActive={filtersActive} onClearFilters={onClearFilters} search={search} view={view} actions={actions} className={className}>
         {children}
       </StackedHeader>
     );
@@ -193,7 +198,7 @@ export function AppHeader({
 
         {/* Filtros: en escritorio junto al título; en pantallas estrechas, en su propia fila desplazable */}
         {hasFilters && (
-          <div className="order-last flex w-full min-w-0 items-center gap-3 overflow-x-auto md:order-none md:w-auto md:flex-1 md:overflow-visible">
+          <div data-tour="filtros" className="order-last flex w-full min-w-0 items-center gap-3 overflow-x-auto md:order-none md:w-auto md:flex-1 md:overflow-visible">
             {filters}
             {filtersActive && onClearFilters && (
               <Button type="button" variant="ghost" size="xs" className="shrink-0 text-muted-foreground" onClick={onClearFilters}>
@@ -205,7 +210,7 @@ export function AppHeader({
 
         {/* Pantallas antiguas con su propio buscador */}
         {toolbar && !hasFilters && (
-          <div className="order-last flex w-full min-w-0 items-center justify-center md:order-none md:mx-auto md:w-[400px] lg:w-[448px]">{toolbar}</div>
+          <div data-tour="buscar" className="order-last flex w-full min-w-0 items-center justify-center md:order-none md:mx-auto md:w-[400px] lg:w-[448px]">{toolbar}</div>
         )}
 
         <div className="ml-auto flex min-w-0 shrink-0 items-center justify-end gap-2">
@@ -213,6 +218,7 @@ export function AppHeader({
           {view}
           {actions}
           {children}
+          {tour && <TourButton steps={tour} />}
         </div>
       </div>
     </header>
@@ -220,7 +226,7 @@ export function AppHeader({
 }
 
 /** Título, búsqueda y acciones van a la barra superior del shell; aquí solo queda la fila de filtros dentro del panel. */
-function StackedHeader({ title, hideTitle, back, mobileTitle, filters, filtersActive, onClearFilters, search, view, actions, children, className, filtersLabel = "Filtros", inlineFilters }: Omit<Parameters<typeof AppHeader>[0], "stacked" | "toolbar">) {
+function StackedHeader({ title, tour, hideTitle, back, mobileTitle, filters, filtersActive, onClearFilters, search, view, actions, children, className, filtersLabel = "Filtros", inlineFilters }: Omit<Parameters<typeof AppHeader>[0], "stacked" | "toolbar">) {
   useTopbarActive();
   const { slot } = useTopbar();
   const { isMobile } = useSidebar();
@@ -241,13 +247,14 @@ function StackedHeader({ title, hideTitle, back, mobileTitle, filters, filtersAc
               {search && <HeaderSearchField {...search} fixed />}
               {actions}
               {children}
+              {tour && <TourButton steps={tour} />}
             </div>
           </>,
           slot,
         )}
       {(hasFilters || view) && (
         <header className={cn("sticky top-0 z-10 flex shrink-0 items-center gap-3 border-b bg-background px-4 py-3 sm:px-6", className)}>
-          <div className="flex min-w-0 flex-1 items-center gap-3 overflow-x-auto max-md:[scrollbar-width:none]">
+          <div data-tour="filtros" className="flex min-w-0 flex-1 items-center gap-3 overflow-x-auto max-md:[scrollbar-width:none]">
             {!inSheet ? (
               filters
             ) : hasFilters ? (

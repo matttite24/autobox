@@ -1,5 +1,6 @@
 "use client";
 
+import { PURCHASE_REVIEW_TOUR } from "@/lib/tours";
 import { docTaxRate, docZeroTaxRate } from "@convex/lib/taxes";
 import { useState } from "react";
 import { useParams, useRouter } from "next/navigation";
@@ -151,6 +152,7 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
   return (
     <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
       <PurchaseHeader
+        tour={isDraft ? PURCHASE_REVIEW_TOUR : undefined}
         purchase={purchase}
         taxRate={docTaxRate(purchase, settings)}
         zeroTaxRate={docZeroTaxRate(purchase, settings)}
@@ -179,7 +181,7 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
             <div className="flex flex-wrap items-end gap-4">
               {items.some((line) => !line.inventoryId) && (
                 <>
-                  <div className="w-28 space-y-1">
+                  <div data-tour="carga-margen" className="w-28 space-y-1">
                     <Label htmlFor="margin">Ganancia %</Label>
                     <Input
                       id="margin"
@@ -202,7 +204,7 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
               </p>
             </div>
 
-            <div className="overflow-x-auto rounded-xl border bg-card">
+            <div data-tour="carga-tabla" className="overflow-x-auto rounded-xl border bg-card">
               <Table className="min-w-[72rem]">
                 <TableHeader>
                   <TableRow>

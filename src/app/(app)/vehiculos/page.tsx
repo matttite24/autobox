@@ -1,5 +1,6 @@
 "use client";
 
+import { VEHICLES_TOUR } from "@/lib/tours";
 import { useMutation } from "convex/react";
 import { PlusIcon } from "@/components/icons";
 import { useQuery } from "convex-helpers/react/cache";
@@ -157,7 +158,7 @@ function VehiculosPageContent() {
   return (
     <>
       <div className="flex flex-col h-full w-full min-w-0 overflow-hidden">
-        <AppHeader
+        <AppHeader tour={VEHICLES_TOUR}
           title={config.assetLabelPlural}
           mobileTitle={config.assetLabelPlural}
           stacked
@@ -177,7 +178,7 @@ function VehiculosPageContent() {
             <>
               <ViewToggle value={view} onChange={setView} />
               {orgId && <ImportVehiclesDialog orgId={orgId} />}
-              <Button size="sm" className="shrink-0" onClick={() => setNewFormOpen(true)} aria-label={`Nuevo ${config.assetLabel}`}>
+              <Button data-tour="vehiculo-nuevo" size="sm" className="shrink-0" onClick={() => setNewFormOpen(true)} aria-label={`Nuevo ${config.assetLabel}`}>
                 <PlusIcon className="size-4" />
                 <span className="hidden sm:inline">Nuevo {config.assetLabel}</span>
               </Button>
@@ -187,7 +188,7 @@ function VehiculosPageContent() {
           <VehiculoForm open={newFormOpen} onOpenChange={setNewFormOpen} />
         </AppHeader>
 
-        <main className="flex-1 min-w-0 flex flex-col overflow-hidden">
+        <main data-tour="lista" className="flex-1 min-w-0 flex flex-col overflow-hidden">
           <div className={cn("flex-1 overflow-y-auto pb-6", view === "cards" && "pt-4")}>
             {view === "cards" ? (
               <div className="grid grid-cols-1 gap-4 px-6 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">

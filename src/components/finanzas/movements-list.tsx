@@ -143,7 +143,7 @@ export function MovementsList({ title, onClearFilter, dateLabel, calendar, rows,
   const selected = rows.find((tx) => tx.id === selectedId) ?? null;
 
   return (
-    <section className="flex shrink-0 flex-col rounded-3xl border bg-background xl:min-h-0 xl:flex-1 xl:shrink">
+    <section data-tour="lista" className="flex shrink-0 flex-col rounded-3xl border bg-background xl:min-h-0 xl:flex-1 xl:shrink">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b px-4 py-3 sm:px-5">
         {onClearFilter ? (
           <div className="flex min-w-0 items-center gap-2">
@@ -153,7 +153,7 @@ export function MovementsList({ title, onClearFilter, dateLabel, calendar, rows,
         ) : (
           <h2 className="text-sm font-semibold">{title}</h2>
         )}
-        <div className="flex shrink-0 items-center gap-2">
+        <div data-tour="fechas" className="flex shrink-0 items-center gap-2">
           <p className="text-sm text-muted-foreground">{dateLabel}</p>
           {calendar}
         </div>

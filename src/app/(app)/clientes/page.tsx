@@ -1,5 +1,6 @@
 "use client";
 
+import { PEOPLE_TOUR } from "@/lib/tours";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { useQuery } from "convex-helpers/react/cache";
@@ -84,7 +85,7 @@ export default function ClientesPage() {
 
   return (
     <div className="flex flex-col h-full w-full min-w-0 overflow-hidden">
-      <AppHeader
+      <AppHeader tour={PEOPLE_TOUR}
         title="Personas"
         mobileTitle="Personas"
         stacked
@@ -95,7 +96,7 @@ export default function ClientesPage() {
         view={
           <>
             {orgId && <ImportPeopleDialog orgId={orgId} />}
-            <Button size="sm" className="shrink-0" onClick={() => setNewFormOpen(true)} aria-label="Nueva persona">
+            <Button data-tour="persona-nueva" size="sm" className="shrink-0" onClick={() => setNewFormOpen(true)} aria-label="Nueva persona">
               <PlusIcon className="size-4" />
               <span className="hidden sm:inline">Nueva Persona</span>
             </Button>
@@ -104,7 +105,7 @@ export default function ClientesPage() {
       >
         <ClienteForm open={newFormOpen} onOpenChange={setNewFormOpen} />
       </AppHeader>
-      <main className="flex-1 flex flex-col overflow-hidden min-w-0">
+      <main data-tour="lista" className="flex-1 flex flex-col overflow-hidden min-w-0">
         <div className="flex-1 overflow-auto">
           <MobileList
             loading={clients === undefined}
