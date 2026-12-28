@@ -618,7 +618,7 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
                       </span>
                       <span className="block font-mono text-xs uppercase tracking-widest text-muted-foreground">{v.plate}</span>
                     </span>
-                    {v.mileage !== undefined && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{v.mileage.toLocaleString()} km</span>}
+                    {v.mileage !== undefined && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{v.mileage.toLocaleString("en-US")} km</span>}
                   </button>
                 );
               })}
@@ -868,7 +868,7 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
             <dl className="divide-y divide-border">
               <SummaryRow label="Cliente" value={form.clientName || undefined} missing />
               <SummaryRow label={config.assetLabel} value={vehicleDone ? vehicleSummary : vehicleOptional ? vehicleSummary : undefined} missing={!vehicleOptional} />
-              <SummaryRow label="Kilometraje" value={form.mileage ? `${Number(form.mileage).toLocaleString()} km` : undefined} />
+              <SummaryRow label="Kilometraje" value={form.mileage ? `${Number(form.mileage).toLocaleString("en-US")} km` : undefined} />
               {(!isEdit || isCotizacion) && (
                 <SummaryRow
                   label="Motivos"

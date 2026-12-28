@@ -27,6 +27,7 @@ export function NumberInput({ value, onValueChange, autoFocus, placeholder, onKe
   const numeric = value === "" || Number.isNaN(Number(value)) ? null : Number(value);
   return (
     <NumberField
+      locale="en-US"
       value={numeric}
       onValueChange={(next) => onValueChange(next ?? "")}
       {...props}

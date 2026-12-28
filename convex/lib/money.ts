@@ -36,12 +36,13 @@ export function round(amount: number): number {
   return fromCents(toCents(amount));
 }
 
-/** Convierte lo que escribe el usuario ("12", "12.5", "12,50", "$ 1,200.50") a un monto válido; vacío o inválido es 0. */
+/** Convierte lo que escribe el usuario ("12", "12.5", "12,50", "1,200", "$ 1,200.50") a un monto válido; vacío o inválido es 0. */
 export function parse(input: string | number | null | undefined): number {
   if (typeof input === "number") return round(input);
   if (!input) return 0;
   const cleaned = input.replace(/[^\d.,-]/g, "");
-  // Con coma y punto, el último es el decimal; con solo coma, la coma es el decimal
+  // Con coma y punto, el último es el decimal. Con solo coma: de tres en tres cifras son miles; si no, es el decimal
+  if (/^-?[1-9]\d{0,2}(,\d{3})+$/.test(cleaned)) return round(Number(cleaned.replace(/,/g, "")));
   const lastComma = cleaned.lastIndexOf(",");
   const lastDot = cleaned.lastIndexOf(".");
   const normalized =

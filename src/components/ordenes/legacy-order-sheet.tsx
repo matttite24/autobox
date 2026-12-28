@@ -110,7 +110,7 @@ export function LegacyOrderSheet({ id, onClose }: { id: Id<"legacy_orders"> | nu
                   {[
                     ["Cliente", order.customerName],
                     ["Vehículo", [order.vehicleName, order.plate].filter(Boolean).join(" · ")],
-                    ["Kilometraje", order.mileage ? `${order.mileage.toLocaleString("es-EC")} km` : ""],
+                    ["Kilometraje", order.mileage ? `${order.mileage.toLocaleString("en-US")} km` : ""],
                     ["Completada", order.completedAt ? day(order.completedAt) : ""],
                     ["Tipo", order.type ?? ""],
                   ]

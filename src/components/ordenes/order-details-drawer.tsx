@@ -411,7 +411,7 @@ export function OrderDetailsDrawer({
               Kilometraje
               {order.nextMileage !== undefined && (
                 <Badge variant="warning" size="sm" className="tabular-nums">
-                  {order.nextMileage.toLocaleString()} km
+                  {order.nextMileage.toLocaleString("en-US")} km
                 </Badge>
               )}
             </TabsTab>

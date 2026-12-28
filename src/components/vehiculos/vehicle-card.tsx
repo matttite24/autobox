@@ -134,7 +134,7 @@ export function VehicleCard({
         {config.useMileage && (
           <div>
             <dt className="text-2xs text-muted-foreground">Kilometraje</dt>
-            <dd className="mt-0.5 tabular-nums">{vehicle.mileage !== undefined ? `${vehicle.mileage.toLocaleString()} km` : "—"}</dd>
+            <dd className="mt-0.5 tabular-nums">{vehicle.mileage !== undefined ? `${vehicle.mileage.toLocaleString("en-US")} km` : "—"}</dd>
           </div>
         )}
         {config.useMileage && (
@@ -149,7 +149,7 @@ export function VehicleCard({
                   (toService === null || toService > 1000) && "text-muted-foreground",
                 )}
               >
-                {toService === null ? "—" : toService <= 0 ? `Vencido (${Math.abs(toService).toLocaleString()} km)` : `En ${toService.toLocaleString()} km`}
+                {toService === null ? "—" : toService <= 0 ? `Vencido (${Math.abs(toService).toLocaleString("en-US")} km)` : `En ${toService.toLocaleString("en-US")} km`}
               </span>
             </dd>
           </div>

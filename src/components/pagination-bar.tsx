@@ -44,7 +44,7 @@ export function PaginationBar({ page, totalPages, onPageChange, total = 0, pageS
           </SelectPopup>
         </Select>
         <span>
-          <strong className="font-medium tabular-nums text-foreground">{total.toLocaleString("es-EC")}</strong> {total === 1 ? "resultado" : "resultados"}
+          <strong className="font-medium tabular-nums text-foreground">{total.toLocaleString("en-US")}</strong> {total === 1 ? "resultado" : "resultados"}
         </span>
       </div>
 

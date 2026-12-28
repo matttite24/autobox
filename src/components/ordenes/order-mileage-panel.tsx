@@ -99,7 +99,7 @@ export function OrderMileagePanel({ orderId, currentMileage, nextMileage, disabl
             />
           ) : (
             <span className="text-2xl font-bold font-mono">
-              {currentMileage !== undefined ? `${currentMileage.toLocaleString()} km` : "--"}
+              {currentMileage !== undefined ? `${currentMileage.toLocaleString("en-US")} km` : "--"}
             </span>
           )}
         </div>
@@ -128,7 +128,7 @@ export function OrderMileagePanel({ orderId, currentMileage, nextMileage, disabl
             <div className="flex flex-col">
               <span className="font-medium text-sm text-warning-foreground">Próximo cambio de aceite</span>
               <span className="text-xs font-medium text-warning-foreground mt-0.5">
-                A los {nextMileage.toLocaleString()} km
+                A los {nextMileage.toLocaleString("en-US")} km
               </span>
             </div>
             {!disabled && (

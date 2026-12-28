@@ -271,7 +271,7 @@ export function ClientDetailsSheet({ client, open, onOpenChange }: ClientDetails
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate text-sm font-medium">{v.make} {v.model}{v.version ? ` ${v.version}` : ""}{v.year ? ` · ${v.year}` : ""}</span>
                                 <span className="block truncate text-xs text-muted-foreground">
-                                  {[v.color, v.mileage !== undefined ? `${v.mileage.toLocaleString()} km` : null, v.vin ? `VIN ${v.vin}` : null].filter(Boolean).join(" · ") || "Sin más datos"}
+                                  {[v.color, v.mileage !== undefined ? `${v.mileage.toLocaleString("en-US")} km` : null, v.vin ? `VIN ${v.vin}` : null].filter(Boolean).join(" · ") || "Sin más datos"}
                                 </span>
                               </span>
                               <span className="rounded border bg-muted px-1.5 py-0.5 font-mono text-xs uppercase tracking-wider">{v.plate || "Sin placa"}</span>

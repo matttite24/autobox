@@ -122,7 +122,7 @@ function OrderRow({ order, onNavigate }: { order: HistoryOrder; onNavigate: (id:
               {order.mileage !== undefined && (
                 <span className="inline-flex items-center gap-1 tabular-nums">
                   <GaugeIcon className="size-3" aria-hidden="true" />
-                  {order.mileage.toLocaleString()} km
+                  {order.mileage.toLocaleString("en-US")} km
                 </span>
               )}
               {order.workerName && (
@@ -320,14 +320,14 @@ export function VehicleDetailsSheet({ vehicle, client, open, onOpenChange, actio
                       <GaugeIcon className="size-4 text-muted-foreground" />
                       <div>
                         <p className="text-xs text-muted-foreground">Kilometraje actual</p>
-                        <p className="text-sm font-semibold tabular-nums">{vehicle.mileage.toLocaleString()} km</p>
+                        <p className="text-sm font-semibold tabular-nums">{vehicle.mileage.toLocaleString("en-US")} km</p>
                       </div>
                     </div>
                     {vehicle.nextMileage !== undefined && (
                       <div className="text-right">
                         <p className="text-xs text-warning-foreground">Próximo servicio</p>
                         <p className="text-sm font-semibold tabular-nums text-warning-foreground">
-                          {vehicle.nextMileage.toLocaleString()} km
+                          {vehicle.nextMileage.toLocaleString("en-US")} km
                         </p>
                       </div>
                     )}
