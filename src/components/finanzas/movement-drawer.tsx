@@ -1,5 +1,6 @@
 "use client";
 
+import { bankOption } from "@/components/finanzas/bank-option";
 import { formatDay } from "@/lib/format-day";
 import { DateField } from "@/components/ui/date-field";
 import { useState } from "react";
@@ -87,7 +88,7 @@ function MovementForm({ scope, cashOpen, onClose }: Omit<Props, "open">) {
 
   const bankOptions = (placeholder: string) => [
     { value: "", label: placeholder },
-    ...(banks ?? []).filter((bank) => bank.status === "Activo").map((bank) => ({ value: bank._id as string, label: bank.name })),
+    ...(banks ?? []).filter((bank) => bank.status === "Activo").map(bankOption),
   ];
   const balance = (networks ?? []).find((network) => network._id === networkId)?.currentBalance ?? 0;
   const value = Number(amount || "0");
@@ -150,7 +151,7 @@ function MovementForm({ scope, cashOpen, onClose }: Omit<Props, "open">) {
     }
   };
 
-  const select = (id: string, label: string, current: string, options: { value: string; label: string }[], onChange: (next: string) => void) => (
+  const select = (id: string, label: string, current: string, options: { value: string; label: string; name?: string; detail?: string }[], onChange: (next: string) => void) => (
     <div className="space-y-2">
       <Label htmlFor={id}>{label}</Label>
       <SelectField id={id} value={current} options={options} onChange={onChange} />

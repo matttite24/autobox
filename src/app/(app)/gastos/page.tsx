@@ -1,5 +1,6 @@
 "use client";
 
+import { bankOption } from "@/components/finanzas/bank-option";
 import { formatDay } from "@/lib/format-day";
 import { DateField } from "@/components/ui/date-field";
 import { useState } from "react";
@@ -128,7 +129,7 @@ function ExpenseForm({ onClose }: { onClose: () => void }) {
               {field("amount", "Monto", <MoneyInput id="amount" value={amount} onChange={setAmount} />)}
               {field("date", "Fecha", <DateField id="date" max={today()} value={date} onChange={setDate} />)}
             </div>
-            {field("origin", "Se paga con", <SelectField id="origin" value={origin} options={[{ value: CASH, label: "Caja diaria (efectivo)" }, ...(banks ?? []).filter((bank) => bank.status === "Activo").map((bank) => ({ value: bank._id as string, label: bank.name }))]} onChange={setOrigin} />)}
+            {field("origin", "Se paga con", <SelectField id="origin" value={origin} options={[{ value: CASH, label: "Caja diaria (efectivo)" }, ...(banks ?? []).filter((bank) => bank.status === "Activo").map(bankOption)]} onChange={setOrigin} />)}
             {!fromCash && field("reference", "N° de comprobante del banco", <Input id="reference" value={reference} onChange={(e) => setReference(e.target.value)} />)}
             {cashBlocked && <p className="text-xs text-destructive-foreground">{session ? "La caja es de un día anterior: ciérrala y abre la de hoy." : "La caja diaria debe estar abierta."}</p>}
           </DrawerPanel>

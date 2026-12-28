@@ -1,5 +1,6 @@
 "use client";
 
+import { bankOption, OptionText } from "@/components/finanzas/bank-option";
 import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
@@ -92,7 +93,7 @@ export function PaymentMethodFields({ value, onChange }: { value: PaymentDraft; 
           <Select
             value={value.bankId || null}
             onValueChange={(next) => set({ bankId: (next as string | null) ?? "" })}
-            items={(banks ?? []).filter((bank) => bank.status !== "Inactivo").map((bank) => ({ value: bank._id, label: bank.name }))}
+            items={(banks ?? []).filter((bank) => bank.status !== "Inactivo").map(bankOption)}
           >
             <SelectTrigger aria-label="Banco de origen">
               <SelectValue placeholder="Selecciona un banco" />
@@ -100,7 +101,7 @@ export function PaymentMethodFields({ value, onChange }: { value: PaymentDraft; 
             <SelectContent>
               {banks?.filter((bank) => bank.status !== "Inactivo").map((bank) => (
                 <SelectItem key={bank._id} value={bank._id}>
-                  {bank.name}
+                  <OptionText option={bankOption(bank)} />
                 </SelectItem>
               ))}
             </SelectContent>

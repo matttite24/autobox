@@ -45,7 +45,7 @@ export default function BancosPage() {
   const totalBalance = money.sum((banks ?? []).map((bank) => bank.currentBalance ?? bank.initialBalance ?? 0));
 
   return (
-    <div className="flex h-[100dvh] w-full min-w-0 flex-col overflow-hidden">
+    <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
       <AppHeader title="Bancos" mobileTitle="Bancos" toolbar={toolbar}>
         <Button onClick={() => setMovementDrawer(true)} size="sm">
           <PlusIcon className="size-4" />
@@ -55,12 +55,13 @@ export default function BancosPage() {
       <ModuleTabs tabs={BANK_TABS} />
 
       <main className="flex min-w-0 flex-1 flex-col gap-5 overflow-y-auto p-4 sm:p-6 xl:flex-row xl:overflow-hidden">
-        <aside className="flex w-full flex-col gap-5 xl:w-[25%] xl:shrink-0 xl:overflow-y-auto">
+        {/* En pantallas chicas las cuentas son una fila que se desliza, para dejar el alto a los movimientos */}
+        <aside className="-mx-4 flex shrink-0 items-stretch gap-2 overflow-x-auto px-4 [scrollbar-width:none] sm:-mx-6 sm:px-6 xl:mx-0 xl:w-[25%] xl:flex-col xl:gap-5 xl:overflow-x-visible xl:overflow-y-auto xl:px-0">
           <button
             type="button"
             aria-pressed={!selectedBankId && !selectedPaymentNetworkId}
             onClick={() => { setSelectedBankId(null); setSelectedPaymentNetworkId(null); }}
-            className={cn("flex items-center justify-between gap-2 rounded-lg border bg-background px-3 py-2 text-left text-sm font-semibold", !selectedBankId && !selectedPaymentNetworkId && ACTIVE)}
+            className={cn("flex w-48 shrink-0 flex-col items-start justify-center gap-1 rounded-lg border bg-background px-3 py-2 text-left text-sm font-semibold xl:w-auto xl:flex-row xl:items-center xl:justify-between xl:gap-2", !selectedBankId && !selectedPaymentNetworkId && ACTIVE)}
           >
             <span className="flex items-center gap-1.5">
               {!selectedBankId && !selectedPaymentNetworkId && <CheckIcon className="size-4" aria-hidden="true" />}
@@ -68,9 +69,9 @@ export default function BancosPage() {
             </span>
             <span className="tabular-nums">{formatMoney(totalBalance)}</span>
           </button>
-          <section className="space-y-3">
-            <h2 className="text-base font-semibold">Cuentas bancarias</h2>
-            <div className="grid gap-2">
+          <section className="contents xl:block xl:space-y-3">
+            <h2 className="sr-only text-base font-semibold xl:not-sr-only">Cuentas bancarias</h2>
+            <div className="contents xl:grid xl:gap-2">
               {(banks ?? []).map((bank) => (
                 <button
                   key={bank._id}
@@ -81,7 +82,7 @@ export default function BancosPage() {
                     setSelectedBankId((current) => (current === bank._id ? null : bank._id));
                   }}
                   className={cn(
-                    "rounded-lg border bg-background px-2.5 py-2 text-left transition-colors hover:border-primary/30 hover:bg-accent/20",
+                    "w-56 shrink-0 rounded-lg border bg-background px-2.5 py-2 text-left transition-colors xl:w-auto hover:border-primary/30 hover:bg-accent/20",
                     selectedBankId === bank._id && ACTIVE,
                   )}
                 >
@@ -116,16 +117,16 @@ export default function BancosPage() {
                 </button>
               ))}
               {!banks?.length ? (
-                <div className="rounded-2xl border border-dashed bg-muted/10 p-4 text-sm text-muted-foreground">
+                <div className="w-56 shrink-0 rounded-2xl border border-dashed bg-muted/10 p-4 text-sm text-muted-foreground xl:w-auto">
                   Todavía no hay cuentas bancarias creadas.
                 </div>
               ) : null}
             </div>
           </section>
 
-          <section className="space-y-3">
-            <h2 className="text-base font-semibold">Redes de cobro</h2>
-            <div className="grid gap-2">
+          <section className="contents xl:block xl:space-y-3">
+            <h2 className="sr-only text-base font-semibold xl:not-sr-only">Redes de cobro</h2>
+            <div className="contents xl:grid xl:gap-2">
               {(paymentNetworks ?? []).map((network) => (
                 <button
                   key={network._id}
@@ -136,7 +137,7 @@ export default function BancosPage() {
                     setSelectedPaymentNetworkId((current) => (current === network._id ? null : network._id));
                   }}
                   className={cn(
-                    "rounded-lg border bg-background px-2.5 py-2 text-left transition-colors hover:border-primary/30 hover:bg-accent/20",
+                    "w-56 shrink-0 rounded-lg border bg-background px-2.5 py-2 text-left transition-colors xl:w-auto hover:border-primary/30 hover:bg-accent/20",
                     selectedPaymentNetworkId === network._id && ACTIVE,
                   )}
                 >
@@ -176,7 +177,7 @@ export default function BancosPage() {
                 </button>
               ))}
               {!paymentNetworks?.length ? (
-                <div className="rounded-2xl border border-dashed bg-muted/10 p-4 text-sm text-muted-foreground">
+                <div className="w-56 shrink-0 rounded-2xl border border-dashed bg-muted/10 p-4 text-sm text-muted-foreground xl:w-auto">
                   Todavía no hay redes de cobro creadas.
                 </div>
               ) : null}

@@ -1,5 +1,6 @@
 "use client";
 
+import { bankOption } from "@/components/finanzas/bank-option";
 import { useState } from "react";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
@@ -67,7 +68,7 @@ export function NewReconciliationDialog({
               <>
                 <div className="space-y-2">
                   <Label>Cuenta</Label>
-                  <SelectField label="Cuenta" className="w-full" value={account ?? ""} options={(banks ?? []).map((b) => ({ value: b._id as string, label: b.name }))} onChange={(next) => { setBankId(next); setOpening(null); }} />
+                  <SelectField label="Cuenta" className="w-full" value={account ?? ""} options={(banks ?? []).map(bankOption)} onChange={(next) => { setBankId(next); setOpening(null); }} />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-2">

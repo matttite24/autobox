@@ -22,7 +22,7 @@ export default function ConciliacionPage() {
   const rows = useQuery(api.reconciliations.list, orgId ? { orgId } : "skip");
 
   return (
-    <div className="flex h-[100dvh] w-full min-w-0 flex-col overflow-hidden">
+    <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
       <AppHeader title="Conciliación" mobileTitle="Conciliación">
         <Button size="sm" onClick={() => setCreating(true)}>
           <PlusIcon className="size-4" />

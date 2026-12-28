@@ -159,7 +159,7 @@ export default function ComprasPage() {
   ];
 
   return (
-    <div className="flex h-[100dvh] w-full min-w-0 flex-col overflow-hidden">
+    <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
       <AppHeader
         title="Compras"
         mobileTitle="Compras"

@@ -134,7 +134,7 @@ export default function CajaPage() {
   };
 
   return (
-    <div className="flex h-[100dvh] w-full min-w-0 flex-col overflow-hidden">
+    <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
       <AppHeader title="Caja diaria" mobileTitle="Caja" toolbar={toolbar}>
         <Button onClick={() => setMovementDrawer(true)} size="sm">
           <PlusIcon className="size-4" />

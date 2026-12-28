@@ -128,3 +128,12 @@ de la barra lateral. No pongas botones «Volver» entre las acciones de la derec
 
 Cada dato aparece una sola vez: si el título o el monto ya lo dicen, no se repite en una etiqueta ni en otra fila.
 Orden: qué fue y cuándo → monto → quién → cómo se pagó → comprobante → enlace al documento, con su nombre («Ver orden»).
+
+## Listas en pantallas chicas
+
+Un solo desplazamiento vertical: el de la página. La lista no lleva altura fija ni scroll propio (solo desde `xl`), y lo
+que en escritorio es una columna lateral pasa a ser una fila que se desliza. La pantalla usa `h-full`, no `100dvh`.
+
+## Elegir una cuenta bancaria
+
+Siempre con `bankOption` (`components/finanzas/bank-option.tsx`): nombre y, debajo, banco y número.

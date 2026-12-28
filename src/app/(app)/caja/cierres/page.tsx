@@ -18,7 +18,7 @@ export default function CajasPage() {
   const rows = useQuery(api.cashSessions.list, orgId ? { orgId } : "skip");
 
   return (
-    <div className="flex h-[100dvh] w-full min-w-0 flex-col overflow-hidden">
+    <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
       <AppHeader title="Cierres de caja" mobileTitle="Cierres" />
       <ModuleTabs tabs={CASH_TABS} />
       <main className="min-h-0 flex-1 overflow-auto p-4 sm:p-6">

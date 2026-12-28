@@ -36,7 +36,7 @@ export default function AjustesInventarioPage() {
   if (!orgId) return null;
 
   return (
-    <div className="flex h-[100dvh] w-full min-w-0 flex-col overflow-hidden">
+    <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
       <AppHeader title="Ajustes de inventario" mobileTitle="Ajustes">
         <Button
           variant="outline"

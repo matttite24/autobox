@@ -1,5 +1,6 @@
 "use client";
 
+import { bankOption, OptionText } from "@/components/finanzas/bank-option";
 import { useState } from "react";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
@@ -217,7 +218,7 @@ export function OrderPaymentsPanel({ entityId, entityType = "order", payments, s
                   <Select
                     value={newPayment.bankId || null}
                     onValueChange={(val) => setNewPayment({ ...newPayment, bankId: (val as string | null) ?? "" })}
-                    items={(banks ?? []).filter((bank) => bank.status !== "Inactivo").map((bank) => ({ value: bank._id, label: bank.name }))}
+                    items={(banks ?? []).filter((bank) => bank.status !== "Inactivo").map(bankOption)}
                   >
                     <SelectTrigger>
                       <SelectValue placeholder="Selecciona un banco" />
@@ -225,7 +226,7 @@ export function OrderPaymentsPanel({ entityId, entityType = "order", payments, s
                     <SelectContent>
                       {banks?.filter((bank) => bank.status !== "Inactivo").map((bank) => (
                         <SelectItem key={bank._id} value={bank._id}>
-                          {bank.name}
+                          <OptionText option={bankOption(bank)} />
                         </SelectItem>
                       ))}
                     </SelectContent>
