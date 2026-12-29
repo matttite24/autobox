@@ -269,6 +269,15 @@ export function OrderDetailsDrawer({
     }
   };
 
+  // La línea puede llevar el nombre del producto o su descripción: la que se lea mejor. Sale así al imprimir y facturar
+  const handleLineText = async (itemId: string, description: string) => {
+    try {
+      await changeItems({ id: order._id, change: { op: "update", id: itemId, description } });
+    } catch (error) {
+      toastManager.add({ type: "error", title: "No se pudo cambiar el texto", description: errorMessage(error, "Inténtalo de nuevo.") });
+    }
+  };
+
   // Repuestos (inventario y manuales) por un lado; servicios y mano de obra por el otro, cada uno con su subtotal
   const itemGroups = [
     { key: "parts", title: "Repuestos", list: items.filter((item) => item.type === "part") },
@@ -522,6 +531,9 @@ export function OrderDetailsDrawer({
                         getDescriptionBadge={(item) => {
                           const shortage = item.inventoryId ? shortages.get(item.inventoryId) : undefined;
                           const product = item.inventoryId ? products.get(item.inventoryId) : undefined;
+                          const name = product?.name.trim();
+                          const detail = product?.description?.trim();
+                          const other = !itemsLocked && name && detail && name !== detail ? (item.description === name ? detail : name) : undefined;
                           return (
                             <>
                               {shortage && (
@@ -530,7 +542,7 @@ export function OrderDetailsDrawer({
                                 </Badge>
                               )}
                               {product && (
-                                <span className="basis-full">
+                                <span className="flex basis-full flex-wrap items-center gap-x-3">
                                   <button
                                     type="button"
                                     className="rounded-sm py-1 text-left font-mono text-xs font-normal text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
@@ -544,6 +556,21 @@ export function OrderDetailsDrawer({
                                   >
                                     {product.sku || product.code}
                                   </button>
+                                  {other && (
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="xs"
+                                      className="font-normal text-muted-foreground"
+                                      title={other}
+                                      onClick={(event) => {
+                                        event.stopPropagation();
+                                        void handleLineText(item.id, other);
+                                      }}
+                                    >
+                                      {other === name ? "Usar nombre" : "Usar descripción"}
+                                    </Button>
+                                  )}
                                 </span>
                               )}
                             </>
