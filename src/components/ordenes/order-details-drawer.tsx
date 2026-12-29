@@ -69,7 +69,8 @@ import { OrdenForm } from "@/components/ordenes/orden-form";
 import { useStableQuery } from "@/hooks/use-stable-query";
 import { LineItemsTable } from "@/components/ui/line-items-table";
 import { InventoryDetails } from "@/components/inventario/inventory-details";
-import type { InventoryDoc } from "@/components/inventario/inventory-form";
+import { AdjustmentDialog, type AdjustableItem } from "@/components/inventario/adjustment-dialog";
+import { InventoryForm, type InventoryDoc } from "@/components/inventario/inventory-form";
 import { VatToggle, useShowVat } from "@/components/ui/vat-toggle";
 
 type OrderPayment = {
@@ -150,6 +151,9 @@ export function OrderDetailsDrawer({
   // El id se conserva al cerrar para que la ficha anime su salida
   const [viewedProductId, setViewedProductId] = useState<Id<"inventory"> | null>(null);
   const [viewingProduct, setViewingProduct] = useState(false);
+  const [editingProductId, setEditingProductId] = useState<Id<"inventory"> | null>(null);
+  const [adjustTarget, setAdjustTarget] = useState<AdjustableItem[] | null>(null);
+  const editedProduct = editingProductId ? (products.get(editingProductId) as InventoryDoc | undefined) : undefined;
   const shortages = new Map((order?.shortages ?? []).map((row) => [row.inventoryId, row] as const));
   const handleRequestParts = async () => {
     setRequestingParts(true);
@@ -975,7 +979,23 @@ export function OrderDetailsDrawer({
             item={(viewedProductId && (products.get(viewedProductId) as InventoryDoc | undefined)) || null}
             open={viewingProduct}
             onOpenChange={setViewingProduct}
+            // Desde la orden se completa rápido lo que le falte al producto, como la descripción
+            onEdit={(product) => { setViewingProduct(false); setEditingProductId(product._id); }}
+            onAdjust={(product) => {
+              setViewingProduct(false);
+              setAdjustTarget([{ _id: product._id, name: product.name, sku: product.sku, code: product.code ?? "", quantity: product.quantity }]);
+            }}
           />
+          <AdjustmentDialog
+            orgId={order.orgId}
+            items={adjustTarget ?? []}
+            open={adjustTarget !== null}
+            onOpenChange={(open) => !open && setAdjustTarget(null)}
+            onDone={() => setAdjustTarget(null)}
+          />
+          {editedProduct && (
+            <InventoryForm key={editedProduct._id} item={editedProduct} mode="edit" open onOpenChange={(open) => !open && setEditingProductId(null)} />
+          )}
         </DrawerPopup>
 
         {/* Sub-drawer: Datos de ingreso */}
