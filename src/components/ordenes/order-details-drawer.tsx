@@ -66,7 +66,10 @@ import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/u
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@/components/ui/tooltip";
 import { OrdenForm } from "@/components/ordenes/orden-form";
+import { useStableQuery } from "@/hooks/use-stable-query";
 import { LineItemsTable } from "@/components/ui/line-items-table";
+import { InventoryDetails } from "@/components/inventario/inventory-details";
+import type { InventoryDoc } from "@/components/inventario/inventory-form";
 import { VatToggle, useShowVat } from "@/components/ui/vat-toggle";
 
 type OrderPayment = {
@@ -140,6 +143,13 @@ export function OrderDetailsDrawer({
   // Productos que no alcanzan con el stock actual: vienen con la orden desde el tablero (solo en Recepción)
   const requestMissingParts = useMutation(api.work_orders.requestMissingParts);
   const [requestingParts, setRequestingParts] = useState(false);
+  // Los productos de los repuestos, para mostrar su código y abrir su ficha
+  const productIds = [...new Set((order?.items ?? []).flatMap((item) => (item.inventoryId ? [item.inventoryId] : [])))];
+  const productRows = useStableQuery(api.inventory.byIds, order && productIds.length ? { orgId: order.orgId, ids: productIds } : "skip");
+  const products = new Map((productRows ?? []).map((product) => [product._id, product] as const));
+  // El id se conserva al cerrar para que la ficha anime su salida
+  const [viewedProductId, setViewedProductId] = useState<Id<"inventory"> | null>(null);
+  const [viewingProduct, setViewingProduct] = useState(false);
   const shortages = new Map((order?.shortages ?? []).map((row) => [row.inventoryId, row] as const));
   const handleRequestParts = async () => {
     setRequestingParts(true);
@@ -511,11 +521,33 @@ export function OrderDetailsDrawer({
                         getPricePrefix={(item) => <ItemKindIcon kind={itemKind(item)} />}
                         getDescriptionBadge={(item) => {
                           const shortage = item.inventoryId ? shortages.get(item.inventoryId) : undefined;
-                          return shortage ? (
-                            <Badge variant="warning" size="sm" title={`Disponible ${shortage.available} · requerido ${shortage.required}`}>
-                              Esperando repuesto
-                            </Badge>
-                          ) : null;
+                          const product = item.inventoryId ? products.get(item.inventoryId) : undefined;
+                          return (
+                            <>
+                              {shortage && (
+                                <Badge variant="warning" size="sm" title={`Disponible ${shortage.available} · requerido ${shortage.required}`}>
+                                  Esperando repuesto
+                                </Badge>
+                              )}
+                              {product && (
+                                <span className="basis-full">
+                                  <button
+                                    type="button"
+                                    className="rounded-sm py-1 text-left font-mono text-xs font-normal text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                    aria-label={`Ver ficha de ${item.description}`}
+                                    onClick={(event) => {
+                                      // La fila abre el editor; el código solo la ficha
+                                      event.stopPropagation();
+                                      setViewedProductId(product._id);
+                                      setViewingProduct(true);
+                                    }}
+                                  >
+                                    {product.sku || product.code}
+                                  </button>
+                                </span>
+                              )}
+                            </>
+                          );
                         }}
                         getUnitPrice={(item) => item.unitPrice}
                         getTotal={(item) => item.total}
@@ -909,6 +941,11 @@ export function OrderDetailsDrawer({
           </AlertDialogPopup>
         </AlertDialog>
         {flow.dialogs}
+          <InventoryDetails
+            item={(viewedProductId && (products.get(viewedProductId) as InventoryDoc | undefined)) || null}
+            open={viewingProduct}
+            onOpenChange={setViewingProduct}
+          />
         </DrawerPopup>
 
         {/* Sub-drawer: Datos de ingreso */}

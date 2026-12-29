@@ -64,7 +64,8 @@ export function InventoryDetails({
   item: InventoryDoc | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onEdit: (item: InventoryDoc) => void;
+  /** Sin `onEdit` ni `onAdjust` la ficha es de solo lectura. */
+  onEdit?: (item: InventoryDoc) => void;
   /** Sin esto no se ofrece ajustar el stock (p. ej. al consultar desde una compra). */
   onAdjust?: (item: InventoryDoc) => void;
 }) {
@@ -248,25 +249,29 @@ export function InventoryDetails({
           </section>
         </DrawerPanel>
 
-        <DrawerFooter className="shrink-0 flex-row flex-wrap items-center justify-between gap-2 border-t py-3">
-          {orgId && (
-            <div className="w-40">
-              <PrintTemplateButton kind="etiqueta" id={String(item._id)} label="Imprimir etiqueta" variant="ghost" />
-            </div>
-          )}
-          <div className="flex items-center gap-2">
-            {onAdjust && (
-              <Button type="button" variant="outline" className="gap-1.5" onClick={() => onAdjust(item)}>
-                <SlidersIcon className="size-4" />
-                Ajustar stock
-              </Button>
+        {(onEdit || onAdjust) && (
+          <DrawerFooter className="shrink-0 flex-row flex-wrap items-center justify-between gap-2 border-t py-3">
+            {orgId && (
+              <div className="w-40">
+                <PrintTemplateButton kind="etiqueta" id={String(item._id)} label="Imprimir etiqueta" variant="ghost" />
+              </div>
             )}
-            <Button type="button" className="gap-1.5" onClick={() => onEdit(item)}>
-              <PencilIcon className="size-4" />
-              Editar
-            </Button>
-          </div>
-        </DrawerFooter>
+            <div className="flex items-center gap-2">
+              {onAdjust && (
+                <Button type="button" variant="outline" className="gap-1.5" onClick={() => onAdjust(item)}>
+                  <SlidersIcon className="size-4" />
+                  Ajustar stock
+                </Button>
+              )}
+              {onEdit && (
+                <Button type="button" className="gap-1.5" onClick={() => onEdit(item)}>
+                  <PencilIcon className="size-4" />
+                  Editar
+                </Button>
+              )}
+            </div>
+          </DrawerFooter>
+        )}
       </DrawerPopup>
     </Drawer>
   );
