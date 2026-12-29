@@ -80,7 +80,7 @@ export function InventoryItemEditor({ target, item, onClose, onRemove }: Invento
   const activePlan = planOptions.find((option) => Math.abs(Number(unitPrice) - option.base) < 0.005);
 
   const stockInfo = [
-    inventoryDoc ? inventoryDoc.code || inventoryDoc.sku || "Sin código" : null,
+    inventoryDoc ? inventoryDoc.sku || inventoryDoc.code || "Sin código" : null,
     inventoryDoc ? `Stock actual ${inventoryDoc.quantity}` : null,
     disponible !== null ? `Máx. esta orden ${disponible}` : null,
     other ? `${other.quantity} pedidas en ${other.orders === 1 ? "otra orden" : `${other.orders} órdenes`} en Recepción` : null,
