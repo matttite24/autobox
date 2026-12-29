@@ -263,3 +263,26 @@ test("solo propietario o administrador emite notas de crédito", async () => {
   await t.action(internal.countelseg.facturas.enviar, { id });
   await expect(worker.action(api.countelseg.notas.disponible, { invoiceId: id })).rejects.toThrow("administrador");
 });
+
+test("orden histórica en «Listo»: se factura con la forma de pago elegida, una sola vez", async () => {
+  const { t, owner, worker, orgId, cuentaId } = await setup();
+  const base = { number: "ODS-7", date: 1, status: "Listo", closed: true, customerName: "Ana", plate: "", vehicleName: "", total: 23, paid: 0, items: [{ kind: "service" as const, name: "Escaneo", quantity: 1, unit: "uds", unitPrice: 23 }] };
+  await owner.mutation(api.legacyOrders.importBatch, { orgId, orders: [base, { ...base, number: "ODS-8", status: "Pend. de Pago", closed: false }, { ...base, number: "ODS-9", total: 20 }] });
+  const id = async (number: string) => (await t.run((ctx) => ctx.db.query("legacy_orders").collect())).find((o) => o.number === number)!._id;
+  const emitir = async (number: string, metodo?: "Efectivo") => worker.mutation(api.countelseg.publico.emitir, { sourceType: "historica", sourceId: await id(number), cuentaId, metodo });
+
+  await expect(emitir("ODS-8", "Efectivo")).rejects.toThrow("Listo");
+  await expect(emitir("ODS-9", "Efectivo")).rejects.toThrow("Las líneas suman");
+  await expect(emitir("ODS-7")).rejects.toThrow("forma de pago");
+  const facturaId = await emitir("ODS-7", "Efectivo");
+  expect(await emitir("ODS-7", "Efectivo")).toBe(facturaId);
+
+  const factura = await t.run((ctx) => ctx.db.get(facturaId));
+  expect(JSON.parse(factura!.payload)).toMatchObject({ items: [{ precio: 20, cantidad: 1 }], pagos: [{ forma_pago: "01", total: 23 }], observacion: "ODS-7" });
+  const marcada = await id("ODS-7");
+  expect(await t.run((ctx) => ctx.db.get(marcada))).toMatchObject({ facturacionStatus: "enviando" });
+  // Reimportar o borrar el historial no pierde la marca de facturada
+  await owner.mutation(api.legacyOrders.importBatch, { orgId, orders: [base] });
+  await owner.mutation(api.legacyOrders.removeBatch, { orgId });
+  expect(await t.run((ctx) => ctx.db.query("legacy_orders").collect())).toMatchObject([{ number: "ODS-7", facturacionStatus: "enviando" }]);
+});

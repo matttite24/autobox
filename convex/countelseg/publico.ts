@@ -1,16 +1,20 @@
 /** Funciones que usa la app: validan sesión y rol, y arman el comprobante desde la base de datos. */
 import { docTaxRate } from "../lib/taxes";
+import { purchaseTotals } from "../lib/purchaseTax";
 import { ConvexError, v } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { action, mutation, query, type QueryCtx } from "../_generated/server";
 import { requireDocAccess, requireOrgAccess, isManager } from "../access";
 import { publicPerson } from "../lib/people";
-import { armarFactura, type Payload } from "./calculo";
+import { legacyInvoiceLines } from "../lib/legacyMigration";
+import { isReady } from "../lib/legacyOrders";
+import * as money from "../lib/money";
+import { armarFactura, type Linea, type Payload } from "./calculo";
 import { llamar } from "./cliente";
 import { marcarDocumento, MAX_CONSULTAS } from "./facturas";
 
-const sourceType = v.union(v.literal("venta"), v.literal("orden"));
+const sourceType = v.union(v.literal("venta"), v.literal("orden"), v.literal("historica"));
 
 const cuentasDe = (ctx: QueryCtx, orgId: Id<"organizations">) =>
   ctx.db.query("billing_config").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect();
@@ -121,28 +125,40 @@ export const comprador = query({
   handler: async (ctx, args) => {
     const venta = args.sourceType === "venta" ? ctx.db.normalizeId("sales", args.sourceId) : null;
     const orden = args.sourceType === "orden" ? ctx.db.normalizeId("work_orders", args.sourceId) : null;
-    if (!venta && !orden) return null;
+    const historica = args.sourceType === "historica" ? ctx.db.normalizeId("legacy_orders", args.sourceId) : null;
+    if (!venta && !orden && !historica) return null;
     const found = venta
       ? await requireDocAccess(ctx, "sales", venta)
-      : await requireDocAccess(ctx, "work_orders", orden!);
-    const doc: Doc<"sales"> | Doc<"work_orders"> = found.doc;
+      : orden
+        ? await requireDocAccess(ctx, "work_orders", orden)
+        : await requireDocAccess(ctx, "legacy_orders", historica!);
+    const doc: Doc<"sales"> | Doc<"work_orders"> | Doc<"legacy_orders"> = found.doc;
     const cliente = doc.clientId ? await ctx.db.get(doc.clientId) : null;
     return cliente && cliente.orgId === doc.orgId ? publicPerson(cliente, isManager(found.access)) : null;
   },
 });
 
 export const emitir = mutation({
-  args: { sourceType, sourceId: v.string(), cuentaId: v.id("billing_config") },
+  // `metodo`: el sistema anterior no guardaba la forma de pago, se elige al facturar
+  args: { sourceType, sourceId: v.string(), cuentaId: v.id("billing_config"), metodo: v.optional(v.union(v.literal("Efectivo"), v.literal("Tarjeta"), v.literal("Transferencia"))) },
   handler: async (ctx, args): Promise<Id<"countelseg_invoices">> => {
     const venta = args.sourceType === "venta" ? ctx.db.normalizeId("sales", args.sourceId) : null;
     const orden = args.sourceType === "orden" ? ctx.db.normalizeId("work_orders", args.sourceId) : null;
-    if (!venta && !orden) throw new ConvexError("Documento no válido.");
-    const doc: Doc<"sales"> | Doc<"work_orders"> = venta
+    const historica = args.sourceType === "historica" ? ctx.db.normalizeId("legacy_orders", args.sourceId) : null;
+    if (!venta && !orden && !historica) throw new ConvexError("Documento no válido.");
+    const doc: Doc<"sales"> | Doc<"work_orders"> | Doc<"legacy_orders"> = venta
       ? (await requireDocAccess(ctx, "sales", venta)).doc
-      : (await requireDocAccess(ctx, "work_orders", orden!)).doc;
-    if (doc.status === "Cancelada") throw new ConvexError("El documento está anulado.");
-    // También en el servidor: una cotización o una orden abierta todavía puede cambiar
-    if (doc.status !== "Completada") throw new ConvexError(venta ? "Completa la venta antes de facturar." : "Completa la orden antes de facturar.");
+      : orden
+        ? (await requireDocAccess(ctx, "work_orders", orden)).doc
+        : (await requireDocAccess(ctx, "legacy_orders", historica!)).doc;
+    if ("closed" in doc) {
+      if (!isReady(doc.status)) throw new ConvexError("Solo se facturan las órdenes históricas en estado «Listo».");
+      if (doc.replacedBy !== undefined) throw new ConvexError(`Siguió en la orden #${doc.replacedBy}: factura esa.`);
+    } else {
+      if (doc.status === "Cancelada") throw new ConvexError("El documento está anulado.");
+      // También en el servidor: una cotización o una orden abierta todavía puede cambiar
+      if (doc.status !== "Completada") throw new ConvexError(venta ? "Completa la venta antes de facturar." : "Completa la orden antes de facturar.");
+    }
 
     const row = await ctx.db.get(args.cuentaId);
     if (!row || row.orgId !== doc.orgId || !row.activa || !row.token) throw new ConvexError("Elige una cuenta de Ajustes → Facturación.");
@@ -160,24 +176,40 @@ export const emitir = mutation({
 
     const settings = await ctx.db.query("organization_settings").withIndex("by_org", (q) => q.eq("orgId", doc.orgId)).first();
     const cliente = doc.clientId ? await ctx.db.get(doc.clientId) : null;
-    const lineas = await Promise.all(
-      (doc.items ?? []).map(async (item) => {
-        const product = item.inventoryId ? await ctx.db.get(item.inventoryId) : null;
-        return { description: item.description, quantity: item.quantity, unitPrice: item.unitPrice, total: item.total, codigo: product?.sku || product?.code, vat: (item as { vat?: "iva" | "cero" }).vat };
-      }),
-    );
-    const prefijo = args.sourceType === "venta" ? "VTA" : "OT";
-    const referencia = `${prefijo}-${String(doc.number ?? 0).padStart(4, "0")}`;
+    const tasaIva = "closed" in doc ? (settings?.taxRate ?? 15) : docTaxRate(doc, settings);
+    let lineas: Linea[];
+    let pagos: { method: string; amount: number }[];
+    let referencia: string;
+    if ("closed" in doc) {
+      if (!args.metodo) throw new ConvexError("Elige la forma de pago.");
+      lineas = legacyInvoiceLines(doc.items, tasaIva);
+      // Si la orden tenía descuentos o cargos fuera de las líneas, no se adivina cuánto facturar
+      const suma = money.sum(doc.items.map((item) => money.mul(item.unitPrice, item.quantity)));
+      if (Math.abs(money.sub(suma, doc.total)) > 0.01) {
+        throw new ConvexError(`Las líneas suman $${suma.toFixed(2)} y el total de la orden es $${doc.total.toFixed(2)}. Factúrala en COUNTELSEG.`);
+      }
+      pagos = [{ method: args.metodo, amount: purchaseTotals(lineas, tasaIva).total }];
+      referencia = doc.number;
+    } else {
+      lineas = await Promise.all(
+        (doc.items ?? []).map(async (item) => {
+          const product = item.inventoryId ? await ctx.db.get(item.inventoryId) : null;
+          return { description: item.description, quantity: item.quantity, unitPrice: item.unitPrice, total: item.total, codigo: product?.sku || product?.code, vat: (item as { vat?: "iva" | "cero" }).vat };
+        }),
+      );
+      pagos = doc.payments ?? [];
+      referencia = `${args.sourceType === "venta" ? "VTA" : "OT"}-${String(doc.number ?? 0).padStart(4, "0")}`;
+    }
     let factura;
     try {
       factura = armarFactura({
         establecimiento: row.establecimiento,
         puntoEmision: row.puntoEmision,
         ahora: Date.now(),
-        tasaIva: docTaxRate(doc, settings),
+        tasaIva,
         cliente,
         lineas,
-        pagos: doc.payments ?? [],
+        pagos,
         credito: "credit" in doc ? doc.credit : undefined,
         referencia,
       });

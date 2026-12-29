@@ -56,6 +56,7 @@ import type * as lib_passwordHash from "../lib/passwordHash.js";
 import type * as lib_payments from "../lib/payments.js";
 import type * as lib_people from "../lib/people.js";
 import type * as lib_purchaseProducts from "../lib/purchaseProducts.js";
+import type * as lib_purchaseServices from "../lib/purchaseServices.js";
 import type * as lib_purchaseTax from "../lib/purchaseTax.js";
 import type * as lib_purchaseView from "../lib/purchaseView.js";
 import type * as lib_revenue from "../lib/revenue.js";
@@ -142,6 +143,7 @@ declare const fullApi: ApiFromModules<{
   "lib/payments": typeof lib_payments;
   "lib/people": typeof lib_people;
   "lib/purchaseProducts": typeof lib_purchaseProducts;
+  "lib/purchaseServices": typeof lib_purchaseServices;
   "lib/purchaseTax": typeof lib_purchaseTax;
   "lib/purchaseView": typeof lib_purchaseView;
   "lib/revenue": typeof lib_revenue;

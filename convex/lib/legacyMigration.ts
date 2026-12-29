@@ -49,3 +49,9 @@ export function createSuggester<T>(candidates: T[], name: (candidate: T) => stri
       .slice(0, limit);
   };
 }
+
+/** Líneas de una orden antigua listas para facturar (sus precios ya incluyen IVA). */
+export function legacyInvoiceLines(items: { name: string; quantity: number; unitPrice: number }[], taxRate: number) {
+  const net = netLines(items, taxRate);
+  return items.map((item, i) => ({ description: item.name, quantity: item.quantity, ...net[i] }));
+}

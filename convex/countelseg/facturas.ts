@@ -27,6 +27,11 @@ export async function marcarDocumento(ctx: MutationCtx, factura: Doc<"countelseg
   const facturacionLabel = AUTORIZADOS.includes(estado) ? `Facturado · ${nombre}` : estado === "INCIERTA" || estado === "ERROR" ? "Revisar factura" : "Factura en proceso";
   // Un rechazo no deja el documento atado a ninguna cuenta
   const cuenta = estado === "RECHAZADA" ? { facturacionCuentaId: undefined, facturacionCuenta: undefined } : { facturacionCuentaId: factura.cuentaId, facturacionCuenta: factura.cuentaNombre };
+  if (factura.sourceType === "historica") {
+    const historica = ctx.db.normalizeId("legacy_orders", factura.sourceId);
+    if (historica && (await ctx.db.get(historica))) await ctx.db.patch(historica, { facturacionStatus, facturacionLabel, ...cuenta });
+    return;
+  }
   const id = factura.sourceType === "venta" ? ctx.db.normalizeId("sales", factura.sourceId) : ctx.db.normalizeId("work_orders", factura.sourceId);
   if (id && (await ctx.db.get(id))) await ctx.db.patch(id, { facturacionStatus, facturacionLabel, ...cuenta, updatedAt: Date.now() });
 }

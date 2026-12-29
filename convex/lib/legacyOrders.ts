@@ -37,6 +37,9 @@ const COLUMNS = {
 const CONTRACT = [48, 49, 50, 51, 52, 53, 54, 56];
 const CLOSED = ["listo", "entrega"];
 
+/** Las terminadas del sistema anterior: las únicas que se pueden facturar. */
+export const isReady = (status: string) => status.trim().toLowerCase() === "listo";
+
 const text = (value: unknown) => (value === null || value === undefined ? "" : String(value).trim());
 /** Acepta «1234.50», «1,234.50» y números. */
 const amount = (value: unknown) => (typeof value === "number" ? value : Number(text(value).replace(/,/g, "")) || 0);

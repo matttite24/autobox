@@ -8,6 +8,14 @@ import { es } from "date-fns/locale";
 import { api } from "@convex/_generated/api";
 import type { Doc, Id } from "@convex/_generated/dataModel";
 import * as money from "@convex/lib/money";
+import { legacyInvoiceLines } from "@convex/lib/legacyMigration";
+import { isReady } from "@convex/lib/legacyOrders";
+import { purchaseTotals } from "@convex/lib/purchaseTax";
+import { FacturarButton } from "@/components/facturacion/facturar-button";
+import { useOrg } from "@/components/providers/org-provider";
+import { usePeople } from "@/hooks/use-people";
+import { SearchSelect } from "@/components/ui/search-select";
+import { SelectField } from "@/components/ui/select-field";
 import { LegacyMigrateDrawer } from "@/components/ordenes/legacy-migrate-dialog";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 import { Badge } from "@/components/ui/badge";
@@ -81,19 +89,81 @@ function Replaced({ order }: { order: Order }) {
   );
 }
 
-/** Detalle de una orden del sistema anterior: solo lectura. */
+const METHODS = [
+  { value: "Efectivo", label: "Efectivo" },
+  { value: "Tarjeta", label: "Tarjeta" },
+  { value: "Transferencia", label: "Transferencia" },
+] as const;
+
+function Invoice({ order, onEditingClient }: { order: Order; onEditingClient: (editing: boolean) => void }) {
+  const { orgId } = useOrg();
+  const settings = useQuery(api.organizations.settings, { orgId: order.orgId });
+  const clients = usePeople(!order.clientId && orgId);
+  const setClient = useMutation(api.legacyOrders.setClient);
+  const [method, setMethod] = useState<(typeof METHODS)[number]["value"]>("Efectivo");
+  if (settings === undefined) return null;
+
+  const taxRate = settings?.taxRate ?? 15;
+  const { total } = purchaseTotals(legacyInvoiceLines(order.items, taxRate), taxRate);
+
+  const assign = async (clientId: string) => {
+    try {
+      await setClient({ id: order._id, clientId: clientId as Id<"clients"> });
+    } catch (error) {
+      toastManager.add({ type: "error", title: "No se pudo guardar", description: errorMessage(error, "Inténtalo de nuevo.") });
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-2">
+      <FacturarButton
+        key={order._id}
+        orgId={order.orgId}
+        sourceType="historica"
+        sourceId={order._id}
+        label={order.number}
+        canEmit
+        summary={[{ label: "Total con IVA", value: money.format(total) }]}
+        payments={[{ method, amount: total }]}
+        balance={0}
+        metodo={method}
+        onEditingClient={onEditingClient}
+        extra={
+          <div className="space-y-3">
+            <p className="rounded-lg bg-warning/10 px-3 py-2 text-xs text-warning-foreground">
+              Antes de emitir, confirma que no se facturó en el sistema anterior. Pagado según ese sistema: {money.format(order.paid)}.
+            </p>
+            {!order.clientId && (
+              <div className="space-y-1.5">
+                <p className="text-xs font-medium text-muted-foreground">Cliente (en la orden antigua: {order.customerName || "sin nombre"})</p>
+                <SearchSelect value="" onChange={assign} options={(clients ?? []).map((c) => ({ value: c._id, label: [c.name, c.documentId].filter(Boolean).join(" · ") }))} placeholder="Buscar cliente..." />
+              </div>
+            )}
+            <div className="space-y-1.5">
+              <p className="text-xs font-medium text-muted-foreground">Cómo se pagó</p>
+              <SelectField label="Cómo se pagó" value={method} options={[...METHODS]} onChange={setMethod} />
+            </div>
+          </div>
+        }
+      />
+    </div>
+  );
+}
+
+/** Detalle de una orden del sistema anterior: solo se factura, se convierte o se marca como reemplazada. */
 export function LegacyOrderSheet({ id, onClose }: { id: Id<"legacy_orders"> | null; onClose: () => void }) {
   // Se conserva la última mientras el panel anima su cierre
   const [shown, setShown] = useState(id);
   if (id && id !== shown) setShown(id);
   const [migrating, setMigrating] = useState(false);
+  const [editingClient, setEditingClient] = useState(false);
   const order = useQuery(api.legacyOrders.get, shown ? { id: shown } : "skip");
   const balance = order ? money.sub(order.total, order.paid) : 0;
 
   return (
     <>
       <Drawer position="right" open={id !== null && !migrating} onOpenChange={(open) => !open && onClose()}>
-        <DrawerPopup variant="straight" className="w-full sm:max-w-xl">
+        <DrawerPopup variant="straight" className={`w-full sm:max-w-xl ${editingClient ? "pointer-events-none !opacity-0" : ""}`}>
           <DrawerHeader className="shrink-0 border-b px-5 pt-6 pb-4 text-left">
             <div className="flex flex-wrap items-center gap-2">
               <DrawerTitle className="text-xl leading-tight">{order?.number ?? "Orden"}</DrawerTitle>
@@ -125,6 +195,7 @@ export function LegacyOrderSheet({ id, onClose }: { id: Id<"legacy_orders"> | nu
                 {!order.closed && order.replacedBy === undefined && (
                   <Button type="button" className="w-full" onClick={() => setMigrating(true)}>Convertir en orden actual</Button>
                 )}
+                {isReady(order.status) && order.replacedBy === undefined && <Invoice order={order} onEditingClient={setEditingClient} />}
                 <Replaced order={order} />
                 <Note title="Motivo de ingreso" text={order.reason} />
                 <Lines title="Servicios" items={order.items.filter((i) => i.kind === "service")} />

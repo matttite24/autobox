@@ -131,7 +131,7 @@ export default defineSchema({
 
   countelseg_invoices: defineTable({
     orgId: v.id("organizations"),
-    sourceType: v.union(v.literal("venta"), v.literal("orden")),
+    sourceType: v.union(v.literal("venta"), v.literal("orden"), v.literal("historica")),
     sourceId: v.string(),
     cuentaId: v.id("billing_config"),
     cuentaNombre: v.string(), // «Nombre · RUC» al emitir
@@ -233,6 +233,10 @@ export default defineSchema({
     contract: v.optional(v.string()),
     replacedBy: v.optional(v.number()), // número de la orden nueva que la continúa
     searchText: v.optional(v.string()), // Palabras sin repetir para el índice de búsqueda
+    facturacionStatus: v.optional(v.union(v.literal("pendiente"), v.literal("enviando"), v.literal("enviada"), v.literal("error"))),
+    facturacionLabel: v.optional(v.string()),
+    facturacionCuentaId: v.optional(v.id("billing_config")),
+    facturacionCuenta: v.optional(v.string()),
   })
     .searchIndex("search_text", { searchField: "searchText", filterFields: ["orgId"] })
     .index("by_org_number", ["orgId", "number"])

@@ -236,8 +236,9 @@ export const importBatch = mutation({
       }
       const current = await ctx.db.query("legacy_orders").withIndex("by_org_number", (q) => q.eq("orgId", orgId).eq("number", data.number)).first();
       if (current) {
-        const { replacedBy } = current;
-        await ctx.db.replace(current._id, { ...data, orgId, replacedBy, searchText: indexText(data) });
+        // Lo que se anotó en la app (reemplazo y factura) no viene en el archivo
+        const { replacedBy, facturacionStatus, facturacionLabel, facturacionCuentaId, facturacionCuenta } = current;
+        await ctx.db.replace(current._id, { ...data, orgId, replacedBy, facturacionStatus, facturacionLabel, facturacionCuentaId, facturacionCuenta, searchText: indexText(data) });
         changes.push({ date: current.date, closed: current.closed, by: -1 });
         updated += 1;
       } else {
@@ -273,12 +274,26 @@ export const removeBatch = mutation({
   args: { orgId: v.id("organizations") },
   handler: async (ctx, { orgId }) => {
     await requireOwner(ctx, orgId);
-    const orders = await ctx.db.query("legacy_orders").withIndex("by_org_number", (q) => q.eq("orgId", orgId)).take(300);
+    const orders = await ctx.db.query("legacy_orders").withIndex("by_org_number", (q) => q.eq("orgId", orgId))
+      // Las facturadas se conservan: al reimportarlas no se podrían volver a facturar por error
+      .filter((q) => q.and(q.neq(q.field("facturacionStatus"), "enviada"), q.neq(q.field("facturacionStatus"), "enviando")))
+      .take(300);
     for (const o of orders) {
       await ctx.db.delete(o._id);
       if (o.vehicleId && (await ctx.db.get(o.vehicleId))) await ctx.db.patch(o.vehicleId, { legacyVisit: undefined });
     }
     await updateLegacySummary(ctx, orgId, orders.map((o) => ({ date: o.date, closed: o.closed, by: -1 as const })));
     return orders.length;
+  },
+});
+
+/** Las históricas a veces no quedaron enlazadas con un cliente y hace falta para facturarlas. */
+export const setClient = mutation({
+  args: { id: v.id("legacy_orders"), clientId: v.id("clients") },
+  handler: async (ctx, { id, clientId }) => {
+    const { doc } = await requireDocAccess(ctx, "legacy_orders", id);
+    if ((await ctx.db.get(clientId))?.orgId !== doc.orgId) throw new ConvexError("El cliente no es de este taller.");
+    if (doc.facturacionStatus === "enviada" || doc.facturacionStatus === "enviando") throw new ConvexError("La orden ya está facturada.");
+    await ctx.db.patch(id, { clientId });
   },
 });

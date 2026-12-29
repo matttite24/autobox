@@ -18,7 +18,7 @@ import { toastManager } from "@/components/ui/toast";
 
 type Props = {
   orgId: Id<"organizations">;
-  sourceType: "orden" | "venta";
+  sourceType: "orden" | "venta" | "historica";
   sourceId: string;
   /** Nombre del documento, p. ej. «Venta #8». */
   label: string;
@@ -31,9 +31,12 @@ type Props = {
   creditDue?: number;
   /** El panel que contiene este botón se aparta mientras se edita al cliente. */
   onEditingClient: (editing: boolean) => void;
+  /** Para documentos sin cobros registrados: la forma de pago elegida y los controles para elegirla. */
+  metodo?: "Efectivo" | "Tarjeta" | "Transferencia";
+  extra?: React.ReactNode;
 };
 
-export function FacturarButton({ orgId, sourceType, sourceId, label, summary, canEmit, payments, balance, creditDue, onEditingClient }: Props) {
+export function FacturarButton({ orgId, sourceType, sourceId, label, summary, canEmit, payments, balance, creditDue, onEditingClient, metodo, extra }: Props) {
   const config = useQuery(api.countelseg.publico.cuentas, { orgId });
   const factura = useQuery(api.countelseg.publico.deDocumento, { orgId, sourceId });
   const notas = useQuery(api.countelseg.notas.deFactura, factura ? { invoiceId: factura._id } : "skip");
@@ -68,7 +71,7 @@ export function FacturarButton({ orgId, sourceType, sourceId, label, summary, ca
     if (!cuenta) return;
     setSending(true);
     try {
-      await emitir({ sourceType, sourceId, cuentaId: cuenta._id });
+      await emitir({ sourceType, sourceId, cuentaId: cuenta._id, metodo });
     } catch (error) {
       toastManager.add({ type: "error", title: "No se pudo facturar", description: errorMessage(error, "Inténtalo de nuevo.") });
     } finally {
@@ -120,6 +123,7 @@ export function FacturarButton({ orgId, sourceType, sourceId, label, summary, ca
                 ))}
               </dl>
             )}
+            {canIssue && extra}
             {canIssue && (
               <section aria-label="Forma de pago" className="space-y-1 rounded-lg border px-3 py-2">
                 <p className="text-xs font-medium text-muted-foreground">Forma de pago</p>
