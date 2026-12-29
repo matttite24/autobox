@@ -759,13 +759,22 @@ export const changeItems = mutation({
     const { doc: order } = await requireDocAccess(ctx, "work_orders", args.id);
     if (invoiced(order)) throw new ConvexError("La orden ya tiene factura: no se pueden cambiar sus ítems.");
     if (order.status === "Cancelada") throw new ConvexError("La orden está anulada.");
-    if (order.status === "Completada") throw new ConvexError("La orden está completada: devuélvela al tablero para cambiar sus ítems.");
+    // Completada y sin facturar todavía se puede corregir el texto de una línea: no mueve stock ni dinero
+    const textOnly = args.change.op === "update" && Object.keys(args.change).every((key) => ["op", "id", "description"].includes(key));
+    if (order.status === "Completada" && !textOnly) throw new ConvexError("La orden está completada: devuélvela al tablero para cambiar sus ítems.");
 
     if ((args.change.op === "add" && args.change.item.vat) || (args.change.op === "update" && args.change.vat)) {
       throw new ConvexError("El IVA por ítem solo se elige en las ventas.");
     }
     const prev = (order.items ?? []) as Line[];
     const items = applyItemChange(prev, args.change);
+    if (order.status === "Completada") {
+      // Solo cambia el texto: el resto de la línea queda como estaba
+      const renamed = prev.map((item, i) => ({ ...item, description: items[i].description }));
+      await ctx.db.patch(args.id, { items: renamed, updatedAt: Date.now() });
+      await logOrder(ctx, order, itemChanges(prev, renamed));
+      return;
+    }
     const added = items.find((item) => item.inventoryId && !prev.some((other) => other.inventoryId === item.inventoryId));
     if (added?.inventoryId) {
       const product = await ctx.db.get(added.inventoryId);

@@ -61,3 +61,16 @@ test("las cotizaciones no avisan como órdenes sin iniciar y la caja cerrada cue
   expect(notices.filter((n) => n.kind === "orden_sin_iniciar").map((n) => n.description)).toEqual([expect.stringContaining("#2")]);
   expect((await as.query(api.onboarding.getStatus, { orgId: ids.orgId })).hasCashSession).toBe(true);
 });
+
+test("una orden completada sin facturar solo deja cambiar el texto de una línea", async () => {
+  const { t, ids, as } = await workshop();
+  const item = { id: "a", type: "labor" as const, description: "Trabajo", quantity: 1, unitPrice: 100, total: 100 };
+  const id = await t.run((ctx) => ctx.db.insert("work_orders", { orgId: ids.orgId, clientId: ids.clientId, status: "Completada", items: [item], createdAt: 0, updatedAt: 0 }));
+  const change = (extra: { description?: string; quantity?: number }) => as.mutation(api.work_orders.changeItems, { id, change: { op: "update", id: "a", ...extra } });
+
+  await change({ description: "Cambio de caja" });
+  expect((await t.run((ctx) => ctx.db.get(id)))!.items).toEqual([{ ...item, description: "Cambio de caja" }]);
+  await expect(change({ description: "Otro", quantity: 2 })).rejects.toThrow("completada");
+  await t.run((ctx) => ctx.db.patch(id, { facturacionStatus: "enviada" }));
+  await expect(change({ description: "Otro" })).rejects.toThrow("factura");
+});

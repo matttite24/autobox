@@ -49,7 +49,7 @@ import { FinancialSummaryFooter } from "@/components/ui/financial-summary-footer
 import { toastManager } from "@/components/ui/toast";
 import { FacturarButton } from "@/components/facturacion/facturar-button";
 import { PrintTemplateButton } from "@/components/documentos/print-template-button";
-import { AlertCircleIcon, CloseIcon, MoreHorizontalIcon, TrashIcon, SaveIcon, StickyNoteIcon, EditIcon, PencilIcon, PlusIcon, UserIcon, UserSettingsIcon, UndoIcon } from "@/components/icons";
+import { AlertCircleIcon, CloseIcon, MoreHorizontalIcon, TrashIcon, SaveIcon, StickyNoteIcon, EditIcon, PencilIcon, PlusIcon, ArrowLeftRightIcon, UserIcon, UserSettingsIcon, UndoIcon } from "@/components/icons";
 import { InsetPanel } from "@/components/ordenes/inset-panel";
 import { ORDER_STATUS_ACCENT, ORDER_STATUS_ACTION } from "@/components/ordenes/order-status-badge";
 import { OrderStatusProgress } from "./order-status-progress";
@@ -533,7 +533,8 @@ export function OrderDetailsDrawer({
                           const product = item.inventoryId ? products.get(item.inventoryId) : undefined;
                           const name = product?.name.trim();
                           const detail = product?.description?.trim();
-                          const other = !itemsLocked && name && detail && name !== detail ? (item.description === name ? detail : name) : undefined;
+                          // Cambiar el texto también sirve en una completada que aún no se factura
+                          const other = order.status !== "Cancelada" && !hasInvoice && name && detail && name !== detail ? (item.description === name ? detail : name) : undefined;
                           return (
                             <>
                               {shortage && (
@@ -542,10 +543,10 @@ export function OrderDetailsDrawer({
                                 </Badge>
                               )}
                               {product && (
-                                <span className="flex basis-full flex-wrap items-center gap-x-3">
+                                <span className="inline-flex items-center gap-1">
                                   <button
                                     type="button"
-                                    className="rounded-sm py-1 text-left font-mono text-xs font-normal text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                    className="rounded-sm text-left font-mono text-xs font-normal text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                                     aria-label={`Ver ficha de ${item.description}`}
                                     onClick={(event) => {
                                       // La fila abre el editor; el código solo la ficha
@@ -560,15 +561,17 @@ export function OrderDetailsDrawer({
                                     <Button
                                       type="button"
                                       variant="ghost"
-                                      size="xs"
-                                      className="font-normal text-muted-foreground"
-                                      title={other}
+                                      size="icon-xs"
+                                      // Sin alto propio: la fila no crece por el botón
+                                      className="-my-1 text-muted-foreground"
+                                      aria-label={other === name ? `Usar el nombre: ${other}` : `Usar la descripción: ${other}`}
+                                      title={other === name ? `Usar el nombre: ${other}` : `Usar la descripción: ${other}`}
                                       onClick={(event) => {
                                         event.stopPropagation();
                                         void handleLineText(item.id, other);
                                       }}
                                     >
-                                      {other === name ? "Usar nombre" : "Usar descripción"}
+                                      <ArrowLeftRightIcon />
                                     </Button>
                                   )}
                                 </span>
