@@ -227,7 +227,7 @@ export const services = internalQuery({
       .filter((s) => matches(s.name, s.description))
       .sort((a, b) => a.name.localeCompare(b.name, "es"));
     return paged(
-      rows.map((s) => ({ servicio: s.name, descripcion: clip(s.description, 200), cobro: s.billingType === "hour" ? "por hora" : "por unidad", precioSinIva: s.salePrice, costo: s.costPrice })),
+      rows.map((s) => ({ id: s._id as string, servicio: s.name, descripcion: clip(s.description, 200), cobro: s.billingType === "hour" ? "por hora" : "por unidad", precioSinIva: s.salePrice, costo: s.costPrice })),
       args.page,
       50,
     );

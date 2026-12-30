@@ -2,7 +2,7 @@
  * Lo que puede hacer el asistente, contado a la persona. Alimenta la guía de Ajustes → Claude y el registro de
  * consultas. Al añadir o cambiar una herramienta en `mcp.ts`: actualizarla aquí y subir `MCP_VERSION`.
  */
-export const MCP_VERSION = "0.3.0";
+export const MCP_VERSION = "0.4.0";
 export const MCP_UPDATED = "30/12/2026";
 
 type Tool = { name: string; can: string; example: string; log: string };
@@ -17,6 +17,9 @@ export const MCP_GUIDE: { group: string; tools: Tool[] }[] = [
       { name: "agendar_cita", can: "Agendar una cita", example: "Agenda a Ana el viernes a las 10", log: "Agendó una cita" },
       { name: "crear_orden", can: "Abrir una orden en Recepción", example: "Abre una orden para el Aveo de Ana: ruido al frenar", log: "Creó una orden" },
       { name: "crear_cotizacion", can: "Abrir una cotización, sin precios", example: "Cotiza cambio de pastillas para Ana", log: "Creó una cotización" },
+      { name: "agregar_a_orden", can: "Añadir repuestos, servicios y mano de obra", example: "Agrega 2 pastillas y el cambio de aceite a la ORD-0012", log: "Agregó a una orden" },
+      { name: "asignar_orden", can: "Poner técnico y fecha de entrega", example: "Asigna la ORD-0012 a Carlos para el viernes", log: "Asignó una orden" },
+      { name: "cambiar_estado_orden", can: "Mover una orden en el tablero", example: "Pasa la ORD-0012 a en reparación", log: "Cambió el estado de una orden" },
     ],
   },
   {

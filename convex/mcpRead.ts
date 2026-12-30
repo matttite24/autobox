@@ -270,7 +270,7 @@ export const search = internalQuery({
       },
       ordenes: await Promise.all([...orders.values()].slice(0, 15).map((o) => orderSummary(o, w, read))),
       ordenesHistoricas: legacy.map(legacySummary),
-      productos: products.map((i) => ({ producto: i.name, codigo: i.sku ?? i.code, existencias: i.quantity, precioSinIva: i.salePrice })),
+      productos: products.map((i) => ({ id: i._id as string, producto: i.name, codigo: i.sku ?? i.code, existencias: i.quantity, precioSinIva: i.salePrice })),
     };
   },
 });

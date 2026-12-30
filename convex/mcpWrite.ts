@@ -1,6 +1,6 @@
 /**
  * Lo que el asistente puede crear y cambiar. Cada operación usa las mismas funciones que la app, parte del taller
- * de la conexión y queda registrada. Nada aquí mueve dinero ni stock.
+ * de la conexión y queda registrada. Nada aquí mueve dinero; el stock solo cambia como lo haría la orden en la app.
  */
 import { ConvexError, v } from "convex/values";
 import { internalMutation, type MutationCtx } from "./_generated/server";
@@ -8,12 +8,13 @@ import type { Id, TableNames } from "./_generated/dataModel";
 import { saveAppointment } from "./appointments";
 import { assertValidPerson, insertPerson } from "./clients";
 import { normalizeSearch } from "./lib/searchText";
+import { STATUS_NAMES } from "./lib/orderLog";
 import { hasRole } from "./lib/roles";
 import { connectionWorkshop, NO_WORKSHOP } from "./mcpAccess";
 import { limiter } from "./mcpLog";
-import { orderCode, peopleOf, vehicleName } from "./mcpRead";
+import { orderCode, peopleOf, totals, vehicleName } from "./mcpRead";
 import { insertVehicle, patchVehicle } from "./vehicles";
-import { insertOrder, insertQuote } from "./work_orders";
+import { assignOrder, changeOrderItems, changeStatus, insertOrder, insertQuote } from "./work_orders";
 
 const who = { userId: v.id("users"), clientId: v.optional(v.string()) };
 /** Una petición idéntica dentro de este plazo es un reintento. */
@@ -34,6 +35,8 @@ async function write(
   args: object,
   once: boolean,
   run: (session: Session) => Promise<Result>,
+  /** La persona pidió repetir a propósito algo recién hecho. */
+  again?: boolean,
 ): Promise<Result> {
   const workshop = await connectionWorkshop(ctx, who.userId, who.clientId);
   if (!workshop) throw new ConvexError(NO_WORKSHOP);
@@ -45,8 +48,8 @@ async function write(
   const previous = once
     ? await ctx.db.query("mcpRequests").withIndex("by_connection_and_key", (q) => q.eq("userId", who.userId).eq("clientId", clientId).eq("key", key)).unique()
     : null;
-  if (previous && Date.now() - previous.at < RETRY_WINDOW) {
-    return { ...(JSON.parse(previous.result) as Result), aviso: "Ya estaba hecho: no se creó otra vez." };
+  if (previous && !again && Date.now() - previous.at < RETRY_WINDOW) {
+    return { ...(JSON.parse(previous.result) as Result), aviso: "Ya estaba hecho: no se repitió." };
   }
 
   const result = await run({ orgId: workshop.orgId, userId: who.userId });
@@ -297,6 +300,120 @@ export const createQuote = internalMutation({
         session.userId,
       );
       const quote = (await ctx.db.get(id))!;
-      return { hecho: true, id, orden: orderCode(quote), cliente: person.name, nota: "Sin trabajos ni precios: se añaden en la app." };
+      return { hecho: true, id, orden: orderCode(quote), cliente: person.name, nota: "Sin trabajos ni precios todavía: se añaden con agregar_a_orden." };
+    }),
+});
+
+/** La orden o cotización del taller, por id o por número (ORD-0012, COT-0003). */
+async function findOrder(ctx: Ctx, orgId: Id<"organizations">, ref: string) {
+  const number = /^(?:ORD|COT)?[\s-]*0*(\d{1,7})$/i.exec(ref.trim())?.[1];
+  if (!number) return own(ctx, "work_orders", ref, orgId, "La orden");
+  const order = await ctx.db.query("work_orders").withIndex("by_org_number", (q) => q.eq("orgId", orgId).eq("number", Number(number))).first();
+  if (!order) throw new ConvexError(`La orden ${ref} no existe en este taller.`);
+  return order;
+}
+
+/** Cómo quedó la orden, para contarlo. */
+async function orderAfter(ctx: Ctx, orgId: Id<"organizations">, id: Id<"work_orders">) {
+  const order = (await ctx.db.get(id))!;
+  const settings = await ctx.db.query("organization_settings").withIndex("by_org", (q) => q.eq("orgId", orgId)).first();
+  return { id, orden: orderCode(order), estado: STATUS_NAMES[order.status], ...totals(order, { orgId, name: "", settings }) };
+}
+
+/** Estados en los que los repuestos de la orden ya salieron del almacén. */
+const TAKES_STOCK = new Set(["En Progreso", "Listo", "Entregado", "Completada"]);
+
+export const addItems = internalMutation({
+  args: {
+    ...who,
+    order: v.string(),
+    items: v.array(
+      v.object({
+        productId: v.optional(v.string()),
+        serviceId: v.optional(v.string()),
+        description: v.optional(v.string()),
+        quantity: v.number(),
+        price: v.optional(v.number()),
+      }),
+    ),
+    again: v.optional(v.boolean()),
+  },
+  handler: async (ctx, { userId, clientId, again, ...data }) =>
+    write(ctx, { userId, clientId }, "agregar_a_orden", data, true, async (session) => {
+      const { orgId } = session;
+      const found = await findOrder(ctx, orgId, data.order);
+      if (!data.items.length || data.items.length > 30) throw new ConvexError("Indica de 1 a 30 líneas.");
+      const added: string[] = [];
+      // Todo o nada: si una línea falla (p. ej. sin stock), la transacción no guarda ninguna
+      for (const item of data.items) {
+        if ([item.productId, item.serviceId, item.description?.trim()].filter(Boolean).length === 0) throw new ConvexError("Cada línea necesita un producto, un servicio o una descripción.");
+        if (item.productId && item.serviceId) throw new ConvexError("Una línea es un producto o un servicio, no ambos.");
+        const product = item.productId ? await own(ctx, "inventory", item.productId, orgId, "El producto") : null;
+        const service = item.serviceId ? await own(ctx, "services", item.serviceId, orgId, "El servicio") : null;
+        const unitPrice = item.price ?? product?.salePrice ?? service?.salePrice;
+        if (unitPrice === undefined) throw new ConvexError(`Falta el precio sin IVA de «${item.description}».`);
+        const description = text(item.description) ?? (product ? (text(product.description) ?? product.name) : service!.name);
+        await changeOrderItems(
+          ctx,
+          (await ctx.db.get(found._id))!,
+          {
+            id: found._id,
+            change: {
+              op: "add",
+              merge: Boolean(product || service),
+              item: {
+                id: crypto.randomUUID(),
+                type: product ? "part" : service ? "service" : "labor",
+                description,
+                quantity: item.quantity,
+                unitPrice,
+                inventoryId: product?._id,
+              },
+            },
+          },
+          session.userId,
+        );
+        added.push(`${item.quantity} × ${description}`);
+      }
+      const after = await orderAfter(ctx, orgId, found._id);
+      return { hecho: true, ...after, agregado: added, descontoStock: TAKES_STOCK.has(found.status) && data.items.some((i) => i.productId) };
+    }, again),
+});
+
+export const assign = internalMutation({
+  args: { ...who, order: v.string(), technicianId: v.optional(v.string()), delivery: v.optional(v.number()) },
+  handler: async (ctx, { userId, clientId, ...data }) =>
+    write(ctx, { userId, clientId }, "asignar_orden", {}, false, async (session) => {
+      const order = await findOrder(ctx, session.orgId, data.order);
+      const technician = data.technicianId ? await own(ctx, "clients", data.technicianId, session.orgId, "El técnico") : null;
+      if (technician && !hasRole(technician, "Trabajador")) throw new ConvexError(`${technician.name} no es un trabajador del taller.`);
+      if (!technician && data.delivery === undefined) throw new ConvexError("Indica el técnico o la fecha de entrega.");
+      await assignOrder(ctx, order, { id: order._id, assignedWorkerId: technician?._id, estimatedDeliveryDate: data.delivery }, session.userId);
+      return { hecho: true, id: order._id, orden: orderCode(order), tecnico: technician?.name, entrega: data.delivery === undefined ? undefined : new Date(data.delivery).toISOString().slice(0, 10) };
+    }),
+});
+
+export const setStatus = internalMutation({
+  args: {
+    ...who,
+    order: v.string(),
+    status: v.union(v.literal("Pendiente"), v.literal("En Progreso"), v.literal("Listo"), v.literal("Entregado"), v.literal("Completada")),
+  },
+  handler: async (ctx, { userId, clientId, ...data }) =>
+    write(ctx, { userId, clientId }, "cambiar_estado_orden", {}, false, async (session) => {
+      const order = await findOrder(ctx, session.orgId, data.order);
+      if (order.status === data.status) return { hecho: false, motivo: `La orden ya está en ${STATUS_NAMES[order.status]}.` };
+      // Reabrir borra el crédito y cambia el cierre: se decide en la app
+      if (order.status === "Completada") throw new ConvexError("La orden está completada: devuélvela al tablero desde la app.");
+      await changeStatus(ctx, order, { id: order._id, status: data.status }, session.userId);
+      const took = !TAKES_STOCK.has(order.status) && TAKES_STOCK.has(data.status);
+      const returned = TAKES_STOCK.has(order.status) && !TAKES_STOCK.has(data.status);
+      const parts = (order.items ?? []).some((i) => i.inventoryId);
+      return {
+        hecho: true,
+        ...(await orderAfter(ctx, session.orgId, order._id)),
+        antes: STATUS_NAMES[order.status],
+        stock: parts && took ? "Se descontaron los repuestos." : parts && returned ? "Se devolvieron los repuestos al almacén." : undefined,
+      };
     }),
 });

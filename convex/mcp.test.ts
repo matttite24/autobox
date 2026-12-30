@@ -377,4 +377,58 @@ describe("asistente (MCP)", () => {
     expect(await call(s.t, accessToken, "crear_cliente", { nombre: "No" })).toBeUndefined();
     expect(await s.t.run((ctx) => ctx.db.query("clients").collect())).toHaveLength(0);
   });
+
+  test("agrega a la orden, asigna y cambia de estado moviendo el stock como la app", async () => {
+    const s = await setup();
+    const data = await s.t.run(async (ctx) => {
+      const clientId = await ctx.db.insert("clients", { orgId: s.orgId, name: "Ana" });
+      const workerId = await ctx.db.insert("clients", { orgId: s.orgId, name: "Carlos", roles: ["Trabajador"] });
+      const vehicleId = await ctx.db.insert("vehicles", { orgId: s.orgId, clientId, plate: "PCL-1791", make: "Kia", model: "Rio" });
+      await ctx.db.insert("work_orders", { orgId: s.orgId, clientId, vehicleId, number: 1, status: "Pendiente", symptoms: "Ruido", taxRate: 15, createdAt: Date.now(), updatedAt: Date.now() });
+      const product = async (orgId: typeof s.orgId) => {
+        const categoryId = await ctx.db.insert("categories", { orgId, name: "c" });
+        return ctx.db.insert("inventory", { orgId, name: "Pastillas", code: "P1", categoryId, quantity: 3, salePrice: 20, status: "Activo", createdAt: 0, updatedAt: 0, searchText: "pastillas" });
+      };
+      return { workerId, clientId, productId: await product(s.orgId), theirs: await product(s.otherOrgId) };
+    });
+    const accessToken = await connect(s);
+    const ask = async (name: string, args: Record<string, unknown>) => {
+      const result = await call(s.t, accessToken, name, args);
+      const raw = result.content[0].text as string;
+      return { error: result.isError === true, raw, data: result.isError ? null : JSON.parse(raw) };
+    };
+    const stock = () => s.t.run(async (ctx) => (await ctx.db.get(data.productId))!.quantity);
+    const items = () => s.t.run(async (ctx) => (await ctx.db.query("work_orders").collect())[0].items ?? []);
+
+    // En Recepción no toca el almacén; el reintento no suma otra vez
+    const line = { orden: "ORD-0001", lineas: [{ producto_id: data.productId, cantidad: 2 }, { descripcion: "Cambio", cantidad: 1, precio: 10 }] };
+    const added = await ask("agregar_a_orden", line);
+    expect(added.data, added.raw).toMatchObject({ hecho: true, total: 57.5, descontoStock: false });
+    await ask("agregar_a_orden", line);
+    expect((await items()).map((i) => i.quantity)).toEqual([2, 1]);
+    expect(await stock()).toBe(3);
+
+    const moved = await ask("cambiar_estado_orden", { orden: "1", estado: "en_reparacion" });
+    expect(moved.data, moved.raw).toMatchObject({ estado: "En reparación", stock: "Se descontaron los repuestos." });
+    expect(await stock()).toBe(1);
+
+    // Sin stock no se guarda ninguna línea
+    const short = await ask("agregar_a_orden", { orden: "ORD-0001", lineas: [{ descripcion: "Otra", cantidad: 1, precio: 5 }, { producto_id: data.productId, cantidad: 5 }] });
+    expect(short.raw).toContain("Stock insuficiente");
+    expect(await items()).toHaveLength(2);
+    expect(await stock()).toBe(1);
+
+    const assigned = await ask("asignar_orden", { orden: "ORD-0001", tecnico_id: data.workerId, entrega_estimada: "2099-01-05" });
+    expect(assigned.data, assigned.raw).toMatchObject({ tecnico: "Carlos", entrega: "2099-01-05" });
+    expect((await ask("asignar_orden", { orden: "ORD-0001", tecnico_id: data.clientId })).raw).toContain("no es un trabajador");
+
+    expect((await ask("cambiar_estado_orden", { orden: "ORD-0001", estado: "completada" })).raw).toContain("saldo pendiente");
+    await ask("cambiar_estado_orden", { orden: "ORD-0001", estado: "recepcion" });
+    expect(await stock()).toBe(3);
+
+    expect((await ask("agregar_a_orden", { orden: "ORD-0001", lineas: [{ producto_id: data.theirs, cantidad: 1 }] })).raw).toContain("no existe en este taller");
+    expect((await ask("cambiar_estado_orden", { orden: "ORD-0099", estado: "terminado" })).error).toBe(true);
+    const events = await s.t.run((ctx) => ctx.db.query("work_order_events").collect());
+    expect(events.every((e) => e.userId === s.ownerId)).toBe(true);
+  });
 });

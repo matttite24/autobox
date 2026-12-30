@@ -67,7 +67,7 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
   deviceFlow: false,
   scopes: {
     "taller:leer": "Consultar los datos del taller",
-    "taller:escribir": "Crear clientes, vehículos, citas, órdenes y cotizaciones, y completar sus datos",
+    "taller:escribir": "Crear clientes, vehículos, citas, órdenes y cotizaciones, completar sus datos y trabajar las órdenes",
   },
   tools: {
     mi_taller: tool({
@@ -456,7 +456,7 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
     }),
     crear_cotizacion: tool({
       title: "Crear cotización",
-      description: "Abre una cotización para un cliente (o para el propietario de un vehículo) con lo que pide. Queda sin trabajos ni precios, que se añaden en la app.",
+      description: "Abre una cotización para un cliente (o para el propietario de un vehículo) con lo que pide. Los trabajos y precios se añaden con agregar_a_orden.",
       args: { motivos: v.array(v.string()), cliente_id: text, vehiculo_id: text, kilometraje: number },
       ...create,
       handler: async (ctx, args, user): Promise<unknown> =>
@@ -467,6 +467,46 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
           vehicleId: args.vehiculo_id,
           mileage: args.kilometraje,
         }),
+    }),
+    agregar_a_orden: tool({
+      title: "Agregar a una orden",
+      description:
+        "Añade repuestos, servicios o mano de obra a una orden o cotización (número o id). Usa producto_id (de buscar o ver_almacen) o servicio_id (de ver_servicios); si no está en el catálogo, descripcion y precio. Los precios son unitarios sin IVA; sin precio usa el del catálogo. Si la orden ya está en reparación o después, los repuestos salen del almacén. Se guardan todas las líneas o ninguna. Confirma antes las líneas y precios.",
+      args: {
+        orden: v.string(),
+        lineas: v.array(v.object({ producto_id: text, servicio_id: text, descripcion: text, cantidad: v.number(), precio: number })),
+        repetir: v.optional(v.boolean()),
+      },
+      ...change,
+      handler: async (ctx, args, user): Promise<unknown> =>
+        ctx.runMutation(internal.mcpWrite.addItems, {
+          ...who(user),
+          order: args.orden,
+          again: args.repetir,
+          items: args.lineas.map((l) => ({ productId: l.producto_id, serviceId: l.servicio_id, description: l.descripcion, quantity: l.cantidad, price: l.precio })),
+        }),
+    }),
+    asignar_orden: tool({
+      title: "Asignar orden",
+      description: "Asigna el técnico (id de listar_personas con rol Trabajador) o la fecha estimada de entrega (aaaa-mm-dd) de una orden.",
+      args: { orden: v.string(), tecnico_id: text, entrega_estimada: text },
+      ...change,
+      handler: async (ctx, args, user): Promise<unknown> =>
+        ctx.runMutation(internal.mcpWrite.assign, { ...who(user), order: args.orden, technicianId: args.tecnico_id, delivery: dayStart(args.entrega_estimada) }),
+    }),
+    cambiar_estado_orden: tool({
+      title: "Cambiar estado de una orden",
+      description:
+        "Mueve una orden en el tablero. Al pasar a en_reparacion o después se descuentan los repuestos del almacén; al volver a recepcion se devuelven. «completada» exige que no tenga saldo. No anula ni reabre órdenes. Confirma antes con la persona.",
+      args: {
+        orden: v.string(),
+        estado: v.union(v.literal("recepcion"), v.literal("en_reparacion"), v.literal("terminado"), v.literal("entregado"), v.literal("completada")),
+      },
+      ...change,
+      handler: async (ctx, args, user): Promise<unknown> => {
+        const status = ({ recepcion: "Pendiente", en_reparacion: "En Progreso", terminado: "Listo", entregado: "Entregado", completada: "Completada" } as const)[args.estado];
+        return ctx.runMutation(internal.mcpWrite.setStatus, { ...who(user), order: args.orden, status });
+      },
     }),
   },
 });

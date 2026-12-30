@@ -459,102 +459,105 @@ export const create = mutation({
   },
 });
 
+const changeStatusArgs = {
+  id: v.id("work_orders"),
+  status: v.union(
+    v.literal("Pendiente"),
+    v.literal("En Progreso"),
+    v.literal("Listo"),
+    v.literal("Entregado"),
+    v.literal("Completada"),
+    v.literal("Cancelada")
+  ),
+  assignedWorkerId: v.optional(v.id("clients")),
+  estimatedDeliveryDate: v.optional(v.number()),
+  /** Cerrar con saldo pendiente, o cambiar el vencimiento de una orden ya a crédito. */
+  credit: v.optional(v.object({ dueDate: v.number(), note: v.optional(v.string()) })),
+};
+
+/** Cambia el estado, con su efecto en stock y crédito. La usan la app y el asistente (`by` es quien lo pide desde el asistente). */
+export async function changeStatus(ctx: MutationCtx, order: Doc<"work_orders">, args: ObjectType<typeof changeStatusArgs>, by?: Id<"users">) {
+  if (order.status === "Cancelada" && args.status !== "Cancelada") throw new ConvexError("La orden está anulada: no se puede reactivar.");
+  if (order.kind === "cotizacion" && args.status !== "Pendiente" && args.status !== "Cancelada") {
+    throw new ConvexError("Convierte la cotización en orden antes de avanzarla.");
+  }
+  const wasActive = isStockActive(order.status);
+  const willBeActive = isStockActive(args.status);
+  const reopening = order.status === "Completada" && args.status !== "Completada" && args.status !== "Cancelada";
+  if (reopening && (order.facturacionStatus === "enviada" || order.facturacionStatus === "enviando")) {
+    throw new ConvexError("No se puede devolver al tablero una orden facturada.");
+  }
+  const items = (order.items ?? []) as StockItem[];
+
+  let credit: Doc<"work_orders">["credit"];
+  let creditLog: string | undefined;
+  if (args.status === "Completada") {
+    const { balance } = await getOrderTotals(ctx, order, order.items ?? [], order.payments ?? []);
+    const owes = money.compare(balance, 0) > 0;
+    const current = order.status === "Completada" ? order.credit : undefined;
+    if (args.credit) {
+      if (!owes) throw new ConvexError("La orden no tiene saldo pendiente: no necesita crédito.");
+      if (!Number.isFinite(args.credit.dueDate) || ecuadorDayStart(args.credit.dueDate) < ecuadorDayStart(Date.now())) {
+        throw new ConvexError("La fecha límite del crédito no puede ser anterior a hoy.");
+      }
+      const dueDate = ecuadorDayStart(args.credit.dueDate);
+      credit = {
+        dueDate,
+        grantedAt: current?.grantedAt ?? Date.now(),
+        grantedBy: current?.grantedBy ?? (await getAuthUserId(ctx)) ?? undefined,
+        note: args.credit.note?.trim() || undefined,
+      };
+      creditLog = current
+        ? `Crédito: nuevo vencimiento ${creditDay(dueDate)}`
+        : `Cerrada a crédito: ${money.format(balance)} hasta el ${creditDay(dueDate)}`;
+    } else if (current) {
+      credit = current;
+    } else if (owes) {
+      throw new ConvexError(`No se puede cerrar la orden: saldo pendiente de ${money.format(balance)}. Cóbralo o ciérrala a crédito.`);
+    }
+  }
+
+  if (!wasActive && willBeActive) {
+    await checkStock(ctx, order.orgId, [], items);
+    await applyStockDelta(ctx, [], items, orderOrigin(order));
+  } else if (wasActive && !willBeActive) {
+    await applyStockDelta(ctx, items, [], orderOrigin(order));
+  }
+
+  const patch: Partial<Doc<"work_orders">> = { status: args.status, updatedAt: Date.now() };
+  if (args.status !== order.status) patch.statusChangedAt = patch.updatedAt;
+  // El día del ingreso no se mueve al cobrar, editar, cerrar o devolver al tablero después
+  const delivered = (status: string) => status === "Entregado" || status === "Completada";
+  if (!order.completedAt && (delivered(order.status) || delivered(args.status))) {
+    patch.completedAt = delivered(order.status) ? (order.statusChangedAt ?? order.updatedAt) : patch.updatedAt;
+  }
+  // Al devolverla al tablero o anularla, el crédito deja de existir
+  if (credit || order.credit) patch.credit = credit;
+  if (args.assignedWorkerId !== undefined) patch.assignedWorkerId = args.assignedWorkerId;
+  if (args.estimatedDeliveryDate !== undefined) patch.estimatedDeliveryDate = args.estimatedDeliveryDate;
+
+  await ctx.db.patch(order._id, patch);
+  const pending: LogEntry[] = [];
+  if (args.status === "Cancelada" && order.status !== "Cancelada") {
+    const paid = money.sum((order.payments ?? []).map((payment) => payment.amount));
+    if (money.compare(paid, 0) > 0) {
+      pending.push({ kind: "dato", text: `Anulada con cobros por ${money.format(paid)}: registra la devolución en Caja o Bancos` });
+    }
+    if (order.facturacionStatus === "enviada" || order.facturacionStatus === "enviando") {
+      pending.push({ kind: "dato", text: "Anulada estando facturada: falta anular la factura en el SRI o emitir una nota de crédito" });
+    }
+  }
+  await logOrder(ctx, order, [
+    ...(args.status !== order.status ? [{ kind: "estado" as const, text: `Estado: ${STATUS_NAMES[order.status]} → ${STATUS_NAMES[args.status]}` }] : []),
+    ...(creditLog ? [{ kind: "dato" as const, text: creditLog }] : []),
+    ...(await assignmentChanges(ctx, order, args)),
+    ...pending,
+  ], by);
+}
+
 export const updateStatus = mutation({
-  args: {
-    id: v.id("work_orders"),
-    status: v.union(
-      v.literal("Pendiente"),
-      v.literal("En Progreso"),
-      v.literal("Listo"),
-      v.literal("Entregado"),
-      v.literal("Completada"),
-      v.literal("Cancelada")
-    ),
-    assignedWorkerId: v.optional(v.id("clients")),
-    estimatedDeliveryDate: v.optional(v.number()),
-    /** Cerrar con saldo pendiente, o cambiar el vencimiento de una orden ya a crédito. */
-    credit: v.optional(v.object({ dueDate: v.number(), note: v.optional(v.string()) })),
-  },
-  handler: async (ctx, args) => {
-    const { doc: order } = await requireDocAccess(ctx, "work_orders", args.id);
-    if (!order) throw new ConvexError("Orden no encontrada");
-    if (order.status === "Cancelada" && args.status !== "Cancelada") throw new ConvexError("La orden está anulada: no se puede reactivar.");
-    if (order.kind === "cotizacion" && args.status !== "Pendiente" && args.status !== "Cancelada") {
-      throw new ConvexError("Convierte la cotización en orden antes de avanzarla.");
-    }
-    const wasActive = isStockActive(order.status);
-    const willBeActive = isStockActive(args.status);
-    const reopening = order.status === "Completada" && args.status !== "Completada" && args.status !== "Cancelada";
-    if (reopening && (order.facturacionStatus === "enviada" || order.facturacionStatus === "enviando")) {
-      throw new ConvexError("No se puede devolver al tablero una orden facturada.");
-    }
-    const items = (order.items ?? []) as StockItem[];
-
-    let credit: Doc<"work_orders">["credit"];
-    let creditLog: string | undefined;
-    if (args.status === "Completada") {
-      const { balance } = await getOrderTotals(ctx, order, order.items ?? [], order.payments ?? []);
-      const owes = money.compare(balance, 0) > 0;
-      const current = order.status === "Completada" ? order.credit : undefined;
-      if (args.credit) {
-        if (!owes) throw new ConvexError("La orden no tiene saldo pendiente: no necesita crédito.");
-        if (!Number.isFinite(args.credit.dueDate) || ecuadorDayStart(args.credit.dueDate) < ecuadorDayStart(Date.now())) {
-          throw new ConvexError("La fecha límite del crédito no puede ser anterior a hoy.");
-        }
-        const dueDate = ecuadorDayStart(args.credit.dueDate);
-        credit = {
-          dueDate,
-          grantedAt: current?.grantedAt ?? Date.now(),
-          grantedBy: current?.grantedBy ?? (await getAuthUserId(ctx)) ?? undefined,
-          note: args.credit.note?.trim() || undefined,
-        };
-        creditLog = current
-          ? `Crédito: nuevo vencimiento ${creditDay(dueDate)}`
-          : `Cerrada a crédito: ${money.format(balance)} hasta el ${creditDay(dueDate)}`;
-      } else if (current) {
-        credit = current;
-      } else if (owes) {
-        throw new ConvexError(`No se puede cerrar la orden: saldo pendiente de ${money.format(balance)}. Cóbralo o ciérrala a crédito.`);
-      }
-    }
-
-    if (!wasActive && willBeActive) {
-      await checkStock(ctx, order.orgId, [], items);
-      await applyStockDelta(ctx, [], items, orderOrigin(order));
-    } else if (wasActive && !willBeActive) {
-      await applyStockDelta(ctx, items, [], orderOrigin(order));
-    }
-
-    const patch: Partial<Doc<"work_orders">> = { status: args.status, updatedAt: Date.now() };
-    if (args.status !== order.status) patch.statusChangedAt = patch.updatedAt;
-    // El día del ingreso no se mueve al cobrar, editar, cerrar o devolver al tablero después
-    const delivered = (status: string) => status === "Entregado" || status === "Completada";
-    if (!order.completedAt && (delivered(order.status) || delivered(args.status))) {
-      patch.completedAt = delivered(order.status) ? (order.statusChangedAt ?? order.updatedAt) : patch.updatedAt;
-    }
-    // Al devolverla al tablero o anularla, el crédito deja de existir
-    if (credit || order.credit) patch.credit = credit;
-    if (args.assignedWorkerId !== undefined) patch.assignedWorkerId = args.assignedWorkerId;
-    if (args.estimatedDeliveryDate !== undefined) patch.estimatedDeliveryDate = args.estimatedDeliveryDate;
-
-    await ctx.db.patch(args.id, patch);
-    const pending: LogEntry[] = [];
-    if (args.status === "Cancelada" && order.status !== "Cancelada") {
-      const paid = money.sum((order.payments ?? []).map((payment) => payment.amount));
-      if (money.compare(paid, 0) > 0) {
-        pending.push({ kind: "dato", text: `Anulada con cobros por ${money.format(paid)}: registra la devolución en Caja o Bancos` });
-      }
-      if (order.facturacionStatus === "enviada" || order.facturacionStatus === "enviando") {
-        pending.push({ kind: "dato", text: "Anulada estando facturada: falta anular la factura en el SRI o emitir una nota de crédito" });
-      }
-    }
-    await logOrder(ctx, order, [
-      ...(args.status !== order.status ? [{ kind: "estado" as const, text: `Estado: ${STATUS_NAMES[order.status]} → ${STATUS_NAMES[args.status]}` }] : []),
-      ...(creditLog ? [{ kind: "dato" as const, text: creditLog }] : []),
-      ...(await assignmentChanges(ctx, order, args)),
-      ...pending,
-    ]);
-  },
+  args: changeStatusArgs,
+  handler: async (ctx, args) => changeStatus(ctx, (await requireDocAccess(ctx, "work_orders", args.id)).doc, args),
 });
 
 /** Cambios de técnico y de fecha de entrega respecto a la orden guardada. */
@@ -577,23 +580,27 @@ async function assignmentChanges(
 }
 
 /** Asigna técnico y fecha estimada de entrega. `null` los quita; omitir un campo lo deja como está. */
-export const assignWorker = mutation({
-  args: {
-    id: v.id("work_orders"),
-    assignedWorkerId: v.optional(v.union(v.id("clients"), v.null())),
-    estimatedDeliveryDate: v.optional(v.union(v.number(), v.null())),
-  },
-  handler: async (ctx, args) => {
-    const { doc: order } = await requireDocAccess(ctx, "work_orders", args.id);
-    if (order.status === "Cancelada") throw new ConvexError("Una orden anulada no admite cambios.");
-    if (args.assignedWorkerId) await assertOrgRefs(ctx, order.orgId, { clientId: args.assignedWorkerId });
+const assignOrderArgs = {
+  id: v.id("work_orders"),
+  assignedWorkerId: v.optional(v.union(v.id("clients"), v.null())),
+  estimatedDeliveryDate: v.optional(v.union(v.number(), v.null())),
+};
 
-    const patch: Partial<Doc<"work_orders">> = { updatedAt: Date.now() };
-    if (args.assignedWorkerId !== undefined) patch.assignedWorkerId = args.assignedWorkerId ?? undefined;
-    if (args.estimatedDeliveryDate !== undefined) patch.estimatedDeliveryDate = args.estimatedDeliveryDate ?? undefined;
-    await ctx.db.patch(args.id, patch);
-    await logOrder(ctx, order, await assignmentChanges(ctx, order, args));
-  },
+/** Técnico y fecha de entrega. La usan la app y el asistente (`by` es quien lo pide desde el asistente). */
+export async function assignOrder(ctx: MutationCtx, order: Doc<"work_orders">, args: ObjectType<typeof assignOrderArgs>, by?: Id<"users">) {
+  if (order.status === "Cancelada") throw new ConvexError("Una orden anulada no admite cambios.");
+  if (args.assignedWorkerId) await assertOrgRefs(ctx, order.orgId, { clientId: args.assignedWorkerId });
+
+  const patch: Partial<Doc<"work_orders">> = { updatedAt: Date.now() };
+  if (args.assignedWorkerId !== undefined) patch.assignedWorkerId = args.assignedWorkerId ?? undefined;
+  if (args.estimatedDeliveryDate !== undefined) patch.estimatedDeliveryDate = args.estimatedDeliveryDate ?? undefined;
+  await ctx.db.patch(order._id, patch);
+  await logOrder(ctx, order, await assignmentChanges(ctx, order, args), by);
+}
+
+export const assignWorker = mutation({
+  args: assignOrderArgs,
+  handler: async (ctx, args) => assignOrder(ctx, (await requireDocAccess(ctx, "work_orders", args.id)).doc, args),
 });
 
 const movedMarks = (order: Doc<"work_orders">, symptoms: string) => {
@@ -760,49 +767,53 @@ export const updateMileage = mutation({
 });
 
 /** Cambia un ítem. Las órdenes completadas, anuladas o facturadas ya no se tocan. */
+const changeOrderItemsArgs = { id: v.id("work_orders"), change: itemChange };
+
+/** Cambia un ítem, con su efecto en stock. La usan la app y el asistente (`by` es quien lo pide desde el asistente). */
+export async function changeOrderItems(ctx: MutationCtx, order: Doc<"work_orders">, args: ObjectType<typeof changeOrderItemsArgs>, by?: Id<"users">) {
+  if (invoiced(order)) throw new ConvexError("La orden ya tiene factura: no se pueden cambiar sus ítems.");
+  if (order.status === "Cancelada") throw new ConvexError("La orden está anulada.");
+  // Completada y sin facturar todavía se puede corregir el texto de una línea: no mueve stock ni dinero
+  const textOnly = args.change.op === "update" && Object.keys(args.change).every((key) => ["op", "id", "description"].includes(key));
+  if (order.status === "Completada" && !textOnly) throw new ConvexError("La orden está completada: devuélvela al tablero para cambiar sus ítems.");
+
+  if ((args.change.op === "add" && args.change.item.vat) || (args.change.op === "update" && args.change.vat)) {
+    throw new ConvexError("El IVA por ítem solo se elige en las ventas.");
+  }
+  const prev = (order.items ?? []) as Line[];
+  const items = applyItemChange(prev, args.change);
+  if (order.status === "Completada") {
+    // Solo cambia el texto: el resto de la línea queda como estaba
+    const renamed = prev.map((item, i) => ({ ...item, description: items[i].description }));
+    await ctx.db.patch(order._id, { items: renamed, updatedAt: Date.now() });
+    await logOrder(ctx, order, itemChanges(prev, renamed), by);
+    return;
+  }
+  const added = items.find((item) => item.inventoryId && !prev.some((other) => other.inventoryId === item.inventoryId));
+  if (added?.inventoryId) {
+    const product = await ctx.db.get(added.inventoryId);
+    if (!product || product.orgId !== order.orgId) throw new ConvexError(`El producto "${added.description}" no existe en este taller.`);
+  }
+  const before = await getOrderTotals(ctx, order, prev, order.payments ?? []);
+  const after = await getOrderTotals(ctx, order, items, order.payments ?? []);
+  if (money.compare(after.total, before.total) < 0 && money.compare(after.balance, 0) < 0) {
+    throw new ConvexError(`El total quedaría por debajo de lo cobrado (${money.format(after.paid)}). Quita antes el cobro.`);
+  }
+
+  if (isStockActive(order.status)) {
+    await checkStock(ctx, order.orgId, prev, items);
+    await ctx.db.patch(order._id, { items, updatedAt: Date.now() });
+    await applyStockDelta(ctx, prev, items, orderOrigin(order));
+  } else {
+    await ctx.db.patch(order._id, { items, updatedAt: Date.now() });
+  }
+  await syncCredit(ctx, order, items, order.payments ?? []);
+  await logOrder(ctx, order, itemChanges(prev, items), by);
+}
+
 export const changeItems = mutation({
-  args: { id: v.id("work_orders"), change: itemChange },
-  handler: async (ctx, args) => {
-    const { doc: order } = await requireDocAccess(ctx, "work_orders", args.id);
-    if (invoiced(order)) throw new ConvexError("La orden ya tiene factura: no se pueden cambiar sus ítems.");
-    if (order.status === "Cancelada") throw new ConvexError("La orden está anulada.");
-    // Completada y sin facturar todavía se puede corregir el texto de una línea: no mueve stock ni dinero
-    const textOnly = args.change.op === "update" && Object.keys(args.change).every((key) => ["op", "id", "description"].includes(key));
-    if (order.status === "Completada" && !textOnly) throw new ConvexError("La orden está completada: devuélvela al tablero para cambiar sus ítems.");
-
-    if ((args.change.op === "add" && args.change.item.vat) || (args.change.op === "update" && args.change.vat)) {
-      throw new ConvexError("El IVA por ítem solo se elige en las ventas.");
-    }
-    const prev = (order.items ?? []) as Line[];
-    const items = applyItemChange(prev, args.change);
-    if (order.status === "Completada") {
-      // Solo cambia el texto: el resto de la línea queda como estaba
-      const renamed = prev.map((item, i) => ({ ...item, description: items[i].description }));
-      await ctx.db.patch(args.id, { items: renamed, updatedAt: Date.now() });
-      await logOrder(ctx, order, itemChanges(prev, renamed));
-      return;
-    }
-    const added = items.find((item) => item.inventoryId && !prev.some((other) => other.inventoryId === item.inventoryId));
-    if (added?.inventoryId) {
-      const product = await ctx.db.get(added.inventoryId);
-      if (!product || product.orgId !== order.orgId) throw new ConvexError(`El producto "${added.description}" no existe en este taller.`);
-    }
-    const before = await getOrderTotals(ctx, order, prev, order.payments ?? []);
-    const after = await getOrderTotals(ctx, order, items, order.payments ?? []);
-    if (money.compare(after.total, before.total) < 0 && money.compare(after.balance, 0) < 0) {
-      throw new ConvexError(`El total quedaría por debajo de lo cobrado (${money.format(after.paid)}). Quita antes el cobro.`);
-    }
-
-    if (isStockActive(order.status)) {
-      await checkStock(ctx, order.orgId, prev, items);
-      await ctx.db.patch(args.id, { items, updatedAt: Date.now() });
-      await applyStockDelta(ctx, prev, items, orderOrigin(order));
-    } else {
-      await ctx.db.patch(args.id, { items, updatedAt: Date.now() });
-    }
-    await syncCredit(ctx, order, items, order.payments ?? []);
-    await logOrder(ctx, order, itemChanges(prev, items));
-  },
+  args: changeOrderItemsArgs,
+  handler: async (ctx, args) => changeOrderItems(ctx, (await requireDocAccess(ctx, "work_orders", args.id)).doc, args),
 });
 
 export const addPayment = mutation({
