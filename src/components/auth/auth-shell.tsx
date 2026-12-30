@@ -37,30 +37,34 @@ function Brand() {
   );
 }
 
-/** Marco de acceso y registro: puntos en todo el fondo, el formulario en una tarjeta a la izquierda y la marca a la derecha. El rojo va solo en el logo. */
-export function AuthShell({ children }: { children: React.ReactNode }) {
+/** Marco de acceso y registro: puntos en todo el fondo, el formulario en una tarjeta a la izquierda y la marca a la derecha. El rojo va solo en el logo. Con `brand={false}`, solo la tarjeta, centrada. */
+export function AuthShell({ children, brand = true }: { children: React.ReactNode; brand?: boolean }) {
   return (
-    <div className="relative grid min-h-svh flex-1 bg-muted lg:grid-cols-2">
+    <div className={`relative grid min-h-svh flex-1 bg-muted ${brand ? "lg:grid-cols-2" : ""}`}>
       <Pattern />
 
       <main className="relative flex flex-col items-center justify-center gap-8 px-5 py-10">
-        <div className="w-full max-w-sm lg:hidden">
-          <Brand />
-        </div>
+        {brand && (
+          <div className="w-full max-w-sm lg:hidden">
+            <Brand />
+          </div>
+        )}
         <div className="w-full max-w-sm rounded-2xl border bg-card p-6 text-card-foreground shadow-sm sm:p-8">{children}</div>
       </main>
 
-      <aside className="relative hidden flex-col justify-center gap-12 p-12 lg:flex xl:p-20">
-        <Brand />
-        <ul className="grid max-w-sm grid-cols-3 gap-x-6 gap-y-7">
-          {MODULES.map(({ icon: Icon, label }) => (
-            <li key={label} className="flex flex-col items-start gap-2">
-              <Icon className="size-6 text-muted-foreground" aria-hidden="true" />
-              <span className="text-sm font-medium">{label}</span>
-            </li>
-          ))}
-        </ul>
-      </aside>
+      {brand && (
+        <aside className="relative hidden flex-col justify-center gap-12 p-12 lg:flex xl:p-20">
+          <Brand />
+          <ul className="grid max-w-sm grid-cols-3 gap-x-6 gap-y-7">
+            {MODULES.map(({ icon: Icon, label }) => (
+              <li key={label} className="flex flex-col items-start gap-2">
+                <Icon className="size-6 text-muted-foreground" aria-hidden="true" />
+                <span className="text-sm font-medium">{label}</span>
+              </li>
+            ))}
+          </ul>
+        </aside>
+      )}
     </div>
   );
 }
