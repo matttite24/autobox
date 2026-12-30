@@ -4,7 +4,7 @@ import { searchMatcher } from "./lib/searchText";
 import { docTaxRate, docZeroTaxRate, taxStamp } from "./lib/taxes";
 import { mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { v, ConvexError } from "convex/values";
+import { v, ConvexError, type ObjectType } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireOrgAccess, requireDocAccess, requireManagerDoc } from "./access";
@@ -241,97 +241,110 @@ async function assertUniqueNumber(
   if (clash) throw new ConvexError(`Ya existe un documento ${number} de este proveedor.`);
 }
 
+const purchaseArgs = {
+  orgId: v.id("organizations"),
+  number: v.optional(v.string()),
+  documentType: v.optional(documentType),
+  supplierId: v.id("clients"),
+  supplierName: v.string(),
+  issueDate: v.number(),
+  dueDate: v.optional(v.number()),
+  xmlInfo: v.optional(
+    v.object({
+      fileName: v.string(),
+      accessKey: v.string(),
+      authorization: v.string(),
+      authorizedAt: v.string(),
+      buyerRuc: v.string(),
+      buyerName: v.string(),
+      subtotal: v.number(),
+      total: v.number(),
+    }),
+  ),
+  items: v.array(
+    v.object({
+      id: v.string(),
+      inventoryId: v.optional(v.id("inventory")),
+      code: v.optional(v.string()),
+      description: v.string(),
+      quantity: v.number(),
+      unitCost: v.number(),
+      total: v.number(),
+      vat: v.optional(v.union(v.literal("iva"), v.literal("cero"))),
+    })
+  ),
+};
+
+/** Registra una compra como borrador. La usan la app y el asistente (`by` es quien lo pide desde el asistente). */
+export async function insertPurchase(ctx: MutationCtx, args: ObjectType<typeof purchaseArgs>, by?: Id<"users">) {
+  const now = Date.now();
+  const number = args.number?.trim() || undefined;
+  const supplier = await requireSupplier(ctx, args.orgId, args.supplierId);
+  await assertUniqueNumber(ctx, args.orgId, args.supplierId, number);
+  const items = await normalizeItems(ctx, args.orgId, args.items);
+
+  const purchaseId = await ctx.db.insert("purchases", {
+    ...(await taxStamp(ctx, args.orgId)),
+    orgId: args.orgId,
+    number,
+    documentType: args.documentType,
+    supplierId: args.supplierId,
+    supplierName: supplier.name,
+    status: "Borrador",
+    paymentStatus: "Pendiente",
+    receivedAt: undefined,
+    issueDate: args.issueDate,
+    dueDate: args.dueDate,
+    xmlInfo: args.xmlInfo,
+    items,
+    payments: [],
+    createdAt: now,
+    updatedAt: now,
+  });
+  await logPurchase(ctx, { _id: purchaseId, orgId: args.orgId, number: args.number, supplierName: args.supplierName }, "Compra registrada", by);
+
+  return purchaseId;
+}
+
 export const create = mutation({
-  args: {
-    orgId: v.id("organizations"),
-    number: v.optional(v.string()),
-    documentType: v.optional(documentType),
-    supplierId: v.id("clients"),
-    supplierName: v.string(),
-    issueDate: v.number(),
-    dueDate: v.optional(v.number()),
-    xmlInfo: v.optional(
-      v.object({
-        fileName: v.string(),
-        accessKey: v.string(),
-        authorization: v.string(),
-        authorizedAt: v.string(),
-        buyerRuc: v.string(),
-        buyerName: v.string(),
-        subtotal: v.number(),
-        total: v.number(),
-      }),
-    ),
-    items: v.array(
-      v.object({
-        id: v.string(),
-        inventoryId: v.optional(v.id("inventory")),
-        code: v.optional(v.string()),
-        description: v.string(),
-        quantity: v.number(),
-        unitCost: v.number(),
-        total: v.number(),
-        vat: v.optional(v.union(v.literal("iva"), v.literal("cero"))),
-      })
-    ),
-  },
+  args: purchaseArgs,
   handler: async (ctx, args) => {
     await requireOrgAccess(ctx, args.orgId);
-    const now = Date.now();
-    const number = args.number?.trim() || undefined;
-    const supplier = await requireSupplier(ctx, args.orgId, args.supplierId);
-    await assertUniqueNumber(ctx, args.orgId, args.supplierId, number);
-    const items = await normalizeItems(ctx, args.orgId, args.items);
-
-    const purchaseId = await ctx.db.insert("purchases", {
-      ...(await taxStamp(ctx, args.orgId)),
-      orgId: args.orgId,
-      number,
-      documentType: args.documentType,
-      supplierId: args.supplierId,
-      supplierName: supplier.name,
-      status: "Borrador",
-      paymentStatus: "Pendiente",
-      receivedAt: undefined,
-      issueDate: args.issueDate,
-      dueDate: args.dueDate,
-      xmlInfo: args.xmlInfo,
-      items,
-      payments: [],
-      createdAt: now,
-      updatedAt: now,
-    });
-    await logPurchase(ctx, { _id: purchaseId, orgId: args.orgId, number: args.number, supplierName: args.supplierName }, "Compra registrada");
-
-    return purchaseId;
+    return insertPurchase(ctx, args);
   },
 });
 
 /** Proveedor y datos del documento (tipo, número y fecha). Solo mientras la compra no se haya cargado al inventario. */
+const detailsArgs = {
+  id: v.id("purchases"),
+  supplierId: v.optional(v.id("clients")),
+  documentType,
+  number: v.optional(v.string()),
+  issueDate: v.number(),
+};
+
+/** Proveedor y datos del documento de un borrador. La usan la app y el asistente (`by` es quien lo pide desde el asistente). */
+export async function changePurchaseDetails(ctx: MutationCtx, purchase: Doc<"purchases">, args: ObjectType<typeof detailsArgs>, by?: Id<"users">) {
+  if (purchase.status !== "Borrador") throw new ConvexError("Solo se pueden editar los datos de una compra que aún no se ha cargado.");
+  if (!Number.isFinite(args.issueDate)) throw new ConvexError("La fecha de compra no es válida.");
+  const number = args.number?.trim() || undefined;
+  const changed = args.supplierId && args.supplierId !== purchase.supplierId ? await requireSupplier(ctx, purchase.orgId, args.supplierId) : undefined;
+  await assertUniqueNumber(ctx, purchase.orgId, changed?._id ?? purchase.supplierId, number, purchase._id);
+  if (changed) await logPurchase(ctx, { ...purchase, number, supplierName: changed.name }, `Proveedor cambiado: antes ${purchase.supplierName}`, by);
+  await ctx.db.patch(purchase._id, {
+    ...(changed ? { supplierId: changed._id, supplierName: changed.name } : {}),
+    documentType: args.documentType,
+    number,
+    issueDate: args.issueDate,
+    updatedAt: Date.now(),
+  });
+}
+
 export const updateDetails = mutation({
-  args: {
-    id: v.id("purchases"),
-    supplierId: v.optional(v.id("clients")),
-    documentType,
-    number: v.optional(v.string()),
-    issueDate: v.number(),
-  },
+  args: detailsArgs,
   handler: async (ctx, args) => {
-    const { doc: purchase } = await requireDocAccess(ctx, "purchases", args.id);
-    if (!purchase) throw new ConvexError("Compra no encontrada");
-    if (purchase.status !== "Borrador") throw new ConvexError("Solo se pueden editar los datos de una compra que aún no se ha cargado.");
-    if (!Number.isFinite(args.issueDate)) throw new ConvexError("La fecha de compra no es válida.");
-    const number = args.number?.trim() || undefined;
-    const changed = args.supplierId && args.supplierId !== purchase.supplierId ? await requireSupplier(ctx, purchase.orgId, args.supplierId) : undefined;
-    await assertUniqueNumber(ctx, purchase.orgId, changed?._id ?? purchase.supplierId, number, purchase._id);
-    if (changed) await logPurchase(ctx, { ...purchase, number, supplierName: changed.name }, `Proveedor cambiado: antes ${purchase.supplierName}`);
-    await ctx.db.patch(args.id, {
-      ...(changed ? { supplierId: changed._id, supplierName: changed.name } : {}),
-      documentType: args.documentType,
-      number,
-      issueDate: args.issueDate,
-      updatedAt: Date.now(),
-    });
+    const { doc } = await requireDocAccess(ctx, "purchases", args.id);
+    return changePurchaseDetails(ctx, doc, args);
   },
 });
 
@@ -359,8 +372,8 @@ function validatePayment(payment: Pick<PurchasePayment, "amount" | "method" | "b
 const purchaseLabel = (purchase: { number?: string; supplierName: string }) =>
   [purchase.number || "Sin número", purchase.supplierName].join(" · ");
 
-const logPurchase = (ctx: MutationCtx, purchase: Pick<Doc<"purchases">, "_id" | "orgId" | "number" | "supplierName">, text: string) =>
-  logActivity(ctx, { orgId: purchase.orgId, area: "compras", refId: String(purchase._id), label: purchaseLabel(purchase), text });
+const logPurchase = (ctx: MutationCtx, purchase: Pick<Doc<"purchases">, "_id" | "orgId" | "number" | "supplierName">, text: string, by?: Id<"users">) =>
+  logActivity(ctx, { orgId: purchase.orgId, area: "compras", refId: String(purchase._id), label: purchaseLabel(purchase), text }, by);
 
 async function recordPurchasePayment(ctx: MutationCtx, purchase: Doc<"purchases">, payment: PurchasePayment) {
   await logPurchase(ctx, purchase, `Pago de ${money.format(payment.amount)} (${payment.method})`);
@@ -679,77 +692,83 @@ async function revertReceipt(
   }
 }
 
-export const closePurchase = mutation({
-  args: {
-    id: v.id("purchases"),
-    newProducts: v.optional(
-      v.array(v.object({ lineId: v.string(), name: v.string(), salePrice: v.number(), categoryId: v.optional(v.id("categories")) })),
-    ),
-    newServices: v.optional(v.array(v.object({ lineId: v.string(), name: v.string(), salePrice: v.number() }))),
-  },
-  handler: async (ctx, args) => {
-    const { doc: purchase } = await requireDocAccess(ctx, "purchases", args.id);
-    if (!purchase) throw new ConvexError("Compra no encontrada");
+const receiveArgs = {
+  id: v.id("purchases"),
+  newProducts: v.optional(
+    v.array(v.object({ lineId: v.string(), name: v.string(), salePrice: v.number(), categoryId: v.optional(v.id("categories")) })),
+  ),
+  newServices: v.optional(v.array(v.object({ lineId: v.string(), name: v.string(), salePrice: v.number() }))),
+};
 
-    if (purchase.status === "Cancelada") {
-      throw new ConvexError("No se puede cerrar una compra cancelada.");
+/** Carga la compra al almacén. La usan la app y el asistente (`by` es quien lo pide desde el asistente). */
+export async function receivePurchase(ctx: MutationCtx, purchase: Doc<"purchases">, args: ObjectType<typeof receiveArgs>, by?: Id<"users">) {
+
+  if (purchase.status === "Cancelada") {
+    throw new ConvexError("No se puede cerrar una compra cancelada.");
+  }
+
+  if (purchase.status === "Recibida") {
+    return purchase._id;
+  }
+
+  if ((purchase.items || []).length === 0) {
+    throw new ConvexError("No puedes cerrar una compra sin ítems.");
+  }
+
+  if (purchase.paymentTerms === "Credito") {
+    const totals = await getPurchaseTotals(ctx, purchase, purchase.items, purchase.payments ?? []);
+    const issue = planIssue(purchase.installments, totals.total);
+    if (issue) throw new ConvexError(`Plan de crédito incompleto: ${issue}`);
+  }
+
+  for (const item of purchase.items) {
+    if (item.inventoryId && !(await ctx.db.get(item.inventoryId))) {
+      throw new ConvexError(`El producto de «${item.description}» ya no existe. Cámbialo o quítalo en la compra antes de cargarla.`);
     }
+  }
 
-    if (purchase.status === "Recibida") {
-      return args.id;
-    }
+  const now = Date.now();
 
-    if ((purchase.items || []).length === 0) {
-      throw new ConvexError("No puedes cerrar una compra sin ítems.");
-    }
+  const linked = await createLineProducts(ctx, purchase.orgId, purchase.supplierId, purchase.items, args.newProducts ?? [], inventorySearchText);
+  const items = purchase.items.map((item) => (linked.has(item.id) ? { ...item, inventoryId: linked.get(item.id) } : item));
 
-    if (purchase.paymentTerms === "Credito") {
-      const totals = await getPurchaseTotals(ctx, purchase, purchase.items, purchase.payments ?? []);
-      const issue = planIssue(purchase.installments, totals.total);
-      if (issue) throw new ConvexError(`Plan de crédito incompleto: ${issue}`);
-    }
-
-    for (const item of purchase.items) {
-      if (item.inventoryId && !(await ctx.db.get(item.inventoryId))) {
-        throw new ConvexError(`El producto de «${item.description}» ya no existe. Cámbialo o quítalo en la compra antes de cargarla.`);
-      }
-    }
-
-    const now = Date.now();
-
-    const linked = await createLineProducts(ctx, purchase.orgId, purchase.supplierId, purchase.items, args.newProducts ?? [], inventorySearchText);
-    const items = purchase.items.map((item) => (linked.has(item.id) ? { ...item, inventoryId: linked.get(item.id) } : item));
-
-    for (const item of items) {
-      if (!item.inventoryId) continue;
-      const inventoryItem = await ctx.db.get(item.inventoryId);
-      if (!inventoryItem) continue;
-      const existingSupplierIds = inventoryItem.supplierIds ?? [];
-      const supplierIds = existingSupplierIds.includes(purchase.supplierId)
-        ? existingSupplierIds
-        : [...existingSupplierIds, purchase.supplierId];
-      await ctx.db.patch(item.inventoryId, { costPrice: item.unitCost, supplierIds, updatedAt: now });
-      await moveStock(ctx, item.inventoryId, item.quantity, purchaseOrigin(purchase));
-      await openLot(ctx, {
-        inventoryId: item.inventoryId,
-        quantity: item.quantity,
-        unitCost: item.unitCost,
-        label: lotLabel(purchase),
-        supplierId: purchase.supplierId,
-        purchaseId: purchase._id,
-        lineId: item.id,
-      });
-    }
-
-    const services = await saveLineServices(ctx, purchase.orgId, items, args.newServices ?? []);
-
-    await logPurchase(ctx, purchase, services ? `Compra cargada al almacén; ${services} en Servicios` : "Compra cargada al almacén");
-    return await ctx.db.patch(args.id, {
-      status: "Recibida",
-      items,
-      receivedAt: now,
-      updatedAt: now,
+  for (const item of items) {
+    if (!item.inventoryId) continue;
+    const inventoryItem = await ctx.db.get(item.inventoryId);
+    if (!inventoryItem) continue;
+    const existingSupplierIds = inventoryItem.supplierIds ?? [];
+    const supplierIds = existingSupplierIds.includes(purchase.supplierId)
+      ? existingSupplierIds
+      : [...existingSupplierIds, purchase.supplierId];
+    await ctx.db.patch(item.inventoryId, { costPrice: item.unitCost, supplierIds, updatedAt: now });
+    await moveStock(ctx, item.inventoryId, item.quantity, purchaseOrigin(purchase));
+    await openLot(ctx, {
+      inventoryId: item.inventoryId,
+      quantity: item.quantity,
+      unitCost: item.unitCost,
+      label: lotLabel(purchase),
+      supplierId: purchase.supplierId,
+      purchaseId: purchase._id,
+      lineId: item.id,
     });
+  }
+
+  const services = await saveLineServices(ctx, purchase.orgId, items, args.newServices ?? []);
+
+  await logPurchase(ctx, purchase, services ? `Compra cargada al almacén; ${services} en Servicios` : "Compra cargada al almacén", by);
+  return await ctx.db.patch(purchase._id, {
+    status: "Recibida",
+    items,
+    receivedAt: now,
+    updatedAt: now,
+  });
+}
+
+export const closePurchase = mutation({
+  args: receiveArgs,
+  handler: async (ctx, args) => {
+    const { doc } = await requireDocAccess(ctx, "purchases", args.id);
+    return receivePurchase(ctx, doc, args);
   },
 });
 
@@ -798,59 +817,67 @@ export const saveLoadPlan = mutation({
   },
 });
 
+const itemsArgs = {
+  id: v.id("purchases"),
+  items: v.array(
+    v.object({
+      id: v.string(),
+      inventoryId: v.optional(v.id("inventory")),
+      code: v.optional(v.string()),
+      description: v.string(),
+      quantity: v.number(),
+      unitCost: v.number(),
+      total: v.number(),
+      vat: v.optional(v.union(v.literal("iva"), v.literal("cero"))),
+      load: v.optional(v.object({ skip: v.optional(v.boolean()), service: v.optional(v.boolean()), name: v.optional(v.string()), salePrice: v.optional(v.number()), categoryId: v.optional(v.id("categories")) })),
+    })
+  ),
+};
+
+/** Cambia las líneas; en una compra recibida, también el stock. La usan la app y el asistente (`by` es quien lo pide desde el asistente). */
+export async function changePurchaseItems(ctx: MutationCtx, purchase: Doc<"purchases">, args: ObjectType<typeof itemsArgs>, by?: Id<"users">) {
+  if (purchase.status === "Cancelada") {
+    throw new ConvexError("No se pueden editar compras canceladas.");
+  }
+
+  const items = await normalizeItems(ctx, purchase.orgId, args.items, purchase.items);
+  // Al cambiar los ítems cambia el total, y con él el estado de pago
+  const { total, paid, balance } = await getPurchaseTotals(ctx, purchase, items, purchase.payments ?? []);
+  if (money.compare(paid, total) > 0) {
+    throw new ConvexError(`El nuevo total (${money.format(total)}) quedaría por debajo de lo ya pagado (${money.format(paid)}). Elimina un pago primero.`);
+  }
+  const paymentStatus = paymentStatusFor(paid, balance);
+
+  // Una compra ya recibida movió inventario: el cambio de cantidades o costos debe reflejarse en el stock
+  if (purchase.status === "Recibida") {
+    const prevLines = (purchase.items ?? []).filter((item) => item.inventoryId);
+    const nextLines = items.filter((item) => item.inventoryId);
+    // Quitar unidades de una compra recibida puede dejar el stock negativo: se valida igual que al anularla
+    await checkStock(ctx, purchase.orgId, nextLines, prevLines);
+    const delta = new Map<Id<"inventory">, number>();
+    for (const item of prevLines) delta.set(item.inventoryId!, (delta.get(item.inventoryId!) ?? 0) - item.quantity);
+    for (const item of nextLines) delta.set(item.inventoryId!, (delta.get(item.inventoryId!) ?? 0) + item.quantity);
+    for (const [inventoryId, change] of delta.entries()) {
+      if (change !== 0) await moveStock(ctx, inventoryId, change, purchaseOrigin(purchase, "Ajuste de la compra"));
+    }
+    for (const item of nextLines) await ctx.db.patch(item.inventoryId!, { costPrice: item.unitCost, updatedAt: Date.now() });
+    await syncPurchaseLots(ctx, { _id: purchase._id, supplierId: purchase.supplierId, label: lotLabel(purchase) }, nextLines);
+  }
+
+  // En la app se ve quién edita; lo del asistente queda además en la bitácora
+  if (by) await logPurchase(ctx, purchase, "Líneas corregidas con Claude", by);
+  return await ctx.db.patch(purchase._id, {
+    items,
+    paymentStatus,
+    updatedAt: Date.now(),
+  });
+}
+
 export const updateItems = mutation({
-  args: {
-    id: v.id("purchases"),
-    items: v.array(
-      v.object({
-        id: v.string(),
-        inventoryId: v.optional(v.id("inventory")),
-        code: v.optional(v.string()),
-        description: v.string(),
-        quantity: v.number(),
-        unitCost: v.number(),
-        total: v.number(),
-        vat: v.optional(v.union(v.literal("iva"), v.literal("cero"))),
-        load: v.optional(v.object({ skip: v.optional(v.boolean()), service: v.optional(v.boolean()), name: v.optional(v.string()), salePrice: v.optional(v.number()), categoryId: v.optional(v.id("categories")) })),
-      })
-    ),
-  },
+  args: itemsArgs,
   handler: async (ctx, args) => {
-    const { doc: purchase } = await requireDocAccess(ctx, "purchases", args.id);
-    if (!purchase) throw new ConvexError("Compra no encontrada");
-    if (purchase.status === "Cancelada") {
-      throw new ConvexError("No se pueden editar compras canceladas.");
-    }
-
-    const items = await normalizeItems(ctx, purchase.orgId, args.items, purchase.items);
-    // Al cambiar los ítems cambia el total, y con él el estado de pago
-    const { total, paid, balance } = await getPurchaseTotals(ctx, purchase, items, purchase.payments ?? []);
-    if (money.compare(paid, total) > 0) {
-      throw new ConvexError(`El nuevo total (${money.format(total)}) quedaría por debajo de lo ya pagado (${money.format(paid)}). Elimina un pago primero.`);
-    }
-    const paymentStatus = paymentStatusFor(paid, balance);
-
-    // Una compra ya recibida movió inventario: el cambio de cantidades o costos debe reflejarse en el stock
-    if (purchase.status === "Recibida") {
-      const prevLines = (purchase.items ?? []).filter((item) => item.inventoryId);
-      const nextLines = items.filter((item) => item.inventoryId);
-      // Quitar unidades de una compra recibida puede dejar el stock negativo: se valida igual que al anularla
-      await checkStock(ctx, purchase.orgId, nextLines, prevLines);
-      const delta = new Map<Id<"inventory">, number>();
-      for (const item of prevLines) delta.set(item.inventoryId!, (delta.get(item.inventoryId!) ?? 0) - item.quantity);
-      for (const item of nextLines) delta.set(item.inventoryId!, (delta.get(item.inventoryId!) ?? 0) + item.quantity);
-      for (const [inventoryId, change] of delta.entries()) {
-        if (change !== 0) await moveStock(ctx, inventoryId, change, purchaseOrigin(purchase, "Ajuste de la compra"));
-      }
-      for (const item of nextLines) await ctx.db.patch(item.inventoryId!, { costPrice: item.unitCost, updatedAt: Date.now() });
-      await syncPurchaseLots(ctx, { _id: purchase._id, supplierId: purchase.supplierId, label: lotLabel(purchase) }, nextLines);
-    }
-
-    return await ctx.db.patch(args.id, {
-      items,
-      paymentStatus,
-      updatedAt: Date.now(),
-    });
+    const { doc } = await requireDocAccess(ctx, "purchases", args.id);
+    return changePurchaseItems(ctx, doc, args);
   },
 });
 

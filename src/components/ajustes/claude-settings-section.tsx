@@ -73,7 +73,7 @@ function Claude() {
     <section className="mx-auto w-full max-w-3xl space-y-6">
       <div>
         <h2 className="text-lg font-semibold">Claude</h2>
-        <p className="text-sm text-muted-foreground">Consulta este taller desde Claude y crea clientes, vehículos, citas, órdenes y cotizaciones, y trabaja las órdenes. No cobra, no paga ni borra.</p>
+        <p className="text-sm text-muted-foreground">Consulta este taller desde Claude y crea clientes, vehículos, citas, órdenes y cotizaciones, trabaja las órdenes, el almacén y las compras. No cobra, no paga ni borra.</p>
       </div>
 
       <div className="flex items-center gap-3 rounded-xl border bg-card p-4" role="status">

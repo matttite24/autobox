@@ -1,5 +1,5 @@
-import { query, mutation } from "./_generated/server";
-import { v, ConvexError } from "convex/values";
+import { query, mutation, type MutationCtx } from "./_generated/server";
+import { v, ConvexError, type ObjectType } from "convex/values";
 import { requireOrgAccess, requireDocAccess, requireManagerDoc } from "./access";
 
 /** Si algún producto usa la categoría (basta con encontrar uno). */
@@ -23,22 +23,29 @@ export const list = query({
   },
 });
 
+const categoryArgs = {
+  orgId: v.id("organizations"),
+  name: v.string(),
+  parentId: v.optional(v.id("categories")),
+};
+
+/** Alta de una categoría. La usan la app y el asistente. */
+export async function insertCategory(ctx: MutationCtx, args: ObjectType<typeof categoryArgs>) {
+  const name = args.name.trim();
+  if (!name) throw new ConvexError("El nombre de la categoría es obligatorio.");
+  if (args.parentId) {
+    const parent = await ctx.db.get(args.parentId);
+    if (!parent || parent.orgId !== args.orgId) throw new ConvexError("La categoría padre no pertenece a esta organización.");
+    if (parent.parentId) throw new ConvexError("Solo se admiten dos niveles de categorías.");
+  }
+  return await ctx.db.insert("categories", { ...args, name });
+}
+
 export const create = mutation({
-  args: {
-    orgId: v.id("organizations"),
-    name: v.string(),
-    parentId: v.optional(v.id("categories")),
-  },
+  args: categoryArgs,
   handler: async (ctx, args) => {
     await requireOrgAccess(ctx, args.orgId);
-    const name = args.name.trim();
-    if (!name) throw new ConvexError("El nombre de la categoría es obligatorio.");
-    if (args.parentId) {
-      const parent = await ctx.db.get(args.parentId);
-      if (!parent || parent.orgId !== args.orgId) throw new ConvexError("La categoría padre no pertenece a esta organización.");
-      if (parent.parentId) throw new ConvexError("Solo se admiten dos niveles de categorías.");
-    }
-    return await ctx.db.insert("categories", { ...args, name });
+    return insertCategory(ctx, args);
   },
 });
 

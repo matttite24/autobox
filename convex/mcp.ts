@@ -20,6 +20,15 @@ const who = (user: { userId: Id<"users">; clientId?: string }) => ({ userId: use
 const page = v.optional(v.number());
 const period = { desde: v.optional(v.string()), hasta: v.optional(v.string()) };
 
+const toPurchaseLine = (l: { producto_id?: string; codigo?: string; descripcion?: string; cantidad: number; costo_unitario: number; sin_iva?: boolean }) => ({
+  productId: l.producto_id,
+  code: l.codigo,
+  description: l.descripcion,
+  quantity: l.cantidad,
+  unitCost: l.costo_unitario,
+  zeroVat: l.sin_iva,
+});
+
 /** Las dos fechas incluidas. */
 function between(args: { desde?: string; hasta?: string }) {
   const to = dayStart(args.hasta);
@@ -592,6 +601,182 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
       args: { revision: v.string() },
       ...change,
       handler: async (ctx, args, user): Promise<unknown> => ctx.runMutation(internal.mcpWrite.sendInvoice, { ...who(user), review: args.revision }),
+    }),
+    crear_producto: tool({
+      title: "Crear producto",
+      description:
+        "Registra un repuesto o producto del almacén. precio_venta y costo son unitarios sin IVA. categoria es el nombre; si no existe devuelve las que hay. cantidad es el stock inicial (para mercadería comprada usa la app, que registra la compra).",
+      args: {
+        nombre: v.string(), precio_venta: v.number(), categoria: v.string(), cantidad: number, costo: number, minimo: number, marca: text, unidad: text,
+        codigo: text, sku: text, numero_parte: text, ubicacion: text, descripcion: text, crear_categoria: v.optional(v.boolean()), confirmar_duplicado: v.optional(v.boolean()),
+      },
+      ...create,
+      handler: async (ctx, args, user): Promise<unknown> =>
+        ctx.runMutation(internal.mcpWrite.createProduct, {
+          ...who(user),
+          name: args.nombre,
+          salePrice: args.precio_venta,
+          category: args.categoria,
+          quantity: args.cantidad,
+          costPrice: args.costo,
+          minQuantity: args.minimo,
+          brand: args.marca,
+          unit: args.unidad,
+          code: args.codigo,
+          sku: args.sku,
+          partNumber: args.numero_parte,
+          location: args.ubicacion,
+          description: args.descripcion,
+          newCategory: args.crear_categoria,
+          allowSimilar: args.confirmar_duplicado,
+        }),
+    }),
+    editar_producto: tool({
+      title: "Editar producto",
+      description:
+        "Cambia la ficha de un producto (producto_id de buscar o ver_almacen): precios sin IVA, mínimo, ubicación, nombre, códigos, categoría o estado. Envía solo lo que cambia. Las existencias se cambian con ajustar_stock. Devuelve antes y ahora.",
+      args: {
+        producto_id: v.string(), nombre: text, precio_venta: number, costo: number, minimo: number, marca: text, unidad: text, codigo: text, sku: text,
+        numero_parte: text, ubicacion: text, descripcion: text, categoria: text, crear_categoria: v.optional(v.boolean()),
+        estado: v.optional(v.union(v.literal("Activo"), v.literal("Inactivo"))),
+      },
+      ...change,
+      handler: async (ctx, args, user): Promise<unknown> =>
+        ctx.runMutation(internal.mcpWrite.editProduct, {
+          ...who(user),
+          productId: args.producto_id,
+          name: args.nombre,
+          salePrice: args.precio_venta,
+          costPrice: args.costo,
+          minQuantity: args.minimo,
+          brand: args.marca,
+          unit: args.unidad,
+          code: args.codigo,
+          sku: args.sku,
+          partNumber: args.numero_parte,
+          location: args.ubicacion,
+          description: args.descripcion,
+          category: args.categoria,
+          newCategory: args.crear_categoria,
+          status: args.estado,
+        }),
+    }),
+    ajustar_stock: tool({
+      title: "Ajustar existencias",
+      description:
+        "Corrige existencias tras un conteo, con el motivo. Por producto: cantidad_actual (la que muestra ver_almacen) y cantidad_nueva (lo contado, no la diferencia). Queda un ajuste que no se puede borrar. No sirve para registrar compras. Muestra los cambios y confirma antes.",
+      args: { motivo: v.string(), nota: text, productos: v.array(v.object({ producto_id: v.string(), cantidad_actual: v.number(), cantidad_nueva: v.number() })) },
+      ...change,
+      handler: async (ctx, args, user): Promise<unknown> =>
+        ctx.runMutation(internal.mcpWrite.adjust, {
+          ...who(user),
+          reason: args.motivo,
+          note: args.nota,
+          items: args.productos.map((p) => ({ productId: p.producto_id, quantity: p.cantidad_nueva, current: p.cantidad_actual })),
+        }),
+    }),
+    crear_servicio: tool({
+      title: "Crear servicio",
+      description: "Añade un servicio al catálogo, con precio y costo sin IVA; por_hora si se cobra por hora.",
+      args: { nombre: v.string(), precio_venta: v.number(), costo: number, por_hora: v.optional(v.boolean()), descripcion: text },
+      ...create,
+      handler: async (ctx, args, user): Promise<unknown> =>
+        ctx.runMutation(internal.mcpWrite.createService, {
+          ...who(user),
+          name: args.nombre,
+          salePrice: args.precio_venta,
+          costPrice: args.costo,
+          billingType: args.por_hora ? "hour" : "unit",
+          description: args.descripcion,
+        }),
+    }),
+    editar_servicio: tool({
+      title: "Editar servicio",
+      description: "Cambia un servicio del catálogo (servicio_id de ver_servicios). Envía solo lo que cambia. Los precios ya puestos en órdenes no cambian.",
+      args: { servicio_id: v.string(), nombre: text, precio_venta: number, costo: number, por_hora: v.optional(v.boolean()), descripcion: text, estado: v.optional(v.union(v.literal("Activo"), v.literal("Inactivo"))) },
+      ...change,
+      handler: async (ctx, args, user): Promise<unknown> =>
+        ctx.runMutation(internal.mcpWrite.editService, {
+          ...who(user),
+          serviceId: args.servicio_id,
+          name: args.nombre,
+          salePrice: args.precio_venta,
+          costPrice: args.costo,
+          billingType: args.por_hora === undefined ? undefined : args.por_hora ? "hour" : "unit",
+          description: args.descripcion,
+          status: args.estado,
+        }),
+    }),
+    crear_proveedor: tool({
+      title: "Crear proveedor",
+      description: "Registra un proveedor. Si esa persona o RUC ya existe, solo la marca como proveedor.",
+      args: { nombre: v.string(), ruc: text, telefono: text, correo: text, direccion: text },
+      ...create,
+      handler: async (ctx, args, user): Promise<unknown> =>
+        ctx.runMutation(internal.mcpWrite.createSupplier, { ...who(user), name: args.nombre, documentId: args.ruc, phone: args.telefono, email: args.correo, address: args.direccion }),
+    }),
+    registrar_compra: tool({
+      title: "Registrar compra",
+      description:
+        "Guarda la factura de un proveedor como borrador; no mueve stock ni dinero. Sirve para una foto o PDF que la persona adjunte: lee las líneas y confírmalas. costo_unitario va SIN IVA (con descuentos ya restados); sin_iva=true en lo que grava 0 %. Usa producto_id cuando el repuesto ya exista (búscalo). Envía total_documento (con IVA) para comprobar la lectura.",
+      args: {
+        proveedor_id: v.string(),
+        fecha: v.string(),
+        numero: text,
+        tipo: v.optional(v.union(v.literal("Factura"), v.literal("Nota de venta"), v.literal("Liquidación de compra"), v.literal("Otro"))),
+        lineas: v.array(v.object({ producto_id: text, codigo: text, descripcion: text, cantidad: v.number(), costo_unitario: v.number(), sin_iva: v.optional(v.boolean()) })),
+        total_documento: number,
+      },
+      ...create,
+      handler: async (ctx, args, user): Promise<unknown> =>
+        ctx.runMutation(internal.mcpWrite.createPurchase, {
+          ...who(user),
+          supplierId: args.proveedor_id,
+          issueDate: dayStart(args.fecha)!,
+          number: args.numero,
+          documentType: args.tipo,
+          lines: args.lineas.map(toPurchaseLine),
+          expectedTotal: args.total_documento,
+        }),
+    }),
+    editar_compra: tool({
+      title: "Corregir compra en borrador",
+      description: "Corrige número, fecha o líneas de una compra que aún no se ha cargado (compra_id de ver_compras). Si envías lineas, reemplazan a todas las anteriores.",
+      args: {
+        compra_id: v.string(),
+        fecha: text,
+        numero: text,
+        lineas: v.optional(v.array(v.object({ producto_id: text, codigo: text, descripcion: text, cantidad: v.number(), costo_unitario: v.number(), sin_iva: v.optional(v.boolean()) }))),
+        total_documento: number,
+      },
+      ...change,
+      handler: async (ctx, args, user): Promise<unknown> =>
+        ctx.runMutation(internal.mcpWrite.editPurchase, {
+          ...who(user),
+          purchaseId: args.compra_id,
+          issueDate: dayStart(args.fecha),
+          number: args.numero,
+          lines: args.lineas?.map(toPurchaseLine),
+          expectedTotal: args.total_documento,
+        }),
+    }),
+    cargar_compra: tool({
+      title: "Cargar compra al almacén",
+      description:
+        "Suma al stock una compra en borrador y actualiza costos. Cada línea sin producto va en productos_nuevos (con precio_venta sin IVA y categoría) o en sin_inventario (lo que no es repuesto). Si falta alguna, devuelve las líneas. Confirma antes los precios de venta con la persona. No registra ningún pago.",
+      args: {
+        compra_id: v.string(),
+        productos_nuevos: v.optional(v.array(v.object({ linea_id: v.string(), nombre: v.string(), precio_venta: v.number(), categoria: text, crear_categoria: v.optional(v.boolean()) }))),
+        sin_inventario: v.optional(v.array(v.string())),
+      },
+      ...change,
+      handler: async (ctx, args, user): Promise<unknown> =>
+        ctx.runMutation(internal.mcpWrite.loadPurchase, {
+          ...who(user),
+          purchaseId: args.compra_id,
+          newProducts: args.productos_nuevos?.map((p) => ({ lineId: p.linea_id, name: p.nombre, salePrice: p.precio_venta, category: p.categoria, newCategory: p.crear_categoria })),
+          outside: args.sin_inventario,
+        }),
     }),
   },
 });

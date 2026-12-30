@@ -1,7 +1,7 @@
 import { docLabel } from "./lib/stockMovement";
 import { normalizeUnit } from "./lib/units";
-import { query, mutation, internalMutation, type QueryCtx } from "./_generated/server";
-import { v, ConvexError } from "convex/values";
+import { query, mutation, internalMutation, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { v, ConvexError, type ObjectType } from "convex/values";
 import { Id, type Doc } from "./_generated/dataModel";
 import { requireOrgAccess, requireDocAccess, requireManagerDoc } from "./access";
 import { internal } from "./_generated/api";
@@ -362,64 +362,71 @@ export const backfillSearchText = internalMutation({
   },
 });
 
+const productArgs = {
+  orgId: v.id("organizations"),
+  name: v.string(),
+  brand: v.optional(v.string()),
+  unit: v.optional(v.string()),
+  sku: v.optional(v.string()),
+  partNumber: v.optional(v.string()),
+  altPartNumbers: v.optional(v.string()),
+  code: v.optional(v.string()),
+  description: v.optional(v.string()),
+  categoryId: v.id("categories"),
+  quantity: v.number(),
+  minQuantity: v.optional(v.number()),
+  costPrice: v.optional(v.number()),
+  salePrice: v.number(),
+  supplier: v.optional(v.string()),
+  supplierIds: v.optional(v.array(v.id("clients"))),
+  location: v.optional(v.string()),
+  status: v.union(v.literal("Activo"), v.literal("Inactivo")),
+};
+
+/** Alta de un producto con su stock inicial. La usan la app y el asistente. */
+export async function insertProduct(ctx: MutationCtx, args: ObjectType<typeof productArgs>) {
+  if (!args.name.trim()) throw new ConvexError("El nombre es obligatorio.");
+  if (args.quantity < 0) throw new ConvexError("La cantidad no puede ser negativa.");
+  if (args.salePrice < 0) throw new ConvexError("El precio de venta no puede ser negativo.");
+  if (args.costPrice !== undefined && args.costPrice < 0) throw new ConvexError("El costo no puede ser negativo.");
+  const code = args.code?.trim() || `INT-${Date.now().toString(36).toUpperCase()}`;
+  await assertUniqueCodes(ctx, args.orgId, { sku: args.sku, code });
+  const now = Date.now();
+  const inventoryId = await ctx.db.insert("inventory", {
+    ...roundPrices(args),
+    code,
+    searchText: inventorySearchText({ ...args, code }),
+    createdAt: now,
+    updatedAt: now,
+  });
+  await bumpProductCount(ctx, args.orgId, 1);
+  // El stock inicial es el primer movimiento del kardex
+  if (args.quantity > 0) {
+    await ctx.db.insert("inventory_movements", {
+      orgId: args.orgId,
+      inventoryId,
+      delta: args.quantity,
+      quantityAfter: args.quantity,
+      source: "alta",
+      sourceLabel: "Alta del producto",
+      createdAt: now,
+    });
+    await openLot(ctx, {
+      inventoryId,
+      quantity: args.quantity,
+      unitCost: money.round(args.costPrice ?? 0),
+      label: "Stock inicial",
+      supplierId: args.supplierIds?.[0],
+    });
+  }
+  return inventoryId;
+}
+
 export const create = mutation({
-  args: {
-    orgId: v.id("organizations"),
-    name: v.string(),
-    brand: v.optional(v.string()),
-    unit: v.optional(v.string()),
-    sku: v.optional(v.string()),
-    partNumber: v.optional(v.string()),
-    altPartNumbers: v.optional(v.string()),
-    code: v.optional(v.string()),
-    description: v.optional(v.string()),
-    categoryId: v.id("categories"),
-    quantity: v.number(),
-    minQuantity: v.optional(v.number()),
-    costPrice: v.optional(v.number()),
-    salePrice: v.number(),
-    supplier: v.optional(v.string()),
-    supplierIds: v.optional(v.array(v.id("clients"))),
-    location: v.optional(v.string()),
-    status: v.union(v.literal("Activo"), v.literal("Inactivo")),
-  },
+  args: productArgs,
   handler: async (ctx, args) => {
     await requireOrgAccess(ctx, args.orgId);
-    if (!args.name.trim()) throw new ConvexError("El nombre es obligatorio.");
-    if (args.quantity < 0) throw new ConvexError("La cantidad no puede ser negativa.");
-    if (args.salePrice < 0) throw new ConvexError("El precio de venta no puede ser negativo.");
-    if (args.costPrice !== undefined && args.costPrice < 0) throw new ConvexError("El costo no puede ser negativo.");
-    const code = args.code?.trim() || `INT-${Date.now().toString(36).toUpperCase()}`;
-    await assertUniqueCodes(ctx, args.orgId, { sku: args.sku, code });
-    const now = Date.now();
-    const inventoryId = await ctx.db.insert("inventory", {
-      ...roundPrices(args),
-      code,
-      searchText: inventorySearchText({ ...args, code }),
-      createdAt: now,
-      updatedAt: now,
-    });
-    await bumpProductCount(ctx, args.orgId, 1);
-    // El stock inicial es el primer movimiento del kardex
-    if (args.quantity > 0) {
-      await ctx.db.insert("inventory_movements", {
-        orgId: args.orgId,
-        inventoryId,
-        delta: args.quantity,
-        quantityAfter: args.quantity,
-        source: "alta",
-        sourceLabel: "Alta del producto",
-        createdAt: now,
-      });
-      await openLot(ctx, {
-        inventoryId,
-        quantity: args.quantity,
-        unitCost: money.round(args.costPrice ?? 0),
-        label: "Stock inicial",
-        supplierId: args.supplierIds?.[0],
-      });
-    }
-    return inventoryId;
+    return insertProduct(ctx, args);
   },
 });
 
@@ -457,44 +464,48 @@ async function assertUniqueCodes(
   }
 }
 
+const productChanges = {
+  id: v.id("inventory"),
+  name: v.optional(v.string()),
+  brand: v.optional(v.string()),
+  unit: v.optional(v.string()),
+  sku: v.optional(v.string()),
+  partNumber: v.optional(v.string()),
+  altPartNumbers: v.optional(v.string()),
+  code: v.optional(v.string()),
+  description: v.optional(v.string()),
+  categoryId: v.optional(v.id("categories")),
+  // El stock no se edita aquí: cada cambio de existencias pasa por un ajuste (con motivo, usuario y fecha)
+  minQuantity: v.optional(v.number()),
+  costPrice: v.optional(v.number()),
+  salePrice: v.optional(v.number()),
+  supplier: v.optional(v.string()),
+  supplierIds: v.optional(v.array(v.id("clients"))),
+  location: v.optional(v.string()),
+  status: v.optional(v.union(v.literal("Activo"), v.literal("Inactivo"))),
+};
+
+/** Cambia la ficha de un producto; las existencias van por ajuste. La usan la app y el asistente. */
+export async function patchProduct(ctx: MutationCtx, current: Doc<"inventory">, args: ObjectType<typeof productChanges>) {
+  if (args.name !== undefined && !args.name.trim()) throw new ConvexError("El nombre es obligatorio.");
+  // Solo se comprueba lo que cambia: un repetido antiguo no impide editar el resto
+  const changed = (next: string | undefined, prev: string | undefined) => (normalizeSearch(next) === normalizeSearch(prev) ? undefined : next);
+  await assertUniqueCodes(ctx, current.orgId, { sku: changed(args.sku, current.sku), code: changed(args.code, current.code) }, current._id);
+  if (args.salePrice !== undefined && args.salePrice < 0) throw new ConvexError("El precio de venta no puede ser negativo.");
+  if (args.costPrice !== undefined && args.costPrice < 0) throw new ConvexError("El costo no puede ser negativo.");
+  const { id, ...updates } = args;
+  // Un SKU vacío lo borra
+  if (updates.sku !== undefined) updates.sku = updates.sku.trim() || undefined;
+  return await ctx.db.patch(id, {
+    ...roundPrices(updates),
+    searchText: inventorySearchText({ ...current, ...updates }),
+    updatedAt: Date.now(),
+  });
+}
+
 export const update = mutation({
-  args: {
-    id: v.id("inventory"),
-    name: v.optional(v.string()),
-    brand: v.optional(v.string()),
-    unit: v.optional(v.string()),
-    sku: v.optional(v.string()),
-    partNumber: v.optional(v.string()),
-    altPartNumbers: v.optional(v.string()),
-    code: v.optional(v.string()),
-    description: v.optional(v.string()),
-    categoryId: v.optional(v.id("categories")),
-    // El stock no se edita aquí: cada cambio de existencias pasa por un ajuste (con motivo, usuario y fecha)
-    minQuantity: v.optional(v.number()),
-    costPrice: v.optional(v.number()),
-    salePrice: v.optional(v.number()),
-    supplier: v.optional(v.string()),
-    supplierIds: v.optional(v.array(v.id("clients"))),
-    location: v.optional(v.string()),
-    status: v.optional(v.union(v.literal("Activo"), v.literal("Inactivo"))),
-  },
-  handler: async (ctx, args) => {
-    const { doc: current } = await requireDocAccess(ctx, "inventory", args.id);
-    if (args.name !== undefined && !args.name.trim()) throw new ConvexError("El nombre es obligatorio.");
-    // Solo se comprueba lo que cambia: un repetido antiguo no impide editar el resto
-    const changed = (next: string | undefined, prev: string | undefined) => (normalizeSearch(next) === normalizeSearch(prev) ? undefined : next);
-    await assertUniqueCodes(ctx, current.orgId, { sku: changed(args.sku, current.sku), code: changed(args.code, current.code) }, current._id);
-    if (args.salePrice !== undefined && args.salePrice < 0) throw new ConvexError("El precio de venta no puede ser negativo.");
-    if (args.costPrice !== undefined && args.costPrice < 0) throw new ConvexError("El costo no puede ser negativo.");
-    const { id, ...updates } = args;
-    // Un SKU vacío lo borra
-    if (updates.sku !== undefined) updates.sku = updates.sku.trim() || undefined;
-    return await ctx.db.patch(id, {
-      ...roundPrices(updates),
-      searchText: inventorySearchText({ ...current, ...updates }),
-      updatedAt: Date.now(),
-    });
-  },
+  args: productChanges,
+  handler: async (ctx, args) => patchProduct(ctx, (await requireDocAccess(ctx, "inventory", args.id)).doc, args),
 });
 
 export const remove = mutation({

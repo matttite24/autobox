@@ -147,7 +147,7 @@ export const purchases = internalQuery({
       if (!found || found.orgId !== w.orgId) throw notFound("una compra");
       return {
         ...summary(found),
-        items: found.items.map((i) => ({ descripcion: i.description, cantidad: i.quantity, costoUnitario: i.unitCost, total: i.total })),
+        items: found.items.map((i) => ({ linea_id: i.id, enCatalogo: Boolean(i.inventoryId), descripcion: i.description, cantidad: i.quantity, costoUnitario: i.unitCost, total: i.total })),
         pagos: (found.payments ?? []).map((x) => ({ fecha: day(x.date), monto: x.amount, metodo: x.method })),
         cuotas: found.installments?.map((x) => ({ vence: day(x.dueDate), monto: x.amount, metodo: x.method })),
       };

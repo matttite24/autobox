@@ -2,7 +2,7 @@
  * Lo que puede hacer el asistente, contado a la persona. Alimenta la guía de Ajustes → Claude y el registro de
  * consultas. Al añadir o cambiar una herramienta en `mcp.ts`: actualizarla aquí y subir `MCP_VERSION`.
  */
-export const MCP_VERSION = "0.6.0";
+export const MCP_VERSION = "0.8.0";
 export const MCP_UPDATED = "30/12/2026";
 
 type Tool = { name: string; can: string; example: string; log: string };
@@ -31,6 +31,25 @@ export const MCP_GUIDE: { group: string; tools: Tool[] }[] = [
     tools: [
       { name: "revisar_factura", can: "Ver cómo saldría la factura, sin enviarla", example: "Factura la ORD-0012", log: "Revisó una factura" },
       { name: "enviar_factura", can: "Enviarla al SRI cuando la confirmes", example: "Sí, envíala", log: "Envió una factura" },
+    ],
+  },
+  {
+    group: "Cambiar el almacén",
+    tools: [
+      { name: "crear_producto", can: "Registrar un repuesto", example: "Crea el filtro de aceite, precio 8, categoría Filtros", log: "Creó un producto" },
+      { name: "editar_producto", can: "Cambiar precio, mínimo o ubicación", example: "Sube las pastillas a 25", log: "Editó un producto" },
+      { name: "ajustar_stock", can: "Corregir existencias tras un conteo", example: "Conté 7 filtros, ajusta el stock", log: "Ajustó existencias" },
+      { name: "crear_servicio", can: "Añadir un servicio", example: "Crea el servicio de alineación a 15", log: "Creó un servicio" },
+      { name: "editar_servicio", can: "Cambiar un servicio y su precio", example: "Sube la alineación a 18", log: "Editó un servicio" },
+    ],
+  },
+  {
+    group: "Comprar",
+    tools: [
+      { name: "crear_proveedor", can: "Registrar un proveedor", example: "Registra a Repuestos Andinos como proveedor", log: "Creó un proveedor" },
+      { name: "registrar_compra", can: "Guardar una factura de compra como borrador", example: "Registra esta factura (adjunta la foto)", log: "Registró una compra" },
+      { name: "editar_compra", can: "Corregir una compra sin cargar", example: "La cantidad de filtros era 6", log: "Corrigió una compra" },
+      { name: "cargar_compra", can: "Sumar la compra al almacén", example: "Carga esa compra al almacén", log: "Cargó una compra" },
     ],
   },
   {

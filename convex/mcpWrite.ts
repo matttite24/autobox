@@ -6,12 +6,20 @@ import { ConvexError, v } from "convex/values";
 import { internalMutation, type MutationCtx } from "./_generated/server";
 import type { Id, TableNames } from "./_generated/dataModel";
 import { changeAppointmentStatus, saveAppointment } from "./appointments";
+import { insertCategory } from "./categories";
+import { insertProduct, patchProduct } from "./inventory";
+import { changePurchaseDetails, changePurchaseItems, insertPurchase, receivePurchase } from "./purchases";
+import { productFinder } from "./lib/purchaseProducts";
+import { purchaseTotals } from "./lib/purchaseTax";
+import { docTaxRate, docZeroTaxRate } from "./lib/taxes";
+import { adjustStock } from "./inventory_adjustments";
+import { insertService, patchService } from "./services";
 import { listSymptoms } from "./lib/symptoms";
 import { assertValidPerson, insertPerson } from "./clients";
 import * as money from "./lib/money";
 import { normalizeSearch } from "./lib/searchText";
 import { STATUS_NAMES } from "./lib/orderLog";
-import { hasRole } from "./lib/roles";
+import { effectiveRoles, hasRole } from "./lib/roles";
 import { connectionWorkshop, NO_WORKSHOP, settingsOf } from "./mcpAccess";
 import { emitirFactura, prepararFactura } from "./countelseg/publico";
 import type { Payload } from "./countelseg/calculo";
@@ -693,5 +701,337 @@ export const sendInvoice = internalMutation({
         ambiente: draft.row.ambiente,
         estado: "En cola: se está enviando. Consulta el resultado con ver_facturas en un momento.",
       };
+    }),
+});
+
+const defined = <T extends object>(data: T) =>
+  Object.fromEntries(Object.entries(data).filter(([, value]) => (typeof value === "string" ? value.trim() !== "" : value !== undefined))) as Partial<T>;
+
+const beforeAfter = (doc: object, changes: object) => ({
+  antes: Object.fromEntries(Object.keys(changes).map((key) => [key, (doc as Record<string, unknown>)[key] ?? null])),
+  ahora: changes,
+});
+
+/** La categoría por nombre. Si no existe, se crea solo cuando la persona lo pidió. */
+async function categoryByName(ctx: Ctx, orgId: Id<"organizations">, name: string, createIt: boolean) {
+  const all = await ctx.db.query("categories").withIndex("by_org", (q) => q.eq("orgId", orgId)).take(500);
+  const found = all.find((c) => normalizeSearch(c.name) === normalizeSearch(name));
+  if (found) return { id: found._id };
+  if (createIt) return { id: await insertCategory(ctx, { orgId, name }) };
+  return {
+    missing: {
+      hecho: false,
+      motivo: `No existe la categoría «${name}». Pregunta si es una de estas; si quiere una nueva, repite con crear_categoria.`,
+      categorias: all.map((c) => c.name).sort((a, b) => a.localeCompare(b, "es")),
+    },
+  };
+}
+
+const productFields = {
+  name: v.optional(v.string()),
+  brand: v.optional(v.string()),
+  unit: v.optional(v.string()),
+  sku: v.optional(v.string()),
+  code: v.optional(v.string()),
+  partNumber: v.optional(v.string()),
+  description: v.optional(v.string()),
+  location: v.optional(v.string()),
+  minQuantity: v.optional(v.number()),
+  costPrice: v.optional(v.number()),
+  salePrice: v.optional(v.number()),
+};
+
+export const createProduct = internalMutation({
+  args: {
+    ...who,
+    ...productFields,
+    name: v.string(),
+    salePrice: v.number(),
+    category: v.string(),
+    quantity: v.optional(v.number()),
+    newCategory: v.optional(v.boolean()),
+    allowSimilar: v.optional(v.boolean()),
+  },
+  handler: async (ctx, { userId, clientId, category, quantity, newCategory, allowSimilar, name, salePrice, ...data }) =>
+    write(ctx, { userId, clientId }, "crear_producto", { name, salePrice, category, quantity, ...data }, true, async ({ orgId }) => {
+      if (!allowSimilar) {
+        const wanted = normalizeSearch(name);
+        const similar = (await ctx.db.query("inventory").withIndex("by_org", (q) => q.eq("orgId", orgId)).take(5000)).filter((i) => normalizeSearch(i.name) === wanted);
+        if (similar.length) {
+          return {
+            hecho: false,
+            motivo: "Ya hay un producto con ese nombre. Pregunta si es ese; si es otro, repite con confirmar_duplicado.",
+            parecidos: similar.slice(0, 5).map((i) => ({ id: i._id, producto: i.name, marca: i.brand, existencias: i.quantity })),
+          };
+        }
+      }
+      const found = await categoryByName(ctx, orgId, category, newCategory === true);
+      if (found.missing) return found.missing;
+      const id = await insertProduct(ctx, { ...defined(data), orgId, name: name.trim(), salePrice, categoryId: found.id, quantity: quantity ?? 0, status: "Activo" });
+      return { hecho: true, id, nombre: name.trim(), existencias: quantity ?? 0 };
+    }),
+});
+
+export const editProduct = internalMutation({
+  args: { ...who, ...productFields, productId: v.string(), category: v.optional(v.string()), newCategory: v.optional(v.boolean()), status: v.optional(v.union(v.literal("Activo"), v.literal("Inactivo"))) },
+  handler: async (ctx, { userId, clientId, productId, category, newCategory, ...data }) =>
+    write(ctx, { userId, clientId }, "editar_producto", {}, false, async ({ orgId }) => {
+      const product = await own(ctx, "inventory", productId, orgId, "El producto");
+      const changes = defined(data);
+      const found = category?.trim() ? await categoryByName(ctx, orgId, category, newCategory === true) : undefined;
+      if (found?.missing) return found.missing;
+      if (!Object.keys(changes).length && !found) throw new ConvexError("No hay nada que cambiar.");
+      await patchProduct(ctx, product, { ...changes, id: product._id, ...(found ? { categoryId: found.id } : {}) });
+      return { hecho: true, id: product._id, nombre: changes.name ?? product.name, ...beforeAfter(product, changes), categoria: category };
+    }),
+});
+
+export const adjust = internalMutation({
+  args: {
+    ...who,
+    reason: v.string(),
+    note: v.optional(v.string()),
+    items: v.array(v.object({ productId: v.string(), quantity: v.number(), current: v.number() })),
+  },
+  handler: async (ctx, { userId, clientId, ...data }) =>
+    write(ctx, { userId, clientId }, "ajustar_stock", {}, false, async (session) => {
+      if (!data.items.length || data.items.length > 50) throw new ConvexError("Indica de 1 a 50 productos.");
+      const items = [];
+      for (const item of data.items) {
+        const product = await own(ctx, "inventory", item.productId, session.orgId, "El producto");
+        items.push({ product, newQuantity: item.quantity, expectedQuantity: item.current });
+      }
+      if (items.every((i) => i.product.quantity === i.newQuantity)) return { hecho: false, motivo: "Las existencias ya son esas: no hay nada que ajustar." };
+      const { adjustmentId, number } = await adjustStock(
+        ctx,
+        {
+          orgId: session.orgId,
+          reason: data.reason,
+          note: [text(data.note), "Hecho con Claude"].filter(Boolean).join(" · "),
+          items: items.map((i) => ({ inventoryId: i.product._id, newQuantity: i.newQuantity, expectedQuantity: i.expectedQuantity })),
+        },
+        session.userId,
+      );
+      return {
+        hecho: true,
+        id: adjustmentId,
+        orden: `AJ-${String(number).padStart(4, "0")}`,
+        cambios: items.map((i) => ({ producto: i.product.name, antes: i.product.quantity, ahora: i.newQuantity })),
+      };
+    }),
+});
+
+const serviceFields = {
+  name: v.optional(v.string()),
+  description: v.optional(v.string()),
+  salePrice: v.optional(v.number()),
+  costPrice: v.optional(v.number()),
+  billingType: v.optional(v.union(v.literal("unit"), v.literal("hour"))),
+};
+
+export const createService = internalMutation({
+  args: { ...who, ...serviceFields, name: v.string(), salePrice: v.number() },
+  handler: async (ctx, { userId, clientId, ...data }) =>
+    write(ctx, { userId, clientId }, "crear_servicio", data, true, async ({ orgId }) => {
+      const id = await insertService(ctx, {
+        orgId,
+        name: data.name,
+        description: data.description,
+        salePrice: data.salePrice,
+        costPrice: data.costPrice ?? 0,
+        billingType: data.billingType ?? "unit",
+        status: "Activo",
+      });
+      return { hecho: true, id, nombre: data.name.trim() };
+    }),
+});
+
+export const editService = internalMutation({
+  args: { ...who, ...serviceFields, serviceId: v.string(), status: v.optional(v.union(v.literal("Activo"), v.literal("Inactivo"))) },
+  handler: async (ctx, { userId, clientId, serviceId, ...data }) =>
+    write(ctx, { userId, clientId }, "editar_servicio", {}, false, async ({ orgId }) => {
+      const service = await own(ctx, "services", serviceId, orgId, "El servicio");
+      const changes = defined(data);
+      if (!Object.keys(changes).length) throw new ConvexError("No hay nada que cambiar.");
+      await patchService(ctx, service, { ...changes, id: service._id });
+      return { hecho: true, id: service._id, nombre: changes.name ?? service.name, ...beforeAfter(service, changes) };
+    }),
+});
+
+export const createSupplier = internalMutation({
+  args: { ...who, name: v.string(), documentId: v.optional(v.string()), phone: v.optional(v.string()), email: v.optional(v.string()), address: v.optional(v.string()) },
+  handler: async (ctx, { userId, clientId, ...data }) =>
+    write(ctx, { userId, clientId }, "crear_proveedor", data, false, async ({ orgId }) => {
+      const people = await peopleOf(ctx, orgId);
+      const ruc = digits(data.documentId);
+      const known = (ruc ? people.find((p) => digits(p.documentId) === ruc) : undefined) ?? people.find((p) => normalizeSearch(p.name) === normalizeSearch(data.name));
+      // Quien ya está registrado solo gana el rol de proveedor: no se duplica ni se le cambian datos
+      if (known) {
+        const roles = effectiveRoles(known);
+        if (!roles.includes("Proveedor")) await ctx.db.patch(known._id, { roles: [...roles, "Proveedor"] });
+        return { hecho: true, id: known._id, nombre: known.name, aviso: roles.includes("Proveedor") ? "Ya estaba registrado como proveedor." : "Ya existía: quedó marcado también como proveedor." };
+      }
+      const id = await insertPerson(ctx, OWNER, { ...data, orgId, roles: ["Proveedor"] });
+      return { hecho: true, id, nombre: data.name.trim() };
+    }),
+});
+
+const purchaseLine = v.object({
+  productId: v.optional(v.string()),
+  code: v.optional(v.string()),
+  description: v.optional(v.string()),
+  quantity: v.number(),
+  unitCost: v.number(),
+  zeroVat: v.optional(v.boolean()),
+});
+type PurchaseLine = { productId?: string; code?: string; description?: string; quantity: number; unitCost: number; zeroVat?: boolean };
+
+async function purchaseItems(ctx: Ctx, orgId: Id<"organizations">, lines: PurchaseLine[]) {
+  if (!lines.length || lines.length > 100) throw new ConvexError("Indica de 1 a 100 líneas.");
+  return Promise.all(
+    lines.map(async (line) => {
+      const product = line.productId ? await own(ctx, "inventory", line.productId, orgId, "El producto") : null;
+      const description = text(line.description) ?? product?.name;
+      if (!description) throw new ConvexError("Cada línea necesita un producto o una descripción.");
+      if (!(line.quantity > 0) || !(line.unitCost >= 0)) throw new ConvexError(`Revisa cantidad y costo de «${description}».`);
+      return {
+        id: crypto.randomUUID(),
+        inventoryId: product?._id,
+        code: text(line.code),
+        description,
+        quantity: line.quantity,
+        unitCost: line.unitCost,
+        total: money.mul(line.unitCost, line.quantity),
+        vat: line.zeroVat ? ("cero" as const) : undefined,
+      };
+    }),
+  );
+}
+
+/** Lo que se cuenta de una compra: totales y líneas con su id, para cargarla. */
+async function purchaseAfter(ctx: Ctx, id: Id<"purchases">) {
+  const purchase = (await ctx.db.get(id))!;
+  const settings = await ctx.db.query("organization_settings").withIndex("by_org", (q) => q.eq("orgId", purchase.orgId)).first();
+  const { subtotal, total } = purchaseTotals(purchase.items, docTaxRate(purchase, settings), docZeroTaxRate(purchase, settings));
+  return {
+    id,
+    proveedor: purchase.supplierName,
+    orden: purchase.number ?? "(sin número)",
+    estado: purchase.status,
+    sinIva: subtotal,
+    total,
+    lineas: purchase.items.map((i) => ({ linea_id: i.id, descripcion: i.description, cantidad: i.quantity, costoUnitario: i.unitCost, enCatalogo: Boolean(i.inventoryId) })),
+  };
+}
+
+/** Compara con el total del papel antes de guardar: así se nota una línea mal leída. */
+async function totalMismatch(ctx: Ctx, orgId: Id<"organizations">, items: { total: number; vat?: "cero" }[], expected: number | undefined) {
+  if (expected === undefined) return null;
+  const settings = await ctx.db.query("organization_settings").withIndex("by_org", (q) => q.eq("orgId", orgId)).first();
+  const { total } = purchaseTotals(items, docTaxRate({}, settings), docZeroTaxRate({}, settings));
+  if (Math.abs(money.sub(total, expected)) <= 0.02) return null;
+  return { hecho: false, motivo: `Las líneas dan ${money.format(total)} con IVA y el documento dice ${money.format(expected)}. Revisa cantidades, costos (van sin IVA) y líneas con IVA 0.` };
+}
+
+export const createPurchase = internalMutation({
+  args: {
+    ...who,
+    supplierId: v.string(),
+    number: v.optional(v.string()),
+    documentType: v.optional(v.union(v.literal("Factura"), v.literal("Nota de venta"), v.literal("Liquidación de compra"), v.literal("Otro"))),
+    issueDate: v.number(),
+    lines: v.array(purchaseLine),
+    expectedTotal: v.optional(v.number()),
+  },
+  handler: async (ctx, { userId, clientId, ...data }) =>
+    write(ctx, { userId, clientId }, "registrar_compra", data, true, async (session) => {
+      const supplier = await own(ctx, "clients", data.supplierId, session.orgId, "El proveedor");
+      if (!hasRole(supplier, "Proveedor")) throw new ConvexError(`${supplier.name} no está marcado como proveedor: usa crear_proveedor.`);
+      const items = await purchaseItems(ctx, session.orgId, data.lines);
+      const wrong = await totalMismatch(ctx, session.orgId, items, data.expectedTotal);
+      if (wrong) return wrong;
+      const id = await insertPurchase(
+        ctx,
+        { orgId: session.orgId, supplierId: supplier._id, supplierName: supplier.name, number: data.number, documentType: data.documentType, issueDate: data.issueDate, items },
+        session.userId,
+      );
+      return { hecho: true, ...(await purchaseAfter(ctx, id)), aviso: "Borrador: aún no entra al almacén. Usa cargar_compra." };
+    }),
+});
+
+export const editPurchase = internalMutation({
+  args: {
+    ...who,
+    purchaseId: v.string(),
+    number: v.optional(v.string()),
+    issueDate: v.optional(v.number()),
+    lines: v.optional(v.array(purchaseLine)),
+    expectedTotal: v.optional(v.number()),
+  },
+  handler: async (ctx, { userId, clientId, ...data }) =>
+    write(ctx, { userId, clientId }, "editar_compra", {}, false, async (session) => {
+      const purchase = await own(ctx, "purchases", data.purchaseId, session.orgId, "La compra");
+      if (purchase.status !== "Borrador") throw new ConvexError("Solo se corrige una compra que aún no se ha cargado; después se hace en la app.");
+      if (data.number === undefined && data.issueDate === undefined && !data.lines) throw new ConvexError("No hay nada que cambiar.");
+      const items = data.lines ? await purchaseItems(ctx, session.orgId, data.lines) : undefined;
+      if (items) {
+        const wrong = await totalMismatch(ctx, session.orgId, items, data.expectedTotal);
+        if (wrong) return wrong;
+        await changePurchaseItems(ctx, purchase, { id: purchase._id, items }, session.userId);
+      }
+      if (data.number !== undefined || data.issueDate !== undefined) {
+        await changePurchaseDetails(
+          ctx,
+          (await ctx.db.get(purchase._id))!,
+          { id: purchase._id, documentType: purchase.documentType ?? "Factura", number: data.number ?? purchase.number, issueDate: data.issueDate ?? purchase.issueDate },
+          session.userId,
+        );
+      }
+      return { hecho: true, ...(await purchaseAfter(ctx, purchase._id)) };
+    }),
+});
+
+export const loadPurchase = internalMutation({
+  args: {
+    ...who,
+    purchaseId: v.string(),
+    newProducts: v.optional(v.array(v.object({ lineId: v.string(), name: v.string(), salePrice: v.number(), category: v.optional(v.string()), newCategory: v.optional(v.boolean()) }))),
+    outside: v.optional(v.array(v.string())),
+  },
+  handler: async (ctx, { userId, clientId, ...data }) =>
+    write(ctx, { userId, clientId }, "cargar_compra", {}, false, async (session) => {
+      const { orgId } = session;
+      const purchase = await own(ctx, "purchases", data.purchaseId, orgId, "La compra");
+      if (purchase.status === "Recibida") return { hecho: false, motivo: "Esa compra ya está cargada al almacén." };
+      if (purchase.status !== "Borrador") throw new ConvexError("La compra está anulada.");
+
+      // Cada línea sin producto se decide a propósito: nada queda fuera del stock sin que la persona lo diga
+      const requested = data.newProducts ?? [];
+      const decided = new Set([...requested.map((p) => p.lineId), ...(data.outside ?? [])]);
+      const open = purchase.items.filter((i) => !i.inventoryId && !decided.has(i.id));
+      if (open.length) {
+        const { find } = await productFinder(ctx, orgId);
+        return {
+          hecho: false,
+          motivo: "Faltan datos de algunas líneas. Para cada una: añádela en productos_nuevos (si el catálogo ya tiene una coincidencia se suma a ese producto) o en sin_inventario.",
+          lineas: await Promise.all(
+            open.map(async (i) => {
+              const match = find(i.code, i.description);
+              const product = match ? await ctx.db.get(match) : null;
+              return { linea_id: i.id, descripcion: i.description, cantidad: i.quantity, costoUnitario: i.unitCost, coincideCon: product ? { producto: product.name, precioSinIva: product.salePrice } : undefined };
+            }),
+          ),
+        };
+      }
+
+      const newProducts = [];
+      for (const product of requested) {
+        const found = product.category?.trim() ? await categoryByName(ctx, orgId, product.category, product.newCategory === true) : undefined;
+        if (found?.missing) return found.missing;
+        newProducts.push({ lineId: product.lineId, name: product.name, salePrice: product.salePrice, categoryId: found?.id });
+      }
+      await receivePurchase(ctx, purchase, { id: purchase._id, newProducts }, session.userId);
+      const after = await purchaseAfter(ctx, purchase._id);
+      return { hecho: true, ...after, pago: "Queda por pagar: el pago se registra en la app." };
     }),
 });

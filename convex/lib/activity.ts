@@ -16,7 +16,9 @@ export async function logActivity(
     label?: string;
     text: string;
   },
+  /** Quién actúa cuando no hay sesión de la app (el asistente). */
+  by?: Id<"users">,
 ) {
-  const userId = (await getAuthUserId(ctx)) ?? undefined;
+  const userId = by ?? (await getAuthUserId(ctx)) ?? undefined;
   await ctx.db.insert("activity_events", { ...entry, userId, at: Date.now() });
 }

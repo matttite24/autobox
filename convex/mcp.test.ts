@@ -544,4 +544,102 @@ describe("asistente (MCP)", () => {
     expect((await ask("revisar_factura", { documento: "ORD-0001" })).data).toMatchObject({ hecho: false });
     expect(await invoices()).toHaveLength(1);
   });
+
+  test("crea y edita productos y servicios, y ajusta existencias dejando constancia", async () => {
+    const s = await setup();
+    const theirs = await s.t.run(async (ctx) => {
+      const categoryId = await ctx.db.insert("categories", { orgId: s.otherOrgId, name: "Filtros" });
+      return ctx.db.insert("inventory", { orgId: s.otherOrgId, name: "Ajeno", code: "A1", categoryId, quantity: 9, salePrice: 1, status: "Activo", createdAt: 0, updatedAt: 0 });
+    });
+    const accessToken = await connect(s);
+    const ask = async (name: string, args: Record<string, unknown>) => {
+      const result = await call(s.t, accessToken, name, args);
+      const raw = result.content[0].text as string;
+      return { error: result.isError === true, raw, data: result.isError ? null : JSON.parse(raw) };
+    };
+
+    // La categoría de otro taller no cuenta: hay que crearla aquí
+    const product = { nombre: "Filtro de aceite", precio_venta: 8, costo: 5, categoria: "Filtros", cantidad: 4, ubicacion: "A1" };
+    expect((await ask("crear_producto", product)).data).toMatchObject({ hecho: false, categorias: [] });
+    const made = await ask("crear_producto", { ...product, crear_categoria: true });
+    expect(made.data, made.raw).toMatchObject({ hecho: true, existencias: 4 });
+    expect((await ask("crear_producto", { ...product, precio_venta: 9 })).data).toMatchObject({ hecho: false });
+    const id = made.data.id as string;
+    const row = () => s.t.run(async (ctx) => (await ctx.db.query("inventory").collect()).find((i) => i._id === id)!);
+
+    const edited = await ask("editar_producto", { producto_id: id, precio_venta: 9.5, minimo: 2 });
+    expect(edited.data, edited.raw).toMatchObject({ antes: { salePrice: 8, minQuantity: null }, ahora: { salePrice: 9.5, minQuantity: 2 } });
+    expect(await row()).toMatchObject({ name: "Filtro de aceite", salePrice: 9.5, costPrice: 5, location: "A1", quantity: 4 });
+
+    const count = { motivo: "Conteo", productos: [{ producto_id: id, cantidad_actual: 4, cantidad_nueva: 7 }] };
+    const adjusted = await ask("ajustar_stock", count);
+    expect(adjusted.data, adjusted.raw).toMatchObject({ orden: "AJ-0001", cambios: [{ antes: 4, ahora: 7 }] });
+    expect((await ask("ajustar_stock", count)).data).toMatchObject({ hecho: false });
+    expect((await ask("ajustar_stock", { motivo: "Otro", productos: [{ producto_id: id, cantidad_actual: 4, cantidad_nueva: 1 }] })).raw).toContain("cambió");
+    expect((await row()).quantity).toBe(7);
+    const [adjustment] = await s.t.run((ctx) => ctx.db.query("inventory_adjustments").collect());
+    expect(adjustment).toMatchObject({ userId: s.ownerId, reason: "Conteo", note: "Hecho con Claude" });
+
+    const service = await ask("crear_servicio", { nombre: "Alineación", precio_venta: 15 });
+    expect(service.data, service.raw).toMatchObject({ hecho: true });
+    expect((await ask("editar_servicio", { servicio_id: service.data.id, precio_venta: 18 })).data).toMatchObject({ antes: { salePrice: 15 }, ahora: { salePrice: 18 } });
+
+    for (const [name, args] of [
+      ["editar_producto", { producto_id: theirs, precio_venta: 2 }],
+      ["ajustar_stock", { motivo: "x", productos: [{ producto_id: theirs, cantidad_actual: 9, cantidad_nueva: 0 }] }],
+    ] as const) {
+      expect((await ask(name, args)).raw, name).toContain("no existe en este taller");
+    }
+  });
+
+  test("registra una compra, la corrige y la carga al almacén sin mover dinero", async () => {
+    const s = await setup();
+    const data = await s.t.run(async (ctx) => {
+      const categoryId = await ctx.db.insert("categories", { orgId: s.orgId, name: "Filtros" });
+      const productId = await ctx.db.insert("inventory", { orgId: s.orgId, name: "Filtro", code: "F1", categoryId, quantity: 1, costPrice: 4, salePrice: 8, status: "Activo", createdAt: 0, updatedAt: 0 });
+      const clientId = await ctx.db.insert("clients", { orgId: s.orgId, name: "Ana", documentId: "1600123456" });
+      const theirs = await ctx.db.insert("clients", { orgId: s.otherOrgId, name: "Ajeno", roles: ["Proveedor"] });
+      return { productId, clientId, theirs };
+    });
+    const accessToken = await connect(s);
+    const ask = async (name: string, args: Record<string, unknown>) => {
+      const result = await call(s.t, accessToken, name, args);
+      const raw = result.content[0].text as string;
+      return { error: result.isError === true, raw, data: result.isError ? null : JSON.parse(raw) };
+    };
+    const stock = () => s.t.run(async (ctx) => (await ctx.db.query("inventory").collect()).map((i) => [i.name, i.quantity, i.costPrice]));
+
+    const supplier = await ask("crear_proveedor", { nombre: "Repuestos Andinos", ruc: "1790012345001" });
+    expect(supplier.data, supplier.raw).toMatchObject({ hecho: true });
+    // Quien ya existe no se duplica
+    expect((await ask("crear_proveedor", { nombre: "Ana", ruc: "1600123456" })).data.id).toBe(data.clientId);
+
+    const bill = {
+      proveedor_id: supplier.data.id, fecha: "2026-12-29", numero: "001-001-000000123",
+      lineas: [{ producto_id: data.productId, cantidad: 4, costo_unitario: 5 }, { descripcion: "Bujía", cantidad: 2, costo_unitario: 3 }, { descripcion: "Flete", cantidad: 1, costo_unitario: 2 }],
+    };
+    expect((await ask("registrar_compra", { ...bill, total_documento: 99 })).data).toMatchObject({ hecho: false });
+    const made = await ask("registrar_compra", { ...bill, total_documento: 32.2 });
+    expect(made.data, made.raw).toMatchObject({ hecho: true, estado: "Borrador", total: 32.2 });
+    expect((await ask("registrar_compra", { ...bill, total_documento: 32.2 })).data.id).toBe(made.data.id);
+    expect((await ask("registrar_compra", { ...bill, lineas: bill.lineas.slice(0, 1) })).raw).toContain("Ya existe un documento");
+
+    const edited = await ask("editar_compra", { compra_id: made.data.id, lineas: [{ producto_id: data.productId, cantidad: 6, costo_unitario: 5 }, ...bill.lineas.slice(1)] });
+    expect(edited.data, edited.raw).toMatchObject({ total: 43.7 });
+    expect(await stock()).toEqual([["Filtro", 1, 4]]);
+
+    // Las líneas sin producto se deciden antes de cargar
+    const pending = await ask("cargar_compra", { compra_id: made.data.id });
+    expect(pending.data, pending.raw).toMatchObject({ hecho: false, lineas: [{ descripcion: "Bujía" }, { descripcion: "Flete" }] });
+    const [spark, freight] = pending.data.lineas as { linea_id: string }[];
+    const loaded = await ask("cargar_compra", { compra_id: made.data.id, productos_nuevos: [{ linea_id: spark.linea_id, nombre: "Bujía", precio_venta: 6 }], sin_inventario: [freight.linea_id] });
+    expect(loaded.data, loaded.raw).toMatchObject({ hecho: true, estado: "Recibida" });
+    expect(await stock()).toEqual([["Filtro", 7, 5], ["Bujía", 2, 3]]);
+    expect((await ask("cargar_compra", { compra_id: made.data.id })).data).toMatchObject({ hecho: false });
+    expect((await ask("editar_compra", { compra_id: made.data.id, numero: "1" })).error).toBe(true);
+    expect(await s.t.run((ctx) => ctx.db.query("finance_transactions").collect())).toHaveLength(0);
+    const events = await s.t.run((ctx) => ctx.db.query("activity_events").collect());
+    expect(events.length > 0 && events.every((e) => e.userId === s.ownerId)).toBe(true);
+    expect((await ask("registrar_compra", { ...bill, numero: "2", proveedor_id: data.theirs })).raw).toContain("no existe en este taller");
+  });
 });
