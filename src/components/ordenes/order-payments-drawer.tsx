@@ -22,7 +22,8 @@ import {
 import { toastManager } from "@/components/ui/toast";
 import { ConfirmDeleteButton } from "@/components/ui/confirm-delete-button";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
-import { CalendarIcon, TagIcon } from "@/components/icons";
+import { ArrowLeftRightIcon, BanknoteIcon, CalendarIcon, CreditCardIcon, TagIcon, WalletIcon } from "@/components/icons";
+import { cn } from "@/lib/utils";
 import { useOrg } from "@/components/providers/org-provider";
 import { isStaleCash } from "@convex/lib/dates";
 import * as money from "@convex/lib/money";
@@ -36,6 +37,8 @@ type OrderPayment = {
   date: number;
   reference?: string;
 };
+
+const METHOD_ICONS: Record<string, typeof WalletIcon> = { Efectivo: BanknoteIcon, Tarjeta: CreditCardIcon, Transferencia: ArrowLeftRightIcon };
 
 interface OrderPaymentsPanelProps {
   entityId: Id<"work_orders"> | Id<"sales">;
@@ -69,6 +72,8 @@ export function OrderPaymentsPanel({ entityId, entityType = "order", payments, s
   });
 
   const [saving, setSaving] = useState(false);
+  // Se pidió registrar sin el comprobante: el campo lo señala hasta que se escriba
+  const [missingReference, setMissingReference] = useState(false);
 
   // Solo los medios activos en Ajustes → Finanzas
   const settings = useQuery(api.organizations.settings, orgId ? { orgId } : "skip");
@@ -96,7 +101,12 @@ export function OrderPaymentsPanel({ entityId, entityType = "order", payments, s
       });
       return;
     }
-    
+    if (newPayment.method !== "Efectivo" && !newPayment.reference.trim()) {
+      setMissingReference(true);
+      toastManager.add({ type: "error", title: "Falta el comprobante", description: "Escribe el número de comprobante para registrar el pago." });
+      return;
+    }
+
     const payment: OrderPayment = {
       id: crypto.randomUUID(),
       amount: amountNum,
@@ -123,8 +133,7 @@ export function OrderPaymentsPanel({ entityId, entityType = "order", payments, s
     }
   };
 
-  const transferNeedsBank = newPayment.method === "Transferencia" && !newPayment.bankId;
-  const cardNeedsNetwork = newPayment.method === "Tarjeta" && !newPayment.networkId;
+  const showReferenceError = missingReference && newPayment.method !== "Efectivo" && !newPayment.reference.trim();
 
   const handleRemovePayment = async (paymentId: string) => {
     try {
@@ -155,19 +164,27 @@ export function OrderPaymentsPanel({ entityId, entityType = "order", payments, s
             
             <div className="space-y-3">
               <Label>Método de Pago</Label>
-              <div className="flex flex-wrap gap-2">
-                {methods.map((method) => (
-                  <Button
-                    key={method}
-                    type="button"
-                    variant={newPayment.method === method ? "default" : "outline"}
-                    className="flex-1"
-                    disabled={method === "Efectivo" && noCash}
-                    onClick={() => setNewPayment({...newPayment, method})}
-                  >
-                    {method}
-                  </Button>
-                ))}
+              <div className="grid grid-cols-3 gap-2">
+                {methods.map((method) => {
+                  const Icon = METHOD_ICONS[method] ?? WalletIcon;
+                  const selected = newPayment.method === method;
+                  return (
+                    <button
+                      key={method}
+                      type="button"
+                      aria-pressed={selected}
+                      disabled={method === "Efectivo" && noCash}
+                      onClick={() => setNewPayment({ ...newPayment, method })}
+                      className={cn(
+                        "flex min-w-0 flex-col items-center justify-center gap-1.5 rounded-lg border px-1 py-3 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50",
+                        selected ? "border-foreground bg-muted" : "text-muted-foreground hover:bg-muted/50",
+                      )}
+                    >
+                      <Icon className="size-6" />
+                      <span className="max-w-full truncate">{method}</span>
+                    </button>
+                  );
+                })}
               </div>
               {noCash ? (
                 <p className="text-xs text-muted-foreground">
@@ -178,12 +195,16 @@ export function OrderPaymentsPanel({ entityId, entityType = "order", payments, s
             
             {newPayment.method !== "Efectivo" && (
               <div className="space-y-2">
-                <Label>Referencia / Comprobante</Label>
-                <Input 
+                <Label htmlFor="cobro-comprobante">Comprobante</Label>
+                <Input
+                  id="cobro-comprobante"
+                  aria-required
+                  aria-invalid={showReferenceError}
                   placeholder={newPayment.method === "Transferencia" ? "N° de transacción o referencia" : "N° de transacción"}
                   value={newPayment.reference}
                   onChange={(e) => setNewPayment({...newPayment, reference: e.target.value})}
                 />
+                {showReferenceError && <p role="alert" className="text-xs text-destructive-foreground">Falta el número de comprobante.</p>}
               </div>
             )}
 
@@ -200,7 +221,7 @@ export function OrderPaymentsPanel({ entityId, entityType = "order", payments, s
                   <SelectTrigger>
                     <SelectValue placeholder="Selecciona una red" />
                   </SelectTrigger>
-                  <SelectContent>
+                  <SelectContent alignItemWithTrigger={false}>
                     {paymentNetworks?.filter((network) => network.status === "Activo").map((network) => (
                       <SelectItem key={network._id} value={network._id}>
                         {network.name} · {network.commissionRate.toFixed(2)}%
@@ -223,7 +244,7 @@ export function OrderPaymentsPanel({ entityId, entityType = "order", payments, s
                     <SelectTrigger>
                       <SelectValue placeholder="Selecciona un banco" />
                     </SelectTrigger>
-                    <SelectContent>
+                    <SelectContent alignItemWithTrigger={false}>
                       {banks?.filter((bank) => bank.status !== "Inactivo").map((bank) => (
                         <SelectItem key={bank._id} value={bank._id}>
                           <OptionText option={bankOption(bank)} />
@@ -283,10 +304,10 @@ export function OrderPaymentsPanel({ entityId, entityType = "order", payments, s
   if (readOnly) return paymentList.length > 0 ? history : empty("No se registraron pagos.");
 
   return (
-    <div className="grid gap-8 lg:grid-cols-2">
+    <div className="grid gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
       <form onSubmit={handleAddPayment} className="grid content-start gap-5">
         {formFields}
-        <Button type="submit" className="w-full" loading={saving} disabled={(Number(newPayment.amount) || 0) <= 0 || transferNeedsBank || cardNeedsNetwork}>
+        <Button type="submit" className="w-full" loading={saving} disabled={(Number(newPayment.amount) || 0) <= 0}>
           Registrar pago
         </Button>
       </form>

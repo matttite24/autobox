@@ -43,6 +43,7 @@ async function setup() {
         payment: {
           id, amount, method, date: 1,
           ...(method === "Transferencia" ? { bankId: ids.bankId } : {}),
+          ...(method === "Efectivo" ? {} : { reference: "001" }),
           ...(method === "Tarjeta" ? { networkId: ids.networkId } : {}),
         },
       });
@@ -147,7 +148,7 @@ describe("quitar o anular pagos", () => {
     const s = await setup();
     const id: Id<"sales"> = await s.as.mutation(api.sales.create, { orgId: s.orgId, clientName: "x" });
     await s.as.mutation(api.sales.changeItems, { id, change: { op: "add", item: bare } });
-    const payment = { amount: 50, method: "Transferencia" as const, bankId: s.bankId, date: 1 };
+    const payment = { amount: 50, method: "Transferencia" as const, bankId: s.bankId, reference: "001", date: 1 };
     for (const pid of ["a", "b"]) await s.as.mutation(api.sales.addPayment, { id, payment: { id: pid, ...payment } });
     await expect(s.as.mutation(api.sales.remove, { id })).rejects.toThrow("anúlala");
     for (const paymentId of ["a", "b"]) await s.as.mutation(api.sales.removePayment, { id, paymentId });

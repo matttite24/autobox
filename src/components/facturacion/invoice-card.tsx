@@ -45,17 +45,17 @@ export function InvoiceCard({ factura, isOwner }: { factura: Invoice; isOwner: b
   };
 
   return (
-    <div className="space-y-2 rounded-lg border p-3 text-sm">
+    <div className={`space-y-3 rounded-xl border p-4 text-sm ${review ? "border-warning/32" : ""}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-medium">{factura.numero ?? factura.referencia}</span>
         <Badge variant={review ? "warning" : "outline"}>{invoiceLabel(factura.estado)}</Badge>
       </div>
-      <p className="text-muted-foreground">{money.format(factura.total)}</p>
+      <p className="text-2xl font-semibold tabular-nums">{money.format(factura.total)}</p>
       <p className="text-xs text-muted-foreground">{factura.cuenta}</p>
       {factura.ambiente === "PRUEBAS" && <p className="text-xs text-warning-foreground">Ambiente de pruebas: sin validez tributaria.</p>}
-      {factura.mensaje && <p className="text-xs text-muted-foreground">{factura.mensaje}</p>}
+      {factura.mensaje && <p className={review ? "rounded-lg bg-warning/10 px-3 py-2 text-warning-foreground" : "text-muted-foreground"}>{factura.mensaje}</p>}
       {factura.estado === "INCIERTA" && (
-        <p className="text-xs">No la emitas de nuevo: pudo haberse registrado. Revísala primero en COUNTELSEG.</p>
+        <p className="font-medium">No la emitas de nuevo: pudo haberse registrado. Revísala primero en COUNTELSEG.</p>
       )}
       {factura.claveAcceso && <p className="break-all font-mono text-xs text-muted-foreground">{factura.claveAcceso}</p>}
 

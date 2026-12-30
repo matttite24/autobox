@@ -128,22 +128,22 @@ function Invoice({ order, onEditingClient }: { order: Order; onEditingClient: (e
         balance={0}
         metodo={method}
         onEditingClient={onEditingClient}
-        extra={
-          <div className="space-y-3">
-            <p className="rounded-lg bg-warning/10 px-3 py-2 text-xs text-warning-foreground">
-              Antes de emitir, confirma que no se facturó en el sistema anterior. Pagado según ese sistema: {money.format(order.paid)}.
-            </p>
-            {!order.clientId && (
-              <div className="space-y-1.5">
-                <p className="text-xs font-medium text-muted-foreground">Cliente (en la orden antigua: {order.customerName || "sin nombre"})</p>
-                <SearchSelect value="" onChange={assign} options={(clients ?? []).map((c) => ({ value: c._id, label: [c.name, c.documentId].filter(Boolean).join(" · ") }))} placeholder="Buscar cliente..." />
-              </div>
-            )}
+        clienteExtra={
+          !order.clientId && (
             <div className="space-y-1.5">
-              <p className="text-xs font-medium text-muted-foreground">Cómo se pagó</p>
-              <SelectField label="Cómo se pagó" value={method} options={[...METHODS]} onChange={setMethod} />
+              <p className="text-xs font-medium text-muted-foreground">Cliente (en la orden antigua: {order.customerName || "sin nombre"})</p>
+              <SearchSelect value="" onChange={assign} options={(clients ?? []).map((c) => ({ value: c._id, label: [c.name, c.documentId].filter(Boolean).join(" · ") }))} placeholder="Buscar cliente..." />
             </div>
+          )
+        }
+        pagoExtra={
+          <div className="space-y-1.5">
+            <p className="text-xs font-medium text-muted-foreground">Cómo se pagó. Pagado según el sistema anterior: {money.format(order.paid)}</p>
+            <SelectField label="Cómo se pagó" value={method} options={[...METHODS]} onChange={setMethod} />
           </div>
+        }
+        aviso={
+          <p className="rounded-lg bg-warning/10 px-3 py-2 text-warning-foreground">Antes de emitir, confirma que no se facturó en el sistema anterior.</p>
         }
       />
     </div>

@@ -165,7 +165,7 @@ export function SaleDetailsDrawer({ sale, open, onOpenChange }: SaleDetailsDrawe
 
   return (
     <Drawer position="right" open={open} onOpenChange={handleOpenChange}>
-      <DrawerPopup variant="straight" className={`w-full sm:max-w-3xl ${editingClient || creatingClient ? "pointer-events-none !opacity-0" : ""}`}>
+      <DrawerPopup variant="straight" className={`w-full border-s-0 sm:max-w-3xl ${editingClient || creatingClient ? "pointer-events-none !opacity-0" : ""}`}>
         {/* Franja del color del estado actual */}
         <div className={`absolute inset-x-0 top-0 z-10 h-1 ${SALE_ACCENT[sale?.status ?? "Pendiente"] ?? "bg-muted-foreground"}`} aria-hidden="true" />
 

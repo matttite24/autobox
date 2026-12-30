@@ -362,50 +362,36 @@ export const remove = mutation({
     id: v.id("clients"),
   },
   handler: async (ctx, args) => {
-    const { doc, access } = await requireManagerDoc(ctx, "clients", args.id, "Solo el propietario o un administrador puede eliminar personas.");
+    const { access } = await requireManagerDoc(ctx, "clients", args.id, "Solo el propietario o un administrador puede eliminar personas.");
     const orgId = access.membership.orgId;
 
-    const roles = effectiveRoles(doc);
-    const isTrabajador = roles.includes("Trabajador");
-    const isProveedor = roles.includes("Proveedor");
-    const isCliente = roles.includes("Cliente");
+    // Se revisa todo, tenga el rol que tenga hoy: quitar un rol no borra lo que ya quedó a su nombre
+    const block = (found: unknown, reason: string) => {
+      if (found) throw new ConvexError(`No se puede eliminar porque ${reason}`);
+    };
+    const id = args.id;
 
-    if (isTrabajador) {
-      const payrolls = await ctx.db.query("payroll_payments").withIndex("by_workerId", q => q.eq("workerId", args.id)).first();
-      if (payrolls) throw new ConvexError("No se puede eliminar porque tiene pagos de nómina asociados.");
-
-      const advances = await ctx.db.query("salary_advances").withIndex("by_workerId", q => q.eq("workerId", args.id)).first();
-      if (advances) throw new ConvexError("No se puede eliminar porque tiene anticipos de sueldo asociados.");
-
-      const assigned = await ctx.db.query("work_orders").withIndex("by_org_number", q => q.eq("orgId", orgId)).filter(q => q.eq(q.field("assignedWorkerId"), args.id)).first();
-      if (assigned) throw new ConvexError("No se puede eliminar porque figura como técnico en órdenes. Márcalo como «Inactivo» en su ficha.");
-
-      const finance = await ctx.db.query("finance_transactions").withIndex("by_org_and_confirmedAt", q => q.eq("orgId", orgId)).filter(q => q.eq(q.field("workerId"), args.id)).first();
-      if (finance) throw new ConvexError("No se puede eliminar porque tiene transacciones financieras asociadas.");
-    }
-
-    if (isCliente) {
-      const vehicles = await ctx.db.query("vehicles").withIndex("by_client", q => q.eq("clientId", args.id)).first();
-      if (vehicles) throw new ConvexError("No se puede eliminar porque tiene vehículos registrados.");
-
-      const workOrders = await ctx.db.query("work_orders").withIndex("by_client", q => q.eq("clientId", args.id)).first();
-      if (workOrders) throw new ConvexError("No se puede eliminar porque tiene órdenes de trabajo asociadas.");
-
-      const legacy = await ctx.db.query("legacy_orders").withIndex("by_client", q => q.eq("clientId", args.id)).first();
-      if (legacy) throw new ConvexError("No se puede eliminar porque tiene órdenes históricas asociadas.");
-
-      const sales = await ctx.db.query("sales").withIndex("by_client", q => q.eq("clientId", args.id)).first();
-      if (sales) throw new ConvexError("No se puede eliminar porque tiene ventas asociadas.");
-    }
-
-    if (isProveedor) {
-      const purchases = await ctx.db.query("purchases").withIndex("by_supplier", q => q.eq("supplierId", args.id)).first();
-      if (purchases) throw new ConvexError("No se puede eliminar porque tiene compras asociadas.");
-
-      const items = await ctx.db.query("inventory").withIndex("by_org", q => q.eq("orgId", orgId)).collect();
-      const hasInventory = items.some(i => i.supplierIds?.includes(args.id));
-      if (hasInventory) throw new ConvexError("No se puede eliminar porque está asociado a productos en el inventario.");
-    }
+    block(await ctx.db.query("work_orders").withIndex("by_client", (q) => q.eq("clientId", id)).first(), "tiene órdenes de trabajo asociadas.");
+    block(await ctx.db.query("sales").withIndex("by_client", (q) => q.eq("clientId", id)).first(), "tiene ventas asociadas.");
+    block(await ctx.db.query("legacy_orders").withIndex("by_client", (q) => q.eq("clientId", id)).first(), "tiene órdenes históricas asociadas.");
+    block(await ctx.db.query("purchases").withIndex("by_supplier", (q) => q.eq("supplierId", id)).first(), "tiene compras asociadas.");
+    block(await ctx.db.query("vehicles").withIndex("by_client", (q) => q.eq("clientId", id)).first(), "tiene vehículos registrados.");
+    block(
+      await ctx.db.query("appointments").withIndex("by_org_and_date", (q) => q.eq("orgId", orgId)).filter((q) => q.eq(q.field("clientId"), id)).first(),
+      "tiene citas registradas.",
+    );
+    block(await ctx.db.query("payroll_payments").withIndex("by_workerId", (q) => q.eq("workerId", id)).first(), "tiene pagos de nómina asociados.");
+    block(await ctx.db.query("salary_advances").withIndex("by_workerId", (q) => q.eq("workerId", id)).first(), "tiene anticipos de sueldo asociados.");
+    block(
+      await ctx.db.query("work_orders").withIndex("by_org_number", (q) => q.eq("orgId", orgId)).filter((q) => q.eq(q.field("assignedWorkerId"), id)).first(),
+      "figura como técnico en órdenes. Márcalo como «Inactivo» en su ficha.",
+    );
+    block(
+      await ctx.db.query("finance_transactions").withIndex("by_org_and_confirmedAt", (q) => q.eq("orgId", orgId)).filter((q) => q.eq(q.field("workerId"), id)).first(),
+      "tiene transacciones financieras asociadas.",
+    );
+    const items = await ctx.db.query("inventory").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect();
+    block(items.some((item) => item.supplierIds?.includes(id)), "está asociado a productos en el inventario.");
 
     await ctx.db.delete(args.id);
   }

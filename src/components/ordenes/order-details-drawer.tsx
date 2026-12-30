@@ -319,7 +319,7 @@ export function OrderDetailsDrawer({
         onOpenChange={(next) => { if (next || !document.body.classList.contains("driver-active")) setMainOpen(next); }}
       >
         {trigger && <DrawerTrigger render={trigger} nativeButton={false} />}
-        <DrawerPopup variant="straight" className={`w-full sm:max-w-3xl ${editingClient ? "pointer-events-none !opacity-0" : ""}`}>
+        <DrawerPopup variant="straight" className={`w-full border-s-0 sm:max-w-3xl ${editingClient ? "pointer-events-none !opacity-0" : ""}`}>
         {/* Franja del color del estado actual */}
         <div className={`absolute inset-x-0 top-0 z-10 h-1 ${ORDER_STATUS_ACCENT[order.status] ?? "bg-muted-foreground"}`} aria-hidden="true" />
 
@@ -602,14 +602,159 @@ export function OrderDetailsDrawer({
           <TabsPanel value="ingreso" className="flex min-h-0 flex-col">
             <DrawerPanel className="overflow-y-auto space-y-6 !pt-4">
 
+              <section aria-labelledby="orden-recepcion" className="space-y-4 rounded-xl border bg-card p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 id="orden-recepcion" className="text-sm font-semibold">Recepción del {config.assetLabel.toLowerCase()}</h4>
+                  <PrintTemplateButton kind="ingreso" id={String(order._id)} label="Imprimir ticket" variant="outline" compact />
+                </div>
 
-              <PrintTemplateButton kind="ingreso" id={String(order._id)} label="Imprimir ticket de ingreso" variant="outline" />
+                {/* Motivos */}
+                <div>
+                  <div className="flex items-center justify-between mb-3">
+                    <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      <StickyNoteIcon className="h-3.5 w-3.5" /> Motivos de ingreso
+                    </p>
+                    {order.status !== "Cancelada" && !isAddingSymptom && (
+                      <Button type="button" variant="ghost" size="xs" className="text-muted-foreground" onClick={() => setIsAddingSymptom(true)}>
+                        <PlusIcon className="h-3.5 w-3.5" /> Añadir
+                      </Button>
+                    )}
+                  </div>
 
-              {/* Asignación */}
-              <section className="space-y-3">
-                <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  <UserSettingsIcon className="h-3.5 w-3.5" /> Asignación
-                </p>
+                  <div className="space-y-2">
+                    {symptoms.length > 0 ? (
+                      symptoms.map(({ index, text, checked, voided }) => (
+                        <div
+                          key={`${index}-${text}`}
+                          className={`flex items-center gap-3 rounded-lg border py-1.5 pl-3 pr-1.5 text-sm transition-colors ${voided ? "border-dashed" : checked ? "bg-muted/60 border-muted" : "bg-muted/30"}`}
+                        >
+                          <Checkbox
+                            checked={checked}
+                            disabled={voided}
+                            aria-label={`Marcar motivo: ${text}`}
+                            onCheckedChange={async () => {
+                              const current = order.symptomsChecked ?? [];
+                              const next = checked ? current.filter((n) => n !== index) : [...current, index];
+                              try {
+                                await updateSymptomsChecked({ id: order._id, symptomsChecked: next });
+                              } catch (error) {
+                                toastManager.add({ type: "error", title: "No se pudo marcar el motivo", description: errorMessage(error, "Inténtalo de nuevo.") });
+                              }
+                            }}
+                          />
+                          <span className={`min-w-0 flex-1 break-words leading-snug ${checked || voided ? "line-through text-muted-foreground" : ""}`}>
+                            {text}
+                          </span>
+                          {voided && <Badge variant="secondary" size="sm">Anulado</Badge>}
+                          {order.status !== "Cancelada" && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="xs"
+                              className="shrink-0 text-muted-foreground"
+                              aria-label={`${voided ? "Restaurar" : "Anular"} motivo: ${text}`}
+                              onClick={async () => {
+                                try {
+                                  await setSymptomVoided({ id: order._id, index, voided: !voided });
+                                } catch (error) {
+                                  toastManager.add({ type: "error", title: "No se pudo cambiar el motivo", description: errorMessage(error, "Inténtalo de nuevo.") });
+                                }
+                              }}
+                            >
+                              {voided ? "Restaurar" : "Anular"}
+                            </Button>
+                          )}
+                        </div>
+                      ))
+                    ) : (
+                      <div className="rounded-lg border border-dashed px-3 py-4 text-center text-sm text-muted-foreground">
+                        Sin motivos registrados.
+                      </div>
+                    )}
+                  </div>
+
+                  {order.status !== "Cancelada" && (
+                    isAddingSymptom ? (
+                      <div className="flex gap-2 items-center mt-3">
+                        <Input
+                          value={newSymptomText}
+                          onChange={(e) => setNewSymptomText(e.target.value)}
+                          placeholder="Escribe el motivo..."
+                          className="h-8 text-sm"
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') { e.preventDefault(); handleAddSymptom(); }
+                            if (e.key === 'Escape') { setIsAddingSymptom(false); setNewSymptomText(""); }
+                          }}
+                          autoFocus
+                        />
+                        <Button size="icon" variant="ghost" className="h-8 w-8 shrink-0" onClick={() => { setIsAddingSymptom(false); setNewSymptomText(""); }}>
+                          <CloseIcon className="h-4 w-4" />
+                        </Button>
+                        <Button size="sm" className="h-8 shrink-0" onClick={handleAddSymptom}>OK</Button>
+                      </div>
+                    ) : null
+                  )}
+                </div>
+
+                {/* Inspección */}
+                <div className="border-t pt-4">
+                  <div className="flex items-center justify-between mb-3">
+                    <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      <EditIcon className="h-3.5 w-3.5" /> Inspección inicial
+                    </p>
+                    {order.status !== "Cancelada" && !isEditingInspection && (
+                      <Button type="button" variant="ghost" size="xs" className="text-muted-foreground" onClick={() => { setInspectionText(order.inspection || ""); setIsEditingInspection(true); }}>
+                        <PencilIcon className="h-3.5 w-3.5" /> Editar
+                      </Button>
+                    )}
+                  </div>
+
+                  {isEditingInspection ? (
+                    <div className="space-y-2">
+                      <Textarea
+                        value={inspectionText}
+                        onChange={(e) => setInspectionText(e.target.value)}
+                        placeholder={`Describe la inspección inicial del ${config.assetLabel.toLowerCase()}...`}
+                        rows={5}
+                        className="[&_textarea]:resize-none"
+                        autoFocus
+                      />
+                      <div className="flex justify-end gap-2">
+                        <Button variant="ghost" size="sm" onClick={() => setIsEditingInspection(false)}>
+                          Cancelar
+                        </Button>
+                        <Button size="sm" className="gap-1.5" onClick={async () => {
+                          try {
+                            await updateInspection({ id: order._id, inspection: inspectionText.trim() });
+                            toastManager.add({ type: "success", title: "Inspección guardada" });
+                            setIsEditingInspection(false);
+                          } catch (error) {
+                            toastManager.add({ type: "error", title: "No se pudo guardar la inspección", description: errorMessage(error, "Inténtalo de nuevo.") });
+                          }
+                        }}>
+                          <SaveIcon className="h-3.5 w-3.5" /> Guardar
+                        </Button>
+                      </div>
+                    </div>
+                  ) : order.inspection ? (
+                    <InsetPanel className="px-3 py-3 text-sm leading-relaxed whitespace-pre-line">
+                      {order.inspection}
+                    </InsetPanel>
+                  ) : (
+                    <div className="rounded-lg border border-dashed px-3 py-4 text-center text-sm text-muted-foreground">
+                      Sin inspección registrada.{" "}
+                      {order.status !== "Cancelada" && (
+                        <Button type="button" variant="link" size="xs" onClick={() => { setInspectionText(""); setIsEditingInspection(true); }}>Añadir</Button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </section>
+
+              <section aria-labelledby="orden-asignacion" className="space-y-3 rounded-xl border bg-card p-4">
+                <h4 id="orden-asignacion" className="flex items-center gap-2 text-sm font-semibold">
+                  <UserSettingsIcon className="size-4 text-muted-foreground" /> Asignación y entrega
+                </h4>
                 <OrderAssignment
                   orderId={order._id}
                   orgId={order.orgId}
@@ -618,148 +763,6 @@ export function OrderDetailsDrawer({
                   disabled={order.status === "Cancelada"}
                 />
               </section>
-
-              {/* Motivos */}
-              <div>
-                <div className="flex items-center justify-between mb-3">
-                  <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    <StickyNoteIcon className="h-3.5 w-3.5" /> Motivos de ingreso
-                  </p>
-                  {order.status !== "Cancelada" && !isAddingSymptom && (
-                    <Button type="button" variant="ghost" size="xs" className="text-muted-foreground" onClick={() => setIsAddingSymptom(true)}>
-                      <PlusIcon className="h-3.5 w-3.5" /> Añadir
-                    </Button>
-                  )}
-                </div>
-
-                <div className="space-y-2">
-                  {symptoms.length > 0 ? (
-                    symptoms.map(({ index, text, checked, voided }) => (
-                      <div
-                        key={`${index}-${text}`}
-                        className={`flex items-center gap-3 rounded-lg border py-1.5 pl-3 pr-1.5 text-sm transition-colors ${voided ? "border-dashed" : checked ? "bg-muted/60 border-muted" : "bg-muted/30"}`}
-                      >
-                        <Checkbox
-                          checked={checked}
-                          disabled={voided}
-                          aria-label={`Marcar motivo: ${text}`}
-                          onCheckedChange={async () => {
-                            const current = order.symptomsChecked ?? [];
-                            const next = checked ? current.filter((n) => n !== index) : [...current, index];
-                            try {
-                              await updateSymptomsChecked({ id: order._id, symptomsChecked: next });
-                            } catch (error) {
-                              toastManager.add({ type: "error", title: "No se pudo marcar el motivo", description: errorMessage(error, "Inténtalo de nuevo.") });
-                            }
-                          }}
-                        />
-                        <span className={`min-w-0 flex-1 break-words leading-snug ${checked || voided ? "line-through text-muted-foreground" : ""}`}>
-                          {text}
-                        </span>
-                        {voided && <Badge variant="secondary" size="sm">Anulado</Badge>}
-                        {order.status !== "Cancelada" && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="xs"
-                            className="shrink-0 text-muted-foreground"
-                            aria-label={`${voided ? "Restaurar" : "Anular"} motivo: ${text}`}
-                            onClick={async () => {
-                              try {
-                                await setSymptomVoided({ id: order._id, index, voided: !voided });
-                              } catch (error) {
-                                toastManager.add({ type: "error", title: "No se pudo cambiar el motivo", description: errorMessage(error, "Inténtalo de nuevo.") });
-                              }
-                            }}
-                          >
-                            {voided ? "Restaurar" : "Anular"}
-                          </Button>
-                        )}
-                      </div>
-                    ))
-                  ) : (
-                    <div className="rounded-lg border border-dashed px-3 py-4 text-center text-sm text-muted-foreground">
-                      Sin motivos registrados.
-                    </div>
-                  )}
-                </div>
-
-                {order.status !== "Cancelada" && (
-                  isAddingSymptom ? (
-                    <div className="flex gap-2 items-center mt-3">
-                      <Input
-                        value={newSymptomText}
-                        onChange={(e) => setNewSymptomText(e.target.value)}
-                        placeholder="Escribe el motivo..."
-                        className="h-8 text-sm"
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') { e.preventDefault(); handleAddSymptom(); }
-                          if (e.key === 'Escape') { setIsAddingSymptom(false); setNewSymptomText(""); }
-                        }}
-                        autoFocus
-                      />
-                      <Button size="icon" variant="ghost" className="h-8 w-8 shrink-0" onClick={() => { setIsAddingSymptom(false); setNewSymptomText(""); }}>
-                        <CloseIcon className="h-4 w-4" />
-                      </Button>
-                      <Button size="sm" className="h-8 shrink-0" onClick={handleAddSymptom}>OK</Button>
-                    </div>
-                  ) : null
-                )}
-              </div>
-
-              {/* Inspección */}
-              <div className="border-t pt-5">
-                <div className="flex items-center justify-between mb-3">
-                  <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    <EditIcon className="h-3.5 w-3.5" /> Inspección inicial
-                  </p>
-                  {order.status !== "Cancelada" && !isEditingInspection && (
-                    <Button type="button" variant="ghost" size="xs" className="text-muted-foreground" onClick={() => { setInspectionText(order.inspection || ""); setIsEditingInspection(true); }}>
-                      <PencilIcon className="h-3.5 w-3.5" /> Editar
-                    </Button>
-                  )}
-                </div>
-
-                {isEditingInspection ? (
-                  <div className="space-y-2">
-                    <Textarea
-                      value={inspectionText}
-                      onChange={(e) => setInspectionText(e.target.value)}
-                      placeholder={`Describe la inspección inicial del ${config.assetLabel.toLowerCase()}...`}
-                      rows={5}
-                      className="[&_textarea]:resize-none"
-                      autoFocus
-                    />
-                    <div className="flex justify-end gap-2">
-                      <Button variant="ghost" size="sm" onClick={() => setIsEditingInspection(false)}>
-                        Cancelar
-                      </Button>
-                      <Button size="sm" className="gap-1.5" onClick={async () => {
-                        try {
-                          await updateInspection({ id: order._id, inspection: inspectionText.trim() });
-                          toastManager.add({ type: "success", title: "Inspección guardada" });
-                          setIsEditingInspection(false);
-                        } catch (error) {
-                          toastManager.add({ type: "error", title: "No se pudo guardar la inspección", description: errorMessage(error, "Inténtalo de nuevo.") });
-                        }
-                      }}>
-                        <SaveIcon className="h-3.5 w-3.5" /> Guardar
-                      </Button>
-                    </div>
-                  </div>
-                ) : order.inspection ? (
-                  <InsetPanel className="px-3 py-3 text-sm leading-relaxed whitespace-pre-line">
-                    {order.inspection}
-                  </InsetPanel>
-                ) : (
-                  <div className="rounded-lg border border-dashed px-3 py-4 text-center text-sm text-muted-foreground">
-                    Sin inspección registrada.{" "}
-                    {order.status !== "Cancelada" && (
-                      <Button type="button" variant="link" size="xs" onClick={() => { setInspectionText(""); setIsEditingInspection(true); }}>Añadir</Button>
-                    )}
-                  </div>
-                )}
-              </div>
 
                         </DrawerPanel>
           </TabsPanel>

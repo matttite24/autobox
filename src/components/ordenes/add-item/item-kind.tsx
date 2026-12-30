@@ -1,11 +1,11 @@
-import { BriefcaseIcon, PackageIcon, PencilIcon } from "@/components/icons";
+import { BriefcaseIcon, GearsIcon, PencilIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import type { OrderItem } from "./types";
 
 export type ItemKind = "inventory" | "service" | "manual";
 
 const KINDS = {
-  inventory: { Icon: PackageIcon, label: "Inventario" },
+  inventory: { Icon: GearsIcon, label: "Repuesto" },
   service: { Icon: BriefcaseIcon, label: "Servicio" },
   manual: { Icon: PencilIcon, label: "Ítem manual" },
 } as const;

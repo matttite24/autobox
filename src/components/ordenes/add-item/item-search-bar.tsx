@@ -78,6 +78,7 @@ export function ItemSearchBar({
   const [activeIndex, setActiveIndex] = useState(0);
   const [manualDescription, setManualDescription] = useState<string | null>(null);
   const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const manualRef = useRef<HTMLDivElement | null>(null);
   const [view, setView] = useState<"list" | "search">("list");
   const searching = view === "search";
   const hasText = search.trim().length > 0;
@@ -136,12 +137,12 @@ export function ItemSearchBar({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inventory, services, term, items, pricing.isStockRestricted, committed]);
 
-  // Un ítem manual es la última fila navegable
-  const rowCount = options.length + (hasText ? 1 : 0);
-  const active = Math.min(activeIndex, Math.max(rowCount - 1, 0));
+  // El ítem manual va arriba de los resultados (fila -1); al escribir queda marcado el primer resultado
+  const first = hasText ? -1 : 0;
+  const active = options.length === 0 ? first : Math.max(first, Math.min(activeIndex, options.length - 1));
 
   useEffect(() => {
-    rowRefs.current[active]?.scrollIntoView({ block: "nearest" });
+    (active < 0 ? manualRef.current : rowRefs.current[active])?.scrollIntoView({ block: "nearest" });
   }, [active]);
 
   const clear = () => {
@@ -162,7 +163,7 @@ export function ItemSearchBar({
   };
 
   const activate = (index: number) => {
-    if (index === options.length) return setManualDescription(search.trim());
+    if (index === -1) return setManualDescription(search.trim());
     const option = options[index];
     if (option && !option.disabled) option.add();
   };
@@ -170,10 +171,10 @@ export function ItemSearchBar({
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setActiveIndex(Math.min(active + 1, rowCount - 1));
+      setActiveIndex(Math.min(active + 1, options.length - 1));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      setActiveIndex(Math.max(active - 1, 0));
+      setActiveIndex(Math.max(active - 1, first));
     } else if (e.key === "Enter") {
       e.preventDefault();
       if (searching) activate(active);
@@ -292,6 +293,21 @@ export function ItemSearchBar({
         </InsetPanel>
       ) : (
         <div className="space-y-3">
+          {hasText && <InsetPanel className="overflow-hidden border-info/24 bg-info/8">
+            <div
+              ref={manualRef}
+              role="button"
+              tabIndex={-1}
+              onMouseEnter={() => setActiveIndex(-1)}
+              onClick={() => activate(-1)}
+              className={`flex cursor-pointer items-center gap-3 px-3 py-2 text-sm font-medium text-info-foreground ${active === -1 ? "bg-info/12" : ""}`}
+            >
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-info/16">
+                <ItemKindIcon kind="manual" className="text-info-foreground" />
+              </span>
+              Añadir «{search.trim()}» como ítem manual
+            </div>
+          </InsetPanel>}
           {(["Repuestos", "Servicios"] as const).map((group) => {
             const entries = groupOf(group);
             if (!entries.length) return null;
@@ -315,24 +331,6 @@ export function ItemSearchBar({
               Buscar en todo el catálogo
             </Button>
           )}
-
-          {hasText && <InsetPanel className="overflow-hidden">
-            <div
-              ref={(el) => {
-                rowRefs.current[options.length] = el;
-              }}
-              role="button"
-              tabIndex={-1}
-              onMouseEnter={() => setActiveIndex(options.length)}
-              onClick={() => activate(options.length)}
-              className={`flex cursor-pointer items-center gap-3 px-3 py-2 text-sm ${options.length === active ? "bg-accent" : ""}`}
-            >
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-foreground/10">
-                <ItemKindIcon kind="manual" className="text-foreground/70" />
-              </span>
-              Añadir «{search.trim()}» como ítem manual
-            </div>
-          </InsetPanel>}
         </div>
       )}
     </div>

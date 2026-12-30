@@ -20,6 +20,7 @@ export {
   Briefcase as BriefcaseIcon,
   Utensils as UtensilsIcon,
   Fuel as FuelIcon,
+  Gears as GearsIcon,
   BanknoteDown as BanknoteDownIcon,
   Bus as BusIcon,
   Calendar as CalendarIcon,

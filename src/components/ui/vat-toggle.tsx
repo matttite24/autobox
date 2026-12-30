@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { CheckIcon } from "@/components/icons";
+import { cn } from "@/lib/utils";
 
 const EVENT = "autobox:show-vat";
 
@@ -30,7 +31,7 @@ export function useShowVat() {
 
 export function VatToggle({ pressed, onPressedChange, className }: { pressed: boolean; onPressedChange: (next: boolean) => void; className?: string }) {
   return (
-    <Button type="button" size="xs" variant={pressed ? "default" : "outline"} aria-pressed={pressed} className={className} onClick={() => onPressedChange(!pressed)}>
+    <Button type="button" size="xs" variant="ghost" aria-pressed={pressed} className={cn(pressed ? "text-success-foreground" : "text-muted-foreground", className)} onClick={() => onPressedChange(!pressed)}>
       {pressed && <CheckIcon />}
       Con IVA
     </Button>

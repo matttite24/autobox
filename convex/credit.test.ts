@@ -31,7 +31,7 @@ async function setup() {
     for (const [i, amount] of amounts.entries()) {
       await as.mutation(api.work_orders.addPayment, {
         id: ids.orderId,
-        payment: { id: `p${i}`, amount, method: "Transferencia" as const, bankId: ids.bankId, date: 1 },
+        payment: { id: `p${i}`, amount, method: "Transferencia" as const, bankId: ids.bankId, reference: "001", date: 1 },
       });
     }
   };

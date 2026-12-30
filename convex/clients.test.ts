@@ -51,3 +51,14 @@ test("no se elimina un técnico con órdenes, y la lista va por páginas", async
   expect(page.total).toBe(2);
   expect(page.rows).toHaveLength(1);
 });
+
+test("no se elimina a quien tiene ventas o citas, aunque ya no tenga el rol de cliente", async () => {
+  const { t, as, orgId, clientId, workerId } = await setup();
+  await t.run(async (ctx) => {
+    await ctx.db.insert("sales", { orgId, clientId, clientName: "Ana", status: "Cancelada", items: [], createdAt: 0, updatedAt: 0 });
+    await ctx.db.patch(clientId, { type: "Proveedor", roles: ["Proveedor"] });
+    await ctx.db.insert("appointments", { orgId, clientId: workerId, date: "2026-01-01", clientName: "Luis", reason: "x", status: "pendiente" });
+  });
+  await expect(as.mutation(api.clients.remove, { id: clientId })).rejects.toThrow("ventas");
+  await expect(as.mutation(api.clients.remove, { id: workerId })).rejects.toThrow("citas");
+});

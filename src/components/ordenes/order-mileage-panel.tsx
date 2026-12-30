@@ -71,7 +71,7 @@ export function OrderMileagePanel({ orderId, currentMileage, nextMileage, disabl
   };
 
   return (
-    <form onSubmit={handleSave} className="grid gap-8 lg:grid-cols-2">
+    <form onSubmit={handleSave} className="grid gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
       <div className="grid content-start gap-6">
         <div className="bg-muted/40 p-4 rounded-xl border border-border/50 flex flex-col gap-2">
           <div className="flex justify-between items-center">

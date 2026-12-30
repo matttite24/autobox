@@ -17,6 +17,7 @@ export function checkedPayment(payment: Payment): Payment {
   if (money.toCents(payment.amount) <= 0) throw new ConvexError("El monto del pago debe ser mayor a cero.");
   if (payment.method === "Tarjeta" && !payment.networkId) throw new ConvexError("La tarjeta requiere una red de cobro.");
   if (payment.method === "Transferencia" && !payment.bankId) throw new ConvexError("La transferencia requiere un banco destino.");
+  if (payment.method !== "Efectivo" && !payment.reference?.trim()) throw new ConvexError("Escribe el número de comprobante del pago.");
   return { ...payment, amount: money.round(payment.amount) };
 }
 
