@@ -63,3 +63,27 @@ export const workshopClients = query({
     return rows.filter((r) => r.orgId === orgId).map((r) => r.clientId);
   },
 });
+
+export const settingsOf = (ctx: QueryCtx, orgId: Id<"organizations">) =>
+  ctx.db.query("mcpSettings").withIndex("by_org", (q) => q.eq("orgId", orgId)).unique();
+
+/** Facturar desde el asistente está apagado hasta que el propietario lo active. */
+export const invoicing = query({
+  args: { orgId: v.id("organizations") },
+  handler: async (ctx, { orgId }) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId || !(await ownerMembership(ctx, userId, orgId))) return false;
+    return (await settingsOf(ctx, orgId))?.invoicing ?? false;
+  },
+});
+
+export const setInvoicing = mutation({
+  args: { orgId: v.id("organizations"), enabled: v.boolean() },
+  handler: async (ctx, { orgId, enabled }) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId || !(await ownerMembership(ctx, userId, orgId))) throw new ConvexError("Solo el propietario puede cambiar esto.");
+    const current = await settingsOf(ctx, orgId);
+    if (current) await ctx.db.patch(current._id, { invoicing: enabled });
+    else await ctx.db.insert("mcpSettings", { orgId, invoicing: enabled });
+  },
+});

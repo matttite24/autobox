@@ -67,7 +67,7 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
   deviceFlow: false,
   scopes: {
     "taller:leer": "Consultar los datos del taller",
-    "taller:escribir": "Crear clientes, vehículos, citas, órdenes y cotizaciones, completar sus datos y trabajar las órdenes",
+    "taller:escribir": "Crear y cambiar datos del taller, y facturar si el propietario lo activa",
   },
   tools: {
     mi_taller: tool({
@@ -576,6 +576,22 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
           mileage: args.kilometraje,
           nextMileage: args.proximo_kilometraje,
         }),
+    }),
+    revisar_factura: tool({
+      title: "Revisar factura antes de enviar",
+      description:
+        "Primer paso para facturar una orden completada (ORD-0012) o una venta completada (VTA-0003): muestra comprador, líneas, total y cuenta. A consumidor final (cliente sin cédula ni RUC) solo si se cobró todo en efectivo y no pasa de $50. NO envía nada. Muestra el resultado completo a la persona y espera su confirmación explícita.",
+      args: { documento: v.string(), cuenta: text },
+      ...create,
+      handler: async (ctx, args, user): Promise<unknown> => ctx.runMutation(internal.mcpWrite.reviewInvoice, { ...who(user), document: args.documento, account: args.cuenta }),
+    }),
+    enviar_factura: tool({
+      title: "Enviar factura al SRI",
+      description:
+        "Envía al SRI la factura ya revisada. No se puede deshacer. Úsala solo después de que la persona vea la revisión y confirme en su mensaje; nunca en la misma respuesta que revisar_factura.",
+      args: { revision: v.string() },
+      ...change,
+      handler: async (ctx, args, user): Promise<unknown> => ctx.runMutation(internal.mcpWrite.sendInvoice, { ...who(user), review: args.revision }),
     }),
   },
 });

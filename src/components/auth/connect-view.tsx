@@ -80,7 +80,7 @@ export function ConnectForm<T extends string>({
       {workshops.length > 0 && (
         <ul className="space-y-2 rounded-xl bg-muted p-3 text-sm">
           {(canWrite
-            ? ["Podrá consultar los datos del taller.", "Podrá crear clientes, vehículos, citas, órdenes y cotizaciones, y trabajar las órdenes.", "No podrá cobrar, pagar, facturar, anular ni borrar."]
+            ? ["Podrá consultar los datos del taller.", "Podrá crear clientes, vehículos, citas, órdenes y cotizaciones, y trabajar las órdenes.", "Facturará solo si lo activas en Ajustes → Claude.", "No podrá cobrar, pagar, anular ni borrar."]
             : ["Podrá consultar los datos del taller.", "No podrá crear, cambiar ni borrar nada."]
           ).map((line) => (
             <li key={line} className="flex gap-2">

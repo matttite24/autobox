@@ -2,7 +2,7 @@
  * Lo que puede hacer el asistente, contado a la persona. Alimenta la guía de Ajustes → Claude y el registro de
  * consultas. Al añadir o cambiar una herramienta en `mcp.ts`: actualizarla aquí y subir `MCP_VERSION`.
  */
-export const MCP_VERSION = "0.5.0";
+export const MCP_VERSION = "0.6.0";
 export const MCP_UPDATED = "30/12/2026";
 
 type Tool = { name: string; can: string; example: string; log: string };
@@ -24,6 +24,13 @@ export const MCP_GUIDE: { group: string; tools: Tool[] }[] = [
       { name: "anotar_orden", can: "Motivos, inspección y kilometraje", example: "En la ORD-0012 marca hecho el ruido y anota 50.000 km", log: "Anotó en una orden" },
       { name: "convertir_cotizacion", can: "Pasar una cotización a orden", example: "El cliente aprobó la COT-0003", log: "Convirtió una cotización" },
       { name: "editar_cita", can: "Mover o cancelar una cita", example: "Pasa la cita de Ana al lunes", log: "Editó una cita" },
+    ],
+  },
+  {
+    group: "Facturar (si lo activas)",
+    tools: [
+      { name: "revisar_factura", can: "Ver cómo saldría la factura, sin enviarla", example: "Factura la ORD-0012", log: "Revisó una factura" },
+      { name: "enviar_factura", can: "Enviarla al SRI cuando la confirmes", example: "Sí, envíala", log: "Envió una factura" },
     ],
   },
   {

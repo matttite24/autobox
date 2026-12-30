@@ -483,4 +483,65 @@ describe("asistente (MCP)", () => {
     expect((await ask("editar_cita", { cita_id: id, estado: "cancelada" })).data).toMatchObject({ estado: "cancelada" });
     expect((await ask("editar_cita", { cita_id: data.other, estado: "cancelada" })).raw).toContain("no existe en este taller");
   });
+
+  test("factura solo si el propietario lo activa, tras revisarla, y una sola vez", async () => {
+    const s = await setup();
+    const data = await s.t.run(async (ctx) => {
+      const clientId = await ctx.db.insert("clients", { orgId: s.orgId, name: "Ana", documentId: "1600123456" });
+      const anonymous = await ctx.db.insert("clients", { orgId: s.orgId, name: "Sin cédula" });
+      await ctx.db.insert("billing_config", { orgId: s.orgId, nombre: "Matriz", ruc: "1600123456001", ambiente: "PRODUCCION", establecimiento: "001", puntoEmision: "001", activa: true, token: "secreto", updatedAt: 0 });
+      const order = (number: number, client: typeof clientId, status: "Completada" | "Listo", price = 20, method: "Efectivo" | "Transferencia" = "Efectivo") =>
+        ctx.db.insert("work_orders", {
+          orgId: s.orgId, clientId: client, number, status, symptoms: "x", taxRate: 15,
+          items: [{ id: "a", type: "labor", description: "Frenos", quantity: 1, unitPrice: price, total: price }],
+          payments: [{ id: "p", amount: price * 1.15, method, date: Date.now() }],
+          createdAt: Date.now(), updatedAt: Date.now(),
+        });
+      const orderId = await order(1, clientId, "Completada");
+      await order(2, clientId, "Listo");
+      await order(3, anonymous, "Completada", 60);
+      await order(4, anonymous, "Completada", 20, "Transferencia");
+      await order(5, anonymous, "Completada", 40);
+      return { orderId };
+    });
+    const accessToken = await connect(s);
+    const ask = async (name: string, args: Record<string, unknown>) => {
+      const result = await call(s.t, accessToken, name, args);
+      const raw = result.content[0].text as string;
+      return { error: result.isError === true, raw, data: result.isError ? null : JSON.parse(raw) };
+    };
+    const invoices = () => s.t.run((ctx) => ctx.db.query("countelseg_invoices").collect());
+
+    expect((await ask("revisar_factura", { documento: "ORD-0001" })).raw).toContain("apagado");
+    await expect(s.member.mutation(api.mcpAccess.setInvoicing, { orgId: s.orgId, enabled: true })).rejects.toThrow("propietario");
+    await s.owner.mutation(api.mcpAccess.setInvoicing, { orgId: s.orgId, enabled: true });
+
+    expect((await ask("revisar_factura", { documento: "ORD-0002" })).raw).toContain("Completa la orden");
+    // Consumidor final: solo en efectivo y hasta $50
+    expect((await ask("revisar_factura", { documento: "ORD-0003" })).raw).toContain("superiores a $50");
+    expect((await ask("revisar_factura", { documento: "ORD-0004" })).raw).toContain("solo se factura en efectivo");
+    const small = await ask("revisar_factura", { documento: "ORD-0005" });
+    expect(small.data, small.raw).toMatchObject({ hecho: true, totalConIva: 46, comprador: { identificacion: "9999999999999" } });
+    expect((await ask("enviar_factura", { revision: "inventada" })).raw).toContain("revisión no existe");
+
+    const first = await ask("revisar_factura", { documento: "ORD-0001" });
+    expect(first.data, first.raw).toMatchObject({ hecho: true, totalConIva: 23, ambiente: "PRODUCCION", comprador: { nombre: "Ana" } });
+    expect(first.raw).not.toContain("secreto");
+    expect(await invoices()).toHaveLength(0);
+
+    // Si algo cambia después de revisar, no se envía
+    await s.t.run((ctx) => ctx.db.patch(data.orderId, { items: [{ id: "a", type: "labor", description: "Otra cosa", quantity: 1, unitPrice: 20, total: 20 }] }));
+    expect((await ask("enviar_factura", { revision: first.data.revision })).data).toMatchObject({ hecho: false });
+    expect(await invoices()).toHaveLength(0);
+
+    const second = await ask("revisar_factura", { documento: "ORD-0001" });
+    vi.useFakeTimers();
+    const sent = await ask("enviar_factura", { revision: second.data.revision });
+    vi.useRealTimers();
+    expect(sent.data, sent.raw).toMatchObject({ hecho: true, total: 23, orden: "ORD-0001" });
+    expect(await invoices()).toHaveLength(1);
+    expect((await ask("enviar_factura", { revision: second.data.revision })).error).toBe(true);
+    expect((await ask("revisar_factura", { documento: "ORD-0001" })).data).toMatchObject({ hecho: false });
+    expect(await invoices()).toHaveLength(1);
+  });
 });

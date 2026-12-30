@@ -1017,6 +1017,12 @@ export default defineSchema({
     orgId: v.id("organizations"),
   }).index("by_user_and_client", ["userId", "clientId"]),
 
+  // Permisos del asistente que el propietario activa a propósito
+  mcpSettings: defineTable({
+    orgId: v.id("organizations"),
+    invoicing: v.boolean(),
+  }).index("by_org", ["orgId"]),
+
   // Lo que el asistente acaba de crear: repetir la petición devuelve lo mismo en vez de duplicar (ver mcpWrite.ts)
   mcpRequests: defineTable({
     userId: v.id("users"),

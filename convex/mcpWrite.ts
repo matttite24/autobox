@@ -8,10 +8,13 @@ import type { Id, TableNames } from "./_generated/dataModel";
 import { changeAppointmentStatus, saveAppointment } from "./appointments";
 import { listSymptoms } from "./lib/symptoms";
 import { assertValidPerson, insertPerson } from "./clients";
+import * as money from "./lib/money";
 import { normalizeSearch } from "./lib/searchText";
 import { STATUS_NAMES } from "./lib/orderLog";
 import { hasRole } from "./lib/roles";
-import { connectionWorkshop, NO_WORKSHOP } from "./mcpAccess";
+import { connectionWorkshop, NO_WORKSHOP, settingsOf } from "./mcpAccess";
+import { emitirFactura, prepararFactura } from "./countelseg/publico";
+import type { Payload } from "./countelseg/calculo";
 import { limiter } from "./mcpLog";
 import { orderCode, peopleOf, totals, vehicleName } from "./mcpRead";
 import { insertVehicle, patchVehicle } from "./vehicles";
@@ -572,6 +575,123 @@ export const annotate = internalMutation({
         orden: orderCode(order),
         cambios: changed,
         listaMotivos: listSymptoms(order).map((s, n) => ({ n: n + 1, motivo: s.text, hecho: s.checked || undefined })),
+      };
+    }),
+});
+
+const REVIEW_TTL = 10 * 60 * 1000;
+/** Desde el asistente, a consumidor final solo se factura poco y en efectivo. */
+const FINAL_CONSUMER_MAX = 50;
+
+async function assertInvoicingOn(ctx: Ctx, orgId: Id<"organizations">) {
+  if (!(await settingsOf(ctx, orgId))?.invoicing) {
+    throw new ConvexError("Facturar desde Claude está apagado. El propietario lo activa en Ajustes → Claude, en la app.");
+  }
+}
+
+/** La orden (ORD-0012) o la venta (VTA-0003) que se quiere facturar. */
+async function invoiceSource(ctx: Ctx, orgId: Id<"organizations">, ref: string) {
+  const match = /^(ORD|OT|VTA)[\s-]*0*(\d{1,7})$/i.exec(ref.trim());
+  if (!match) throw new ConvexError("Indica el número con su prefijo: ORD-0012 o VTA-0003.");
+  const sale = match[1].toUpperCase() === "VTA";
+  const number = Number(match[2]);
+  const doc = sale
+    ? await ctx.db.query("sales").withIndex("by_org_number", (q) => q.eq("orgId", orgId).eq("number", number)).first()
+    : await ctx.db.query("work_orders").withIndex("by_org_number", (q) => q.eq("orgId", orgId).eq("number", number)).first();
+  if (!doc) throw new ConvexError(`${ref} no existe en este taller.`);
+  return { doc, sourceType: sale ? ("venta" as const) : ("orden" as const), sourceId: String(doc._id), code: `${sale ? "VTA" : "ORD"}-${String(number).padStart(4, "0")}` };
+}
+
+/** Prepara la factura y la resume. `huella` cambia si cambia cualquier dato que iría al SRI. */
+async function draftInvoice(ctx: Ctx, args: { sourceType: "venta" | "orden"; sourceId: string; cuentaId: Id<"billing_config"> }, doc: Parameters<typeof prepararFactura>[2]) {
+  const ready = await prepararFactura(ctx, args, doc);
+  if (ready.vigente) return { existing: ready.vigente };
+  const payload = ready.factura.payload as Payload;
+  // A consumidor final no lleva correo ni dirección
+  const cliente: Payload["cliente"] & { correo?: string; direccion?: string } = payload.cliente;
+  const { items, pagos } = payload;
+  // Sin identificación no se puede anular ni corregir: desde aquí, solo montos pequeños ya cobrados en efectivo
+  if (cliente.tipo_identificacion === "07") {
+    const paid = "payments" in doc ? (doc.payments ?? []) : [];
+    const cash = paid.length > 0 && paid.every((p) => p.method === "Efectivo") && pagos.every((p) => p.plazo === 0);
+    if (!cash || money.compare(ready.factura.total, FINAL_CONSUMER_MAX) > 0) {
+      throw new ConvexError(
+        `A consumidor final, desde Claude solo se factura en efectivo y hasta $${FINAL_CONSUMER_MAX}. Añade la cédula o RUC del cliente, o emítela desde la app.`,
+      );
+    }
+  }
+  const huella = JSON.stringify([ready.row._id, ready.row.ambiente, ready.factura.payload, ready.factura.total]);
+  return { existing: null, row: ready.row, huella, cliente, items, pagos, total: ready.factura.total };
+}
+
+export const reviewInvoice = internalMutation({
+  args: { ...who, document: v.string(), account: v.optional(v.string()) },
+  handler: async (ctx, { userId, clientId, document, account }) =>
+    write(ctx, { userId, clientId }, "revisar_factura", {}, false, async ({ orgId }) => {
+      await assertInvoicingOn(ctx, orgId);
+      const source = await invoiceSource(ctx, orgId, document);
+      const accounts = (await ctx.db.query("billing_config").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect()).filter((c) => c.activa && c.token);
+      if (!accounts.length) throw new ConvexError("No hay cuentas de facturación en Ajustes → Facturación.");
+      const wanted = account ? normalizeSearch(account) : undefined;
+      const chosen = wanted ? accounts.find((c) => normalizeSearch(c.nombre) === wanted || c.ruc === account?.trim()) : accounts.length === 1 ? accounts[0] : undefined;
+      if (!chosen) {
+        return { hecho: false, motivo: "Pregunta con qué cuenta facturar y repite con «cuenta».", cuentas: accounts.map((c) => ({ nombre: c.nombre, ruc: c.ruc, ambiente: c.ambiente })) };
+      }
+      const draft = await draftInvoice(ctx, { sourceType: source.sourceType, sourceId: source.sourceId, cuentaId: chosen._id }, source.doc);
+      if (draft.existing) return { hecho: false, motivo: `${source.code} ya tiene una factura (${draft.existing.estado}).` };
+
+      const code = crypto.randomUUID();
+      const review = { userId, clientId: clientId!, key: `factura:${code}`, result: JSON.stringify({ orgId, document: source.code, cuentaId: chosen._id, huella: draft.huella }), at: Date.now() };
+      await ctx.db.insert("mcpRequests", review);
+      return {
+        hecho: true,
+        aviso: "Todavía NO se ha enviado nada. Muestra esto a la persona y envía solo si lo confirma. Una factura enviada no se puede borrar.",
+        revision: code,
+        documento: source.code,
+        consumidorFinal: draft.cliente.tipo_identificacion === "07" ? "Esta factura no se puede anular ni corregir." : undefined,
+        cuenta: `${chosen.nombre} · ${chosen.ruc}`,
+        ambiente: chosen.ambiente,
+        comprador: {
+          nombre: draft.cliente.razon_social,
+          identificacion: draft.cliente.identificacion,
+          correo: draft.cliente.correo,
+          direccion: draft.cliente.direccion,
+        },
+        lineas: draft.items.map((i) => ({ descripcion: i.nombre, cantidad: i.cantidad, precioSinIva: i.precio, descuentoPorciento: i.descuento || undefined })),
+        pagos: draft.pagos.map((p) => ({ monto: p.total, aCredito: p.plazo > 0 ? `${p.plazo} días` : undefined })),
+        totalConIva: draft.total,
+      };
+    }),
+});
+
+export const sendInvoice = internalMutation({
+  args: { ...who, review: v.string() },
+  handler: async (ctx, { userId, clientId, review }) =>
+    write(ctx, { userId, clientId }, "enviar_factura", {}, false, async ({ orgId }) => {
+      await assertInvoicingOn(ctx, orgId);
+      const row = await ctx.db
+        .query("mcpRequests")
+        .withIndex("by_connection_and_key", (q) => q.eq("userId", userId).eq("clientId", clientId!).eq("key", `factura:${review.trim()}`))
+        .unique();
+      const saved = row ? (JSON.parse(row.result) as { orgId: string; document: string; cuentaId: Id<"billing_config">; huella: string }) : null;
+      if (!row || !saved || saved.orgId !== orgId || Date.now() - row.at > REVIEW_TTL) {
+        throw new ConvexError("La revisión no existe o caducó. Vuelve a usar revisar_factura.");
+      }
+      const source = await invoiceSource(ctx, orgId, saved.document);
+      const args = { sourceType: source.sourceType, sourceId: source.sourceId, cuentaId: saved.cuentaId };
+      const draft = await draftInvoice(ctx, args, source.doc);
+      // Cada revisión sirve una sola vez
+      await ctx.db.delete(row._id);
+      if (draft.existing) return { hecho: false, motivo: `${source.code} ya tiene una factura (${draft.existing.estado}).` };
+      if (draft.huella !== saved.huella) return { hecho: false, motivo: "Algo cambió desde la revisión. Vuelve a usar revisar_factura y confirma de nuevo." };
+      const id = await emitirFactura(ctx, args, source.doc);
+      return {
+        hecho: true,
+        id,
+        orden: source.code,
+        total: draft.total,
+        ambiente: draft.row.ambiente,
+        estado: "En cola: se está enviando. Consulta el resultado con ver_facturas en un momento.",
       };
     }),
 });

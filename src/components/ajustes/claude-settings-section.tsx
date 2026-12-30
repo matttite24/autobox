@@ -11,6 +11,7 @@ import { ChevronDownIcon } from "@/components/icons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDeleteButton } from "@/components/ui/confirm-delete-button";
+import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toastManager } from "@/components/ui/toast";
 import { formatDayTime } from "@/lib/format-day";
@@ -31,6 +32,8 @@ function Claude() {
   const clients = useQuery(api.mcpAccess.workshopClients, orgId && owner ? { orgId } : "skip");
   const activity = useQuery(api.mcpLog.recent, orgId && owner ? { orgId } : "skip");
   const revoke = useMutation(api.mcp.revokeConnection);
+  const invoicing = useQuery(api.mcpAccess.invoicing, orgId && owner ? { orgId } : "skip");
+  const setInvoicing = useMutation(api.mcpAccess.setInvoicing);
 
   if (role && !owner) {
     return <p className="mx-auto w-full max-w-3xl py-10 text-center text-sm text-muted-foreground">Solo el propietario puede conectar el asistente.</p>;
@@ -53,6 +56,16 @@ function Claude() {
       toastManager.add({ type: "success", title: "Conexión desconectada" });
     } catch (error) {
       toastManager.add({ type: "error", title: "No se pudo desconectar", description: errorMessage(error, "Inténtalo de nuevo.") });
+    }
+  };
+
+  const toggleInvoicing = async (enabled: boolean) => {
+    if (!orgId) return;
+    try {
+      await setInvoicing({ orgId, enabled });
+      toastManager.add({ type: "success", title: enabled ? "Claude ya puede facturar" : "Claude ya no puede facturar" });
+    } catch (error) {
+      toastManager.add({ type: "error", title: "No se pudo cambiar", description: errorMessage(error, "Inténtalo de nuevo.") });
     }
   };
 
@@ -79,6 +92,16 @@ function Claude() {
           </>
         )}
       </div>
+
+      <label className="flex items-center gap-3 rounded-xl border bg-card p-4">
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-medium">Permitir facturar</span>
+          <span className="block text-xs text-muted-foreground">
+            Claude muestra la factura y la envía al SRI cuando la confirmas. Una factura enviada no se puede borrar.
+          </span>
+        </span>
+        <Switch checked={invoicing ?? false} disabled={invoicing === undefined} onCheckedChange={toggleInvoicing} />
+      </label>
 
       <div className="space-y-2 rounded-xl border bg-card p-4">
         <p className="text-sm">En claude.ai: Personalizar → Conectores → añadir conector personalizado, con esta dirección.</p>
