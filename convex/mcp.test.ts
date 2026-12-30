@@ -5,6 +5,7 @@ import { convexTest } from "convex-test";
 import { describe, expect, test, vi } from "vitest";
 import { api } from "./_generated/api";
 import { mcp } from "./mcp";
+import { MCP_GUIDE } from "./lib/mcpGuide";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.*s");
@@ -111,7 +112,7 @@ describe("asistente (MCP)", () => {
     const { redirectUrl } = await s.owner.action(api.mcp.authorize, { requestId: c.requestId, approve: true });
     const accessToken = await token(s.t, c, redirectUrl!);
 
-    expect((await callMiTaller(s.t, accessToken)).structuredContent).toEqual({ taller: "Taller Uno", rol: "owner" });
+    expect(JSON.parse((await callMiTaller(s.t, accessToken)).content[0].text)).toMatchObject({ taller: "Taller Uno", rol: "owner" });
 
     await s.t.run(async (ctx) => {
       for (const m of await ctx.db.query("memberships").collect()) {
@@ -229,4 +230,79 @@ describe("asistente (MCP)", () => {
     const response = await s.t.fetch("/mcp", { method: "POST", headers: { Authorization: `Bearer ${accessToken}` }, body: "{}" });
     expect(response.status).toBe(401);
   });
+
+  test("todas las consultas responden con lo del taller, nada de otro ni claves", async () => {
+    const s = await setup();
+    const ids = await s.t.run(async (ctx) => {
+      const make = async (orgId: typeof s.orgId, tag: string) => {
+        const now = Date.now();
+        const stamp = { createdAt: now, updatedAt: now };
+        const clientId = await ctx.db.insert("clients", { orgId, name: `Cliente ${tag}`, roles: ["Cliente", "Proveedor", "Trabajador"], baseSalary: 500 });
+        const vehicleId = await ctx.db.insert("vehicles", { orgId, clientId, plate: `AAA-${tag}`, make: tag, model: "M", pin: "9999" });
+        const categoryId = await ctx.db.insert("categories", { orgId, name: "c" });
+        const productId = await ctx.db.insert("inventory", { orgId, name: `Filtro ${tag}`, code: "P1", categoryId, quantity: 3, salePrice: 10, status: "Activo", ...stamp });
+        await ctx.db.insert("inventory_movements", { orgId, inventoryId: productId, delta: 3, quantityAfter: 3, source: "alta", note: `Alta ${tag}`, createdAt: now });
+        await ctx.db.insert("appointments", { orgId, date: "2999-01-01", clientName: `Cliente ${tag}`, reason: "Revisión", status: "pendiente" });
+        const purchaseId = await ctx.db.insert("purchases", {
+          orgId, supplierId: clientId, supplierName: `Proveedor ${tag}`, status: "Recibida", paymentStatus: "Pendiente", issueDate: now, taxRate: 15,
+          items: [{ id: "a", description: `Compra ${tag}`, quantity: 1, unitCost: 20, total: 20 }], ...stamp,
+        });
+        await ctx.db.insert("finance_transactions", { orgId, kind: "Egreso", flow: "Salida", method: "Efectivo", amount: 7, description: `Gasto ${tag}`, source: "Gastos", sourceModule: "gastos", expenseCategory: "Otros", confirmedAt: now, status: "Confirmada", ...stamp });
+        await ctx.db.insert("services", { orgId, name: `Alineación ${tag}`, billingType: "unit", salePrice: 30, costPrice: 10, status: "Activo", ...stamp });
+        const cuentaId = await ctx.db.insert("billing_config", { orgId, nombre: tag, ruc: "1", activa: true, ambiente: "PRODUCCION", establecimiento: "001", puntoEmision: "001", token: "SECRETO", updatedAt: now });
+        await ctx.db.insert("countelseg_invoices", { orgId, sourceType: "venta", sourceId: "x", cuentaId, cuentaNombre: `Cuenta ${tag}`, ambiente: "PRODUCCION", referencia: "r", estado: "AUTORIZADO", payload: "SECRETO", totalEstimado: 10, consultas: 0, createdAt: now });
+        const runId = await ctx.db.insert("payroll_runs", { orgId, periodYear: 2026, periodMonth: 12, name: "n", status: "Pagado", totalSalary: 500, totalIncome: 0, totalManualDeductions: 0, totalAdvances: 0, totalNet: 500, ...stamp });
+        await ctx.db.insert("payroll_payments", { orgId, runId, workerId: clientId, workerName: `Cliente ${tag}`, salaryAmount: 500, incomeAmount: 0, manualDeductionAmount: 0, advanceAmount: 0, netAmount: 500, status: "Pagado", ...stamp });
+        await ctx.db.insert("sales", { orgId, clientId, clientName: `Cliente ${tag}`, status: "Completada", completedAt: now, items: [{ id: "a", type: "part", description: `Filtro ${tag}`, quantity: 2, unitPrice: 10, total: 20 }], ...stamp });
+        await ctx.db.insert("activity_events", { orgId, area: "ventas", at: now, text: `Venta ${tag}` });
+        await ctx.db.insert("organization_settings", { orgId, commercialName: `Empresa ${tag}`, taxRate: 15, zeroTaxRate: 0, roundingMode: "none", currency: "USD", enabledPaymentMethods: ["Efectivo"], profitPlans: [], datilApiKey: "SECRETO", ...stamp });
+        return { productId, purchaseId, vehicleId };
+      };
+      const mine = await make(s.orgId, "Propio");
+      const theirs = await make(s.otherOrgId, "Ajeno");
+      return { mine, theirs };
+    });
+    const accessToken = await connect(s);
+    const ask = async (name: string, args: Record<string, unknown> = {}) => {
+      const result = await call(s.t, accessToken, name, args);
+      return { error: result.isError === true, text: result.content[0].text as string };
+    };
+
+    for (const [name, args, expected] of [
+      ["mi_taller", {}, "Empresa Propio"],
+      ["ver_citas", {}, "Cliente Propio"],
+      ["listar_personas", {}, "Cliente Propio"],
+      ["listar_vehiculos", {}, "AAA-Propio"],
+      ["ver_compras", {}, "Proveedor Propio"],
+      ["ver_compras", { id: ids.mine.purchaseId }, "Compra Propio"],
+      ["ver_almacen", { id: ids.mine.productId }, "Alta Propio"],
+      ["ver_movimientos", {}, "Gasto Propio"],
+      ["ver_servicios", {}, "Alineación Propio"],
+      ["ver_facturas", {}, "Cuenta Propio"],
+      ["ver_nomina", {}, "Cliente Propio"],
+      ["analizar_periodo", {}, "Filtro Propio"],
+      ["ver_actividad", {}, "Venta Propio"],
+      ["listar_ordenes", { estado: "cotizacion" }, '"total": 0'],
+      ["listar_ordenes", { estado: "historicas" }, '"total": 0'],
+    ] as const) {
+      const { error, text } = await ask(name, args);
+      expect(error, `${name}: ${text}`).toBe(false);
+      expect(text, name).toContain(expected);
+      for (const banned of ["Ajeno", "SECRETO", "9999"]) expect(text, name).not.toContain(banned);
+    }
+    expect((await ask("ver_compras", { id: ids.theirs.purchaseId })).error).toBe(true);
+    expect((await ask("ver_almacen", { id: ids.theirs.productId })).error).toBe(true);
+  });
+
+  test("la guía de Ajustes cubre exactamente las herramientas publicadas", async () => {
+    const s = await setup();
+    const response = await s.t.fetch("/mcp", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${await connect(s)}`, "Content-Type": "application/json", "MCP-Protocol-Version": "2025-06-18" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    });
+    const names = ((await response.json()).result.tools as { name: string }[]).map((t) => t.name);
+    expect(MCP_GUIDE.flatMap((g) => g.tools.map((t) => t.name)).sort()).toEqual(names.sort());
+  });
 });
+

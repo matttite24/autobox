@@ -41,3 +41,12 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 Antes de crear o cambiar una pantalla o componente visual, lee `DESIGN.md`: dice cómo se usa el kit en este
 proyecto. Si una decisión de diseño nueva sirve para otras pantallas, anótala ahí.
+
+## Asistente en Claude (MCP)
+
+El conector vive en `convex/mcp.ts` (herramientas), `convex/mcpRead*.ts` (consultas) y `convex/lib/mcpGuide.ts`
+(la guía que ve la persona en Ajustes → Claude). Al añadir, quitar o cambiar una herramienta:
+
+1. Actualiza la guía en `convex/lib/mcpGuide.ts` y sube `MCP_VERSION` y `MCP_UPDATED`.
+2. Parte del taller de la conexión y devuelve solo campos elegidos; añade la prueba en `convex/mcp.test.ts`.
+3. Después de publicar, avisa a la persona de que actualice el conector en Claude: desconectar, conectar y abrir un chat nuevo.

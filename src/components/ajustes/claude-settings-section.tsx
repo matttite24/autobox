@@ -3,9 +3,11 @@
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
+import { MCP_GUIDE, MCP_UPDATED, MCP_VERSION } from "@convex/lib/mcpGuide";
 import { useOrg } from "@/components/providers/org-provider";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 import { ClaudeLogo } from "@/components/auth/claude-logo";
+import { ChevronDownIcon } from "@/components/icons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDeleteButton } from "@/components/ui/confirm-delete-button";
@@ -16,17 +18,7 @@ import { formatDayTime } from "@/lib/format-day";
 /** La dirección que se pega en Claude: las acciones HTTP de Convex viven en `.convex.site`. */
 const MCP_URL = `${(process.env.NEXT_PUBLIC_CONVEX_URL ?? "").replace(".convex.cloud", ".convex.site")}/mcp`;
 
-const TOOLS: Record<string, string> = {
-  revisar_taller: "Revisó los pendientes",
-  buscar: "Buscó",
-  ver_cliente: "Abrió un cliente",
-  ver_vehiculo: "Abrió un vehículo",
-  listar_ordenes: "Listó órdenes",
-  ver_orden: "Abrió una orden",
-  ver_almacen: "Consultó el almacén",
-  resumen_ventas: "Consultó las ventas",
-  ver_caja_y_bancos: "Consultó caja y bancos",
-};
+const TOOLS = new Map(MCP_GUIDE.flatMap((g) => g.tools.map((t) => [t.name, t.log] as const)));
 
 export function ClaudeSettingsSection({ visible }: { visible: boolean }) {
   return visible ? <Claude /> : null;
@@ -97,6 +89,32 @@ function Claude() {
       </div>
 
       <div className="space-y-2">
+        <h3 className="text-sm font-semibold">Qué puedes preguntarle</h3>
+        <div className="divide-y rounded-xl border bg-card">
+          {MCP_GUIDE.map((group) => (
+            <details key={group.group} className="group px-4">
+              <summary className="flex cursor-pointer items-center justify-between gap-3 py-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                {group.group}
+                <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground group-open:rotate-180" aria-hidden="true" />
+              </summary>
+              <ul className="space-y-3 pb-3">
+                {group.tools.map((tool) => (
+                  <li key={tool.name}>
+                    <p className="text-sm">{tool.can}</p>
+                    <p className="text-xs text-muted-foreground">«{tool.example}»</p>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ))}
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Versión {MCP_VERSION} · {MCP_UPDATED}. Cuando haya funciones nuevas, actualiza el conector: en Claude desconéctalo,
+          vuelve a conectarlo y abre un chat nuevo.
+        </p>
+      </div>
+
+      <div className="space-y-2">
         <h3 className="text-sm font-semibold">Conexiones</h3>
         <div className="divide-y rounded-xl border bg-card">
           {mine === undefined ? (
@@ -131,7 +149,7 @@ function Claude() {
             activity.map((row) => (
               <div key={row.id} className="flex items-baseline justify-between gap-3 px-4 py-2 text-sm">
                 <span className="min-w-0 break-words">
-                  {TOOLS[row.tool] ?? row.tool}
+                  {TOOLS.get(row.tool) ?? row.tool}
                   {/* Los identificadores internos no dicen nada a la persona */}
                   {row.ref && row.ref.length < 30 ? <span className="text-muted-foreground"> · {row.ref}</span> : null}
                 </span>

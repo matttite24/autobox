@@ -2,7 +2,7 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError, v } from "convex/values";
 import { components } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { internalQuery, mutation, query, type QueryCtx } from "./_generated/server";
+import { mutation, query, type QueryCtx } from "./_generated/server";
 
 /** Por ahora solo el propietario puede conectar el asistente. */
 async function ownerMembership(ctx: QueryCtx, userId: Id<"users">, orgId: Id<"organizations">) {
@@ -52,14 +52,6 @@ export async function connectionWorkshop(ctx: QueryCtx, userId: Id<"users">, cli
 }
 
 export const NO_WORKSHOP = "Esta conexión no tiene un taller autorizado. Vuelve a conectar Autobox y elige el taller.";
-
-export const miTaller = internalQuery({
-  args: { userId: v.id("users"), clientId: v.optional(v.string()) },
-  handler: async (ctx, args) => {
-    const workshop = await connectionWorkshop(ctx, args.userId, args.clientId);
-    return workshop ? { taller: workshop.name, rol: workshop.role } : null;
-  },
-});
 
 /** Qué conexiones (por cliente OAuth) de la persona apuntan a este taller. */
 export const workshopClients = query({

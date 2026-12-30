@@ -1,0 +1,61 @@
+/**
+ * Lo que puede hacer el asistente, contado a la persona. Alimenta la guía de Ajustes → Claude y el registro de
+ * consultas. Al añadir o cambiar una herramienta en `mcp.ts`: actualizarla aquí y subir `MCP_VERSION`.
+ */
+export const MCP_VERSION = "0.2.0";
+export const MCP_UPDATED = "30/12/2026";
+
+type Tool = { name: string; can: string; example: string; log: string };
+
+export const MCP_GUIDE: { group: string; tools: Tool[] }[] = [
+  {
+    group: "Día a día",
+    tools: [
+      { name: "revisar_taller", can: "Lo pendiente de hoy", example: "¿Qué tengo pendiente hoy?", log: "Revisó los pendientes" },
+      { name: "buscar", can: "Buscar clientes, placas, órdenes y productos", example: "Busca a Leonardo", log: "Buscó" },
+      { name: "ver_citas", can: "Citas agendadas", example: "¿Quién viene esta semana?", log: "Consultó las citas" },
+    ],
+  },
+  {
+    group: "Órdenes y vehículos",
+    tools: [
+      { name: "listar_ordenes", can: "Órdenes, cotizaciones e historial anterior", example: "Órdenes completadas este mes", log: "Listó órdenes" },
+      { name: "ver_orden", can: "Detalle de una orden con pagos y saldo", example: "Muéstrame la ORD-0012", log: "Abrió una orden" },
+      { name: "ver_vehiculo", can: "Ficha e historial de un vehículo", example: "¿Qué se le hizo a la PCL1791?", log: "Abrió un vehículo" },
+      { name: "listar_vehiculos", can: "Vehículos por revisar o sin volver", example: "¿Qué carros no vienen hace 6 meses?", log: "Listó vehículos" },
+    ],
+  },
+  {
+    group: "Personas",
+    tools: [
+      { name: "ver_cliente", can: "Datos, actividad y saldo de una persona", example: "¿Cuánto debe Leonardo?", log: "Abrió un cliente" },
+      { name: "listar_personas", can: "Clientes, proveedores y trabajadores", example: "Lista mis proveedores", log: "Listó personas" },
+    ],
+  },
+  {
+    group: "Almacén y compras",
+    tools: [
+      { name: "ver_almacen", can: "Existencias, lotes y movimientos", example: "¿Qué repuestos están por acabarse?", log: "Consultó el almacén" },
+      { name: "ver_servicios", can: "Precios de los servicios", example: "¿Cuánto cobramos por una alineación?", log: "Consultó los servicios" },
+      { name: "ver_compras", can: "Compras a proveedores y lo que se les debe", example: "¿Qué compramos este mes?", log: "Consultó las compras" },
+    ],
+  },
+  {
+    group: "Dinero",
+    tools: [
+      { name: "resumen_ventas", can: "Ventas de un periodo", example: "¿Cuánto vendimos este mes?", log: "Consultó las ventas" },
+      { name: "analizar_periodo", can: "Lo más vendido, mejores clientes y técnicos", example: "¿Quiénes fueron los mejores clientes del mes?", log: "Analizó un periodo" },
+      { name: "ver_caja_y_bancos", can: "Caja, bancos, cuentas por cobrar y pagar", example: "¿Quién nos debe y cuánto debemos?", log: "Consultó caja y bancos" },
+      { name: "ver_movimientos", can: "Entradas, salidas y gastos", example: "¿En qué gastamos este mes?", log: "Consultó movimientos de dinero" },
+      { name: "ver_facturas", can: "Facturas electrónicas y notas de crédito", example: "¿Hay alguna factura rechazada?", log: "Consultó las facturas" },
+    ],
+  },
+  {
+    group: "Equipo y taller",
+    tools: [
+      { name: "ver_nomina", can: "Sueldos, nóminas y anticipos", example: "¿Qué anticipos están pendientes?", log: "Consultó la nómina" },
+      { name: "ver_actividad", can: "Quién hizo qué", example: "¿Quién anuló ventas esta semana?", log: "Consultó la bitácora" },
+      { name: "mi_taller", can: "Datos de la empresa y del equipo", example: "¿Quiénes están en el equipo?", log: "Consultó los datos del taller" },
+    ],
+  },
+];

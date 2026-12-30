@@ -19,10 +19,10 @@ import { docLabel } from "./lib/stockMovement";
 import { docTaxRate, docZeroTaxRate } from "./lib/taxes";
 import { purchaseTotals } from "./lib/purchaseTax";
 
-const who = { userId: v.id("users"), clientId: v.optional(v.string()) };
-const SCAN = 10000;
+export const who = { userId: v.id("users"), clientId: v.optional(v.string()) };
+export const SCAN = 10000;
 const ORDERS_PER_STATUS = 300;
-const LIST = 25;
+export const LIST = 25;
 
 export const ORDER_STATES = {
   recepcion: "Pendiente",
@@ -35,28 +35,28 @@ export const ORDER_STATES = {
 export type OrderState = keyof typeof ORDER_STATES;
 const ACTIVE = ["recepcion", "en_reparacion", "terminado", "entregado"] as const;
 
-async function open(ctx: QueryCtx, args: { userId: Id<"users">; clientId?: string }) {
+export async function open(ctx: QueryCtx, args: { userId: Id<"users">; clientId?: string }) {
   const workshop = await connectionWorkshop(ctx, args.userId, args.clientId);
   if (!workshop) throw new ConvexError(NO_WORKSHOP);
   const settings = await ctx.db.query("organization_settings").withIndex("by_org", (q) => q.eq("orgId", workshop.orgId)).first();
   return { orgId: workshop.orgId, name: workshop.name, settings };
 }
-type Workshop = Awaited<ReturnType<typeof open>>;
+export type Workshop = Awaited<ReturnType<typeof open>>;
 
-const day = (at: number | undefined) => (at === undefined ? undefined : creditDay(at));
-const clip = (text: string | undefined, max = 600) => (text && text.length > max ? `${text.slice(0, max)}… (recortado)` : text || undefined);
-const maskDocument = (value: string | undefined) => (value ? `…${value.slice(-4)}` : undefined);
+export const day = (at: number | undefined) => (at === undefined ? undefined : creditDay(at));
+export const clip = (text: string | undefined, max = 600) => (text && text.length > max ? `${text.slice(0, max)}… (recortado)` : text || undefined);
+export const maskDocument = (value: string | undefined) => (value ? `…${value.slice(-4)}` : undefined);
 
-function totals(order: Doc<"work_orders">, w: Workshop) {
+export function totals(order: Doc<"work_orders">, w: Workshop) {
   const { total } = money.withTax(money.sum((order.items ?? []).map((i) => i.total)), docTaxRate(order, w.settings));
   const paid = money.sum((order.payments ?? []).map((p) => p.amount));
   return { total, pagado: paid, saldo: money.sub(total, paid) };
 }
 
-const orderCode = (order: Doc<"work_orders">) => docLabel(order.kind === "cotizacion" ? "COT" : "ORD", order.number);
+export const orderCode = (order: Doc<"work_orders">) => docLabel(order.kind === "cotizacion" ? "COT" : "ORD", order.number);
 
 /** Lee clientes, vehículos y técnicos una sola vez, y nunca los de otro taller. */
-function reader(ctx: QueryCtx, orgId: Id<"organizations">) {
+export function reader(ctx: QueryCtx, orgId: Id<"organizations">) {
   const once = <K, T extends { orgId: Id<"organizations"> }>(load: (id: K) => Promise<T | null>) => {
     const cache = new Map<K, Promise<T | null>>();
     return (id: K | undefined): Promise<T | null> => {
@@ -71,9 +71,9 @@ function reader(ctx: QueryCtx, orgId: Id<"organizations">) {
   };
 }
 
-const vehicleName = (vehicle: Doc<"vehicles">) => [vehicle.make, vehicle.model, vehicle.version, vehicle.year].filter(Boolean).join(" ");
+export const vehicleName = (vehicle: Doc<"vehicles">) => [vehicle.make, vehicle.model, vehicle.version, vehicle.year].filter(Boolean).join(" ");
 
-async function orderSummary(order: Doc<"work_orders">, w: Workshop, read: ReturnType<typeof reader>) {
+export async function orderSummary(order: Doc<"work_orders">, w: Workshop, read: ReturnType<typeof reader>) {
   const [client, vehicle, worker] = await Promise.all([read.person(order.clientId), read.vehicle(order.vehicleId), read.person(order.assignedWorkerId)]);
   return {
     id: order._id as string,
@@ -90,7 +90,7 @@ async function orderSummary(order: Doc<"work_orders">, w: Workshop, read: Return
   };
 }
 
-const legacySummary = (order: Doc<"legacy_orders">) => ({
+export const legacySummary = (order: Doc<"legacy_orders">) => ({
   id: order._id as string,
   orden: order.number,
   historica: true,
@@ -102,7 +102,7 @@ const legacySummary = (order: Doc<"legacy_orders">) => ({
   total: order.total,
 });
 
-const vehicleSummary = (vehicle: Doc<"vehicles">, owner: string | undefined) => ({
+export const vehicleSummary = (vehicle: Doc<"vehicles">, owner: string | undefined) => ({
   id: vehicle._id as string,
   placa: vehicle.plate || "(sin placa)",
   vehiculo: vehicleName(vehicle),
@@ -119,11 +119,18 @@ const byStatus = async (ctx: QueryCtx, orgId: Id<"organizations">, status: Doc<"
       .take(take)
   ).filter((o) => o.kind !== "cotizacion");
 
-const peopleOf = (ctx: QueryCtx, orgId: Id<"organizations">) => ctx.db.query("clients").withIndex("by_org", (q) => q.eq("orgId", orgId)).take(SCAN);
-const vehiclesOf = (ctx: QueryCtx, orgId: Id<"organizations">) => ctx.db.query("vehicles").withIndex("by_org", (q) => q.eq("orgId", orgId)).take(SCAN);
+export const peopleOf = (ctx: QueryCtx, orgId: Id<"organizations">) => ctx.db.query("clients").withIndex("by_org", (q) => q.eq("orgId", orgId)).take(SCAN);
+export const vehiclesOf = (ctx: QueryCtx, orgId: Id<"organizations">) => ctx.db.query("vehicles").withIndex("by_org", (q) => q.eq("orgId", orgId)).take(SCAN);
 
 /** Una lista recortada dice cuántos hay en total, para que no se tome la parte por el todo. */
-const capped = <T>(rows: T[], limit = LIST) => ({ total: rows.length, lista: rows.slice(0, limit) });
+/** Una página de una lista larga: con `pagina` el asistente puede recorrerla entera. */
+export const paged = <T>(rows: T[], page: number | undefined, size = LIST) => {
+  const pages = Math.max(1, Math.ceil(rows.length / size));
+  const current = Math.min(Math.max(1, Math.floor(page ?? 1)), pages);
+  return { total: rows.length, pagina: current, paginas: pages, lista: rows.slice((current - 1) * size, current * size) };
+};
+
+export const capped = <T>(rows: T[], limit = LIST) => ({ total: rows.length, lista: rows.slice(0, limit) });
 
 export const review = internalQuery({
   args: { ...who, now: v.number() },
@@ -268,7 +275,7 @@ export const search = internalQuery({
   },
 });
 
-const notFound = (what: string) => new ConvexError(`No hay ${what} con ese identificador. Usa «buscar» para encontrarlo.`);
+export const notFound = (what: string) => new ConvexError(`No hay ${what} con ese identificador. Usa «buscar» para encontrarlo.`);
 
 export const client = internalQuery({
   args: { ...who, id: v.string() },
@@ -370,10 +377,25 @@ export const vehicle = internalQuery({
 });
 
 export const orders = internalQuery({
-  args: { ...who, state: v.optional(v.string()), technician: v.optional(v.string()), from: v.optional(v.number()), to: v.optional(v.number()) },
+  args: { ...who, state: v.optional(v.string()), technician: v.optional(v.string()), from: v.optional(v.number()), to: v.optional(v.number()), page: v.optional(v.number()) },
   handler: async (ctx, args) => {
     const w = await open(ctx, args);
     const read = reader(ctx, w.orgId);
+    if (args.state === "historicas") {
+      const old = await ctx.db
+        .query("legacy_orders")
+        .withIndex("by_org_date", (q) => q.eq("orgId", w.orgId).gte("date", args.from ?? 0).lt("date", args.to ?? Number.MAX_SAFE_INTEGER))
+        .order("desc")
+        .take(SCAN);
+      return paged(old.map(legacySummary), args.page);
+    }
+    if (args.state === "cotizacion") {
+      const quotes = (await ctx.db.query("work_orders").withIndex("by_org_and_kind", (q) => q.eq("orgId", w.orgId).eq("kind", "cotizacion")).order("desc").take(2000)).filter(
+        (o) => o.createdAt >= (args.from ?? 0) && o.createdAt < (args.to ?? Number.MAX_SAFE_INTEGER),
+      );
+      const result = paged(quotes, args.page);
+      return { ...result, lista: await Promise.all(result.lista.map((o) => orderSummary(o, w, read))) };
+    }
     const states: OrderState[] = args.state && args.state in ORDER_STATES ? [args.state as OrderState] : [...ACTIVE];
     let found = (await Promise.all(states.map((s) => byStatus(ctx, w.orgId, ORDER_STATES[s], 1000)))).flat();
 
@@ -386,7 +408,8 @@ export const orders = internalQuery({
       const names = await Promise.all(found.map(async (o) => (await read.person(o.assignedWorkerId))?.name));
       found = found.filter((_, i) => names[i] !== undefined && matches(names[i]));
     }
-    return { total: found.length, lista: await Promise.all(found.slice(0, LIST).map((o) => orderSummary(o, w, read))) };
+    const result = paged(found, args.page);
+    return { ...result, lista: await Promise.all(result.lista.map((o) => orderSummary(o, w, read))) };
   },
 });
 
@@ -461,10 +484,36 @@ const productRow = (item: Doc<"inventory">) => ({
 });
 
 export const stock = internalQuery({
-  args: { ...who, text: v.optional(v.string()), onlyLow: v.optional(v.boolean()) },
+  args: { ...who, id: v.optional(v.string()), text: v.optional(v.string()), onlyLow: v.optional(v.boolean()), page: v.optional(v.number()) },
   handler: async (ctx, args) => {
     const w = await open(ctx, args);
     const read = reader(ctx, w.orgId);
+    const lotsOf = async (inventoryId: Id<"inventory">) => {
+      const lots = await ctx.db.query("inventory_lots").withIndex("by_inventory", (q) => q.eq("inventoryId", inventoryId)).order("desc").take(50);
+      return Promise.all(
+        lots
+          .filter((l) => l.remaining > 0)
+          .map(async (l) => ({ origen: l.label, proveedor: (await read.person(l.supplierId))?.name, quedan: l.remaining, costo: l.unitCost, fecha: day(l.receivedAt) })),
+      );
+    };
+    if (args.id) {
+      const id = ctx.db.normalizeId("inventory", args.id);
+      const item = id ? await ctx.db.get(id) : null;
+      if (!item || item.orgId !== w.orgId) throw notFound("un producto");
+      const movements = await ctx.db.query("inventory_movements").withIndex("by_inventory", (q) => q.eq("inventoryId", item._id)).order("desc").take(500);
+      return {
+        ...productRow(item),
+        descripcion: clip(item.description),
+        equivalentes: item.altPartNumbers,
+        estado: item.status,
+        proveedores: (await Promise.all((item.supplierIds ?? []).map(async (s) => (await read.person(s))?.name))).filter(Boolean),
+        lotes: await lotsOf(item._id),
+        movimientos: paged(
+          movements.map((m) => ({ fecha: day(m.createdAt), cambio: m.delta, quedaron: m.quantityAfter, origen: m.source, documento: m.sourceLabel, nota: m.note })),
+          args.page,
+        ),
+      };
+    }
     const items = (await ctx.db.query("inventory").withIndex("by_org", (q) => q.eq("orgId", w.orgId)).take(SCAN)).filter((i) => i.status === "Activo");
     const matches = searchMatcher(args.text);
     const found = items.filter(
@@ -476,27 +525,15 @@ export const stock = internalQuery({
 
     // Con pocos resultados, de qué proveedor y a qué costo entró lo que queda
     const detailed = Boolean(args.text?.trim()) && found.length <= 3;
-    const rows = await Promise.all(
-      found.slice(0, LIST).map(async (item) => {
-        if (!detailed) return productRow(item);
-        const lots = await ctx.db.query("inventory_lots").withIndex("by_inventory", (q) => q.eq("inventoryId", item._id)).order("desc").take(50);
-        return {
-          ...productRow(item),
-          lotes: await Promise.all(
-            lots
-              .filter((l) => l.remaining > 0)
-              .map(async (l) => ({ origen: l.label, proveedor: (await read.person(l.supplierId))?.name, quedan: l.remaining, costo: l.unitCost, fecha: day(l.receivedAt) })),
-          ),
-        };
-      }),
-    );
+    const results = paged(found, args.page);
+    const rows = await Promise.all(results.lista.map(async (item) => (detailed ? { ...productRow(item), lotes: await lotsOf(item._id) } : productRow(item))));
 
     return {
       productosActivos: items.length,
       agotados: items.filter((i) => stockLevel(i) === "out").length,
       bajoMinimo: items.filter((i) => stockLevel(i) === "low").length,
       valorAlCosto: money.sum(items.map((i) => money.mul(i.costPrice ?? 0, Math.max(i.quantity, 0)))),
-      resultados: { total: found.length, lista: rows },
+      resultados: { ...results, lista: rows },
     };
   },
 });
@@ -570,6 +607,9 @@ export const finances = internalQuery({
       }
     }
 
+    const closings = await ctx.db.query("cash_sessions").withIndex("by_org_and_status", (q) => q.eq("orgId", w.orgId).eq("status", "closed")).order("desc").take(15);
+    const reconciliations = await ctx.db.query("bank_reconciliations").withIndex("by_org", (q) => q.eq("orgId", w.orgId)).order("desc").take(12);
+
     owed.sort((a, b) => b.saldo - a.saldo);
     payable.sort((a, b) => a.dueDate - b.dueDate);
     const block = <T extends { saldo: number }>(rows: T[]) => ({ suma: money.sum(rows.map((r) => r.saldo)), ...capped(rows) });
@@ -587,6 +627,24 @@ export const finances = internalQuery({
       totalBancos: money.sum(banks.map((b) => b.currentBalance)),
       redesDeCobroPorLiquidar: networks.map((n) => ({ red: n.name, saldo: n.currentBalance })),
       porCobrar: block(owed),
+      ultimosCierres: closings.map((s) => ({
+        abierta: creditDay(s.openedAt),
+        cerrada: day(s.closedAt),
+        cerradaPor: s.closedBy,
+        fondo: s.openingAmount,
+        esperado: s.expectedAmount,
+        contado: s.closingAmount,
+        diferencia: s.difference,
+        depositado: s.depositId !== undefined,
+        notas: clip(s.closingNotes, 200),
+      })),
+      conciliaciones: reconciliations.map((r) => ({
+        cuenta: banks.find((b) => b._id === r.bankId)?.name,
+        mes: `${r.month}/${r.year}`,
+        estado: r.status,
+        saldoInicial: r.openingBalance,
+        saldoFinal: r.closingBalance,
+      })),
       porPagar: block(payable.map((p) => ({ proveedor: p.proveedor, factura: p.factura, saldo: p.saldo, vence: p.vence }))),
     };
   },
