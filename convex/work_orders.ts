@@ -611,21 +611,36 @@ const movedMarks = (order: Doc<"work_orders">, symptoms: string) => {
   };
 };
 
+/** Cambia la lista de motivos. La usan la app y el asistente (`by` es quien lo pide desde el asistente). */
+export async function setSymptoms(ctx: MutationCtx, order: Doc<"work_orders">, symptoms: string, by?: Id<"users">) {
+  await ctx.db.patch(order._id, {
+    symptoms,
+    ...movedMarks(order, symptoms),
+    updatedAt: Date.now(),
+  });
+  await logOrder(ctx, order, reasonChanges(order.symptoms || order.issue || "", symptoms), by);
+}
+
 export const updateSymptoms = mutation({
   args: {
     id: v.id("work_orders"),
     symptoms: v.string(),
   },
   handler: async (ctx, args) => {
-    const { doc: order } = await requireDocAccess(ctx, "work_orders", args.id);
-    await ctx.db.patch(args.id, {
-      symptoms: args.symptoms,
-      ...movedMarks(order, args.symptoms),
-      updatedAt: Date.now(),
-    });
-    await logOrder(ctx, order, reasonChanges(order.symptoms || order.issue || "", args.symptoms));
+    const { doc } = await requireDocAccess(ctx, "work_orders", args.id);
+    return setSymptoms(ctx, doc, args.symptoms);
   },
 });
+
+/** Marca qué motivos ya se atendieron. La usan la app y el asistente (`by` es quien lo pide desde el asistente). */
+export async function setCheckedSymptoms(ctx: MutationCtx, order: Doc<"work_orders">, symptomsChecked: number[], by?: Id<"users">) {
+  await ctx.db.patch(order._id, { symptomsChecked });
+  const before = new Set(order.symptomsChecked ?? []);
+  const after = new Set(symptomsChecked);
+  await logOrder(ctx, order, listSymptoms(order)
+    .filter((s) => before.has(s.index) !== after.has(s.index))
+    .map((s) => ({ kind: "motivo", text: `${after.has(s.index) ? "Motivo completado" : "Motivo pendiente otra vez"}: ${s.text}` })), by);
+}
 
 export const updateSymptomsChecked = mutation({
   args: {
@@ -633,13 +648,8 @@ export const updateSymptomsChecked = mutation({
     symptomsChecked: v.array(v.number()),
   },
   handler: async (ctx, args) => {
-    const { doc: order } = await requireDocAccess(ctx, "work_orders", args.id);
-    await ctx.db.patch(args.id, { symptomsChecked: args.symptomsChecked });
-    const before = new Set(order.symptomsChecked ?? []);
-    const after = new Set(args.symptomsChecked);
-    await logOrder(ctx, order, listSymptoms(order)
-      .filter((s) => before.has(s.index) !== after.has(s.index))
-      .map((s) => ({ kind: "motivo", text: `${after.has(s.index) ? "Motivo completado" : "Motivo pendiente otra vez"}: ${s.text}` })));
+    const { doc } = await requireDocAccess(ctx, "work_orders", args.id);
+    return setCheckedSymptoms(ctx, doc, args.symptomsChecked);
   },
 });
 
@@ -664,18 +674,23 @@ export const setSymptomVoided = mutation({
   },
 });
 
+/** Guarda la inspección inicial. La usan la app y el asistente (`by` es quien lo pide desde el asistente). */
+export async function setInspection(ctx: MutationCtx, order: Doc<"work_orders">, inspection: string, by?: Id<"users">) {
+  await ctx.db.patch(order._id, {
+    inspection,
+    updatedAt: Date.now(),
+  });
+  if (inspection !== (order.inspection ?? "")) await logOrder(ctx, order, [{ kind: "dato", text: "Se editó la inspección inicial" }], by);
+}
+
 export const updateInspection = mutation({
   args: {
     id: v.id("work_orders"),
     inspection: v.string(),
   },
   handler: async (ctx, args) => {
-    const { doc: order } = await requireDocAccess(ctx, "work_orders", args.id);
-    await ctx.db.patch(args.id, {
-      inspection: args.inspection,
-      updatedAt: Date.now(),
-    });
-    if (args.inspection !== (order.inspection ?? "")) await logOrder(ctx, order, [{ kind: "dato", text: "Se editó la inspección inicial" }]);
+    const { doc } = await requireDocAccess(ctx, "work_orders", args.id);
+    return setInspection(ctx, doc, args.inspection);
   },
 });
 
@@ -732,6 +747,29 @@ const mileageChanges = (order: Doc<"work_orders">, next: { mileage?: number; nex
   ...(next.nextMileage !== undefined && next.nextMileage !== order.nextMileage ? [{ kind: "dato" as const, text: `Próximo cambio: ${next.nextMileage} km` }] : []),
 ];
 
+/** Kilometraje de la orden y del vehículo. La usan la app y el asistente (`by` es quien lo pide desde el asistente). */
+export async function setMileage(ctx: MutationCtx, order: Doc<"work_orders">, args: { mileage?: number; nextMileage?: number; clearNextMileage?: boolean }, by?: Id<"users">) {
+  const orderUpdates: VehicleUpdate = {};
+  if (args.mileage !== undefined) orderUpdates.mileage = args.mileage;
+  if (args.nextMileage !== undefined) orderUpdates.nextMileage = args.nextMileage;
+  await ctx.db.patch(order._id, {
+    ...orderUpdates,
+    ...(args.clearNextMileage ? { nextMileage: undefined } : {}),
+    updatedAt: Date.now(),
+  });
+  await logOrder(ctx, order, [
+    ...mileageChanges(order, args),
+    ...(args.clearNextMileage && order.nextMileage !== undefined ? [{ kind: "dato" as const, text: "Se quitó el próximo cambio" }] : []),
+  ], by);
+
+  if (order.vehicleId && (args.mileage !== undefined || args.nextMileage !== undefined)) {
+    const vehicleUpdates: VehicleUpdate = {};
+    if (args.mileage !== undefined) vehicleUpdates.mileage = args.mileage;
+    if (args.nextMileage !== undefined) vehicleUpdates.nextMileage = args.nextMileage;
+    await ctx.db.patch(order.vehicleId, vehicleUpdates);
+  }
+}
+
 export const updateMileage = mutation({
   args: {
     id: v.id("work_orders"),
@@ -741,28 +779,8 @@ export const updateMileage = mutation({
     clearNextMileage: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    const { doc: order } = await requireDocAccess(ctx, "work_orders", args.id);
-    if (!order) throw new ConvexError("Orden no encontrada");
-
-    const orderUpdates: VehicleUpdate = {};
-    if (args.mileage !== undefined) orderUpdates.mileage = args.mileage;
-    if (args.nextMileage !== undefined) orderUpdates.nextMileage = args.nextMileage;
-    await ctx.db.patch(args.id, {
-      ...orderUpdates,
-      ...(args.clearNextMileage ? { nextMileage: undefined } : {}),
-      updatedAt: Date.now(),
-    });
-    await logOrder(ctx, order, [
-      ...mileageChanges(order, args),
-      ...(args.clearNextMileage && order.nextMileage !== undefined ? [{ kind: "dato" as const, text: "Se quitó el próximo cambio" }] : []),
-    ]);
-
-    if (order.vehicleId && (args.mileage !== undefined || args.nextMileage !== undefined)) {
-      const vehicleUpdates: VehicleUpdate = {};
-      if (args.mileage !== undefined) vehicleUpdates.mileage = args.mileage;
-      if (args.nextMileage !== undefined) vehicleUpdates.nextMileage = args.nextMileage;
-      await ctx.db.patch(order.vehicleId, vehicleUpdates);
-    }
+    const { doc } = await requireDocAccess(ctx, "work_orders", args.id);
+    return setMileage(ctx, doc, args);
   },
 });
 
@@ -932,18 +950,19 @@ export const createCotizacion = mutation({
   },
 });
 
+/** La cotización aprobada pasa al tablero. La usan la app y el asistente. */
+export async function convertQuote(ctx: MutationCtx, quote: Doc<"work_orders">, by?: Id<"users">) {
+  if (quote.kind !== "cotizacion") throw new ConvexError("Este documento ya es una ODT");
+  if (!quote.vehicleId) throw new ConvexError("Añade el vehículo antes de convertirla en orden de trabajo.");
+  const now = Date.now();
+  await ctx.db.patch(quote._id, { kind: "orden", statusChangedAt: now, updatedAt: now });
+  await logOrder(ctx, quote, [{ kind: "estado", text: "La cotización pasó a orden de trabajo" }], by);
+  return quote._id;
+}
+
 export const convertToOrden = mutation({
   args: { id: v.id("work_orders") },
-  handler: async (ctx, args) => {
-    const { doc: cotizacion } = await requireDocAccess(ctx, "work_orders", args.id);
-    if (!cotizacion) throw new ConvexError("Cotización no encontrada");
-    if (cotizacion.kind !== "cotizacion") throw new ConvexError("Este documento ya es una ODT");
-    if (!cotizacion.vehicleId) throw new ConvexError("Añade el vehículo antes de convertirla en orden de trabajo.");
-    const now = Date.now();
-    await ctx.db.patch(args.id, { kind: "orden", statusChangedAt: now, updatedAt: now });
-    await logOrder(ctx, cotizacion, [{ kind: "estado", text: "La cotización pasó a orden de trabajo" }]);
-    return args.id;
-  },
+  handler: async (ctx, args) => convertQuote(ctx, (await requireDocAccess(ctx, "work_orders", args.id)).doc),
 });
 
 export const remove = mutation({

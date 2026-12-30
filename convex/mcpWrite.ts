@@ -5,7 +5,8 @@
 import { ConvexError, v } from "convex/values";
 import { internalMutation, type MutationCtx } from "./_generated/server";
 import type { Id, TableNames } from "./_generated/dataModel";
-import { saveAppointment } from "./appointments";
+import { changeAppointmentStatus, saveAppointment } from "./appointments";
+import { listSymptoms } from "./lib/symptoms";
 import { assertValidPerson, insertPerson } from "./clients";
 import { normalizeSearch } from "./lib/searchText";
 import { STATUS_NAMES } from "./lib/orderLog";
@@ -14,7 +15,10 @@ import { connectionWorkshop, NO_WORKSHOP } from "./mcpAccess";
 import { limiter } from "./mcpLog";
 import { orderCode, peopleOf, totals, vehicleName } from "./mcpRead";
 import { insertVehicle, patchVehicle } from "./vehicles";
-import { assignOrder, changeOrderItems, changeStatus, insertOrder, insertQuote } from "./work_orders";
+import {
+  assignOrder, changeOrderItems, changeStatus, convertQuote, insertOrder, insertQuote,
+  setCheckedSymptoms, setInspection, setMileage, setSymptoms,
+} from "./work_orders";
 
 const who = { userId: v.id("users"), clientId: v.optional(v.string()) };
 /** Una petición idéntica dentro de este plazo es un reintento. */
@@ -414,6 +418,160 @@ export const setStatus = internalMutation({
         ...(await orderAfter(ctx, session.orgId, order._id)),
         antes: STATUS_NAMES[order.status],
         stock: parts && took ? "Se descontaron los repuestos." : parts && returned ? "Se devolvieron los repuestos al almacén." : undefined,
+      };
+    }),
+});
+
+export const editLine = internalMutation({
+  args: {
+    ...who,
+    order: v.string(),
+    lineId: v.string(),
+    quantity: v.optional(v.number()),
+    price: v.optional(v.number()),
+    description: v.optional(v.string()),
+    remove: v.optional(v.boolean()),
+  },
+  handler: async (ctx, { userId, clientId, ...data }) =>
+    write(ctx, { userId, clientId }, "corregir_linea", {}, false, async (session) => {
+      const order = await findOrder(ctx, session.orgId, data.order);
+      const line = (order.items ?? []).find((i) => i.id === data.lineId);
+      if (!line) return { hecho: false, motivo: "Esa línea no está en la orden. Vuelve a abrirla con ver_orden." };
+      const description = text(data.description);
+      const fields = {
+        ...(data.quantity === undefined ? {} : { quantity: data.quantity }),
+        ...(data.price === undefined ? {} : { unitPrice: data.price }),
+        ...(description ? { description } : {}),
+      };
+      if (!data.remove && !Object.keys(fields).length) throw new ConvexError("Indica la cantidad, el precio o la descripción, o quitar.");
+      await changeOrderItems(ctx, order, { id: order._id, change: data.remove ? { op: "remove", id: line.id } : { op: "update", id: line.id, ...fields } }, session.userId);
+      return {
+        hecho: true,
+        ...(await orderAfter(ctx, session.orgId, order._id)),
+        antes: { descripcion: line.description, cantidad: line.quantity, precioSinIva: line.unitPrice },
+        ahora: data.remove ? "quitada" : fields,
+      };
+    }),
+});
+
+export const convert = internalMutation({
+  args: { ...who, order: v.string() },
+  handler: async (ctx, { userId, clientId, ...data }) =>
+    write(ctx, { userId, clientId }, "convertir_cotizacion", {}, false, async (session) => {
+      const quote = await findOrder(ctx, session.orgId, data.order);
+      if (quote.status === "Cancelada") throw new ConvexError("La cotización está anulada.");
+      await convertQuote(ctx, quote, session.userId);
+      return { hecho: true, ...(await orderAfter(ctx, session.orgId, quote._id)), antes: orderCode(quote) };
+    }),
+});
+
+export const editAppointment = internalMutation({
+  args: {
+    ...who,
+    appointmentId: v.string(),
+    date: v.optional(v.string()),
+    time: v.optional(v.string()),
+    reason: v.optional(v.string()),
+    phone: v.optional(v.string()),
+    status: v.optional(v.union(v.literal("pendiente"), v.literal("cancelada"))),
+  },
+  handler: async (ctx, { userId, clientId, ...data }) =>
+    write(ctx, { userId, clientId }, "editar_cita", {}, false, async (session) => {
+      const current = await own(ctx, "appointments", data.appointmentId, session.orgId, "La cita");
+      const changes = data.date ?? data.time ?? data.reason ?? data.phone;
+      if (changes === undefined && !data.status) throw new ConvexError("No hay nada que cambiar.");
+      if (changes !== undefined) {
+        // Un cliente o vehículo borrado deja de vincularse, como en la app
+        const client = current.clientId ? await ctx.db.get(current.clientId) : null;
+        const vehicle = current.vehicleId ? await ctx.db.get(current.vehicleId) : null;
+        await saveAppointment(
+          ctx,
+          session.orgId,
+          session.userId,
+          {
+            date: data.date ?? current.date,
+            time: data.time ?? current.time,
+            clientId: client?._id,
+            vehicleId: vehicle?._id,
+            clientName: current.clientName,
+            phone: data.phone ?? current.phone,
+            reason: data.reason ?? current.reason,
+          },
+          current._id,
+        );
+      }
+      if (data.status) await changeAppointmentStatus(ctx, current, data.status);
+      const after = (await ctx.db.get(current._id))!;
+      return { hecho: true, id: after._id, fecha: after.date, hora: after.time, cliente: after.clientName, estado: after.status, motivo: after.reason };
+    }),
+});
+
+export const annotate = internalMutation({
+  args: {
+    ...who,
+    order: v.string(),
+    newReasons: v.optional(v.array(v.string())),
+    done: v.optional(v.array(v.number())),
+    pending: v.optional(v.array(v.number())),
+    inspection: v.optional(v.string()),
+    mileage: v.optional(v.number()),
+    nextMileage: v.optional(v.number()),
+  },
+  handler: async (ctx, { userId, clientId, ...data }) =>
+    write(ctx, { userId, clientId }, "anotar_orden", {}, false, async (session) => {
+      const found = await findOrder(ctx, session.orgId, data.order);
+      if (found.status === "Cancelada") throw new ConvexError("La orden está anulada.");
+      const fresh = async () => (await ctx.db.get(found._id))!;
+      const changed: string[] = [];
+
+      if (data.newReasons?.length) {
+        const known = new Set(listSymptoms(found).map((s) => normalizeSearch(s.text)));
+        const added = reasons(data.newReasons).split("\n").filter((r) => r && !known.has(normalizeSearch(r)));
+        if (added.length) {
+          // Al final de la lista: las marcas de los anteriores no se mueven
+          await setSymptoms(ctx, found, [found.symptoms || found.issue, ...added].filter(Boolean).join("\n"), session.userId);
+          changed.push(`Motivos agregados: ${added.join("; ")}`);
+        }
+      }
+
+      if (data.done?.length || data.pending?.length) {
+        const order = await fresh();
+        const list = listSymptoms(order);
+        const lineOf = (n: number) => {
+          const symptom = list[n - 1];
+          if (!symptom) throw new ConvexError(`No hay un motivo número ${n}.`);
+          if (symptom.voided) throw new ConvexError(`El motivo ${n} está anulado.`);
+          return symptom.index;
+        };
+        const marks = new Set(order.symptomsChecked ?? []);
+        data.done?.forEach((n) => marks.add(lineOf(n)));
+        data.pending?.forEach((n) => marks.delete(lineOf(n)));
+        await setCheckedSymptoms(ctx, order, [...marks], session.userId);
+        changed.push("Motivos marcados");
+      }
+
+      const note = text(data.inspection);
+      if (note) {
+        const order = await fresh();
+        if (!(order.inspection ?? "").includes(note)) {
+          await setInspection(ctx, order, [text(order.inspection), note].filter(Boolean).join("\n"), session.userId);
+          changed.push("Inspección ampliada");
+        }
+      }
+
+      if (data.mileage !== undefined || data.nextMileage !== undefined) {
+        await setMileage(ctx, await fresh(), { mileage: data.mileage, nextMileage: data.nextMileage }, session.userId);
+        changed.push("Kilometraje guardado");
+      }
+
+      if (!changed.length) return { hecho: false, motivo: "No había nada nuevo que anotar." };
+      const order = await fresh();
+      return {
+        hecho: true,
+        id: order._id,
+        orden: orderCode(order),
+        cambios: changed,
+        listaMotivos: listSymptoms(order).map((s, n) => ({ n: n + 1, motivo: s.text, hecho: s.checked || undefined })),
       };
     }),
 });

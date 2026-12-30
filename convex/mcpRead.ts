@@ -2,6 +2,7 @@
  * Lo que el asistente puede consultar. Cada función parte del taller de la conexión y devuelve campos elegidos
  * uno a uno: lo que no se escribe aquí no sale (ni PIN de vehículos, ni datos de nómina).
  */
+import { listSymptoms } from "./lib/symptoms";
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalQuery, type QueryCtx } from "./_generated/server";
@@ -446,7 +447,9 @@ export const order = internalQuery({
         kilometraje: current.mileage,
         proximoKilometraje: current.nextMileage,
         creditoHasta: current.credit && !current.credit.paidAt ? creditDay(current.credit.dueDate) : undefined,
+        listaMotivos: listSymptoms(current).map((s, n) => ({ n: n + 1, motivo: s.text, hecho: s.checked || undefined, anulado: s.voided || undefined })),
         items: (current.items ?? []).map((i) => ({
+          linea_id: i.id,
           tipo: i.type === "part" ? "repuesto" : "trabajo",
           descripcion: i.description,
           cantidad: i.quantity,

@@ -104,13 +104,14 @@ export const save = mutation({
 });
 
 /** Cancelar o volver a dejar pendiente. «Convertida» solo la pone la creación de la orden. */
+export async function changeAppointmentStatus(ctx: MutationCtx, appointment: Doc<"appointments">, status: "pendiente" | "cancelada") {
+  if (appointment.status === "convertida") throw new ConvexError("La cita ya se convirtió en orden.");
+  await ctx.db.patch(appointment._id, { status });
+}
+
 export const setStatus = mutation({
   args: { id: v.id("appointments"), status: v.union(v.literal("pendiente"), v.literal("cancelada")) },
-  handler: async (ctx, { id, status }) => {
-    const { doc } = await requireDocAccess(ctx, "appointments", id);
-    if (doc.status === "convertida") throw new ConvexError("La cita ya se convirtió en orden.");
-    await ctx.db.patch(id, { status });
-  },
+  handler: async (ctx, { id, status }) => changeAppointmentStatus(ctx, (await requireDocAccess(ctx, "appointments", id)).doc, status),
 });
 
 /** Marca la cita como atendida con la orden que salió de ella. */

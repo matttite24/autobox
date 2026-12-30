@@ -45,6 +45,7 @@ export const appointments = internalQuery({
       ...result,
       lista: await Promise.all(
         result.lista.map(async (a) => ({
+          id: a._id as string,
           fecha: a.date,
           hora: a.time,
           estado: a.status,

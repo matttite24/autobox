@@ -431,4 +431,56 @@ describe("asistente (MCP)", () => {
     const events = await s.t.run((ctx) => ctx.db.query("work_order_events").collect());
     expect(events.every((e) => e.userId === s.ownerId)).toBe(true);
   });
+
+  test("corrige líneas, anota, convierte la cotización y edita citas", async () => {
+    const s = await setup();
+    const data = await s.t.run(async (ctx) => {
+      const clientId = await ctx.db.insert("clients", { orgId: s.orgId, name: "Ana" });
+      const vehicleId = await ctx.db.insert("vehicles", { orgId: s.orgId, clientId, plate: "PCL-1791", make: "Kia", model: "Rio" });
+      const categoryId = await ctx.db.insert("categories", { orgId: s.orgId, name: "c" });
+      const productId = await ctx.db.insert("inventory", { orgId: s.orgId, name: "Filtro", code: "F1", categoryId, quantity: 4, salePrice: 8, status: "Activo", createdAt: 0, updatedAt: 0 });
+      await ctx.db.insert("work_orders", { orgId: s.orgId, clientId, vehicleId, number: 1, kind: "cotizacion", status: "Pendiente", symptoms: "Ruido", taxRate: 15, createdAt: Date.now(), updatedAt: Date.now() });
+      const appointmentId = await ctx.db.insert("appointments", { orgId: s.orgId, date: "2099-01-05", clientName: "Ana", clientId, reason: "Revisión", status: "pendiente", createdBy: s.ownerId });
+      const other = await ctx.db.insert("appointments", { orgId: s.otherOrgId, date: "2099-01-05", clientName: "Ajeno", reason: "x", status: "pendiente", createdBy: s.ownerId });
+      return { productId, appointmentId, other };
+    });
+    const accessToken = await connect(s);
+    const ask = async (name: string, args: Record<string, unknown>) => {
+      const result = await call(s.t, accessToken, name, args);
+      const raw = result.content[0].text as string;
+      return { error: result.isError === true, raw, data: result.isError ? null : JSON.parse(raw) };
+    };
+    const order = () => s.t.run(async (ctx) => (await ctx.db.query("work_orders").collect())[0]);
+    const stock = () => s.t.run(async (ctx) => (await ctx.db.get(data.productId))!.quantity);
+
+    const converted = await ask("convertir_cotizacion", { orden: "COT-0001" });
+    expect(converted.data, converted.raw).toMatchObject({ orden: "ORD-0001", antes: "COT-0001" });
+    expect((await ask("convertir_cotizacion", { orden: "ORD-0001" })).error).toBe(true);
+
+    await ask("agregar_a_orden", { orden: "1", lineas: [{ producto_id: data.productId, cantidad: 3 }] });
+    await ask("cambiar_estado_orden", { orden: "1", estado: "en_reparacion" });
+    expect(await stock()).toBe(1);
+    const linea = (await ask("ver_orden", { numero: "ORD-0001" })).data.items[0].linea_id as string;
+    const less = await ask("corregir_linea", { orden: "1", linea_id: linea, cantidad: 1, precio: 10 });
+    expect(less.data, less.raw).toMatchObject({ hecho: true, total: 11.5 });
+    expect(await stock()).toBe(3);
+    await ask("corregir_linea", { orden: "1", linea_id: linea, quitar: true });
+    expect(await stock()).toBe(4);
+    expect((await order()).items).toEqual([]);
+    expect((await ask("corregir_linea", { orden: "1", linea_id: linea, quitar: true })).data).toMatchObject({ hecho: false });
+
+    const note = { orden: "1", motivos_nuevos: ["Aceite", "ruido"], hechos: [1], inspeccion: "Rayón", kilometraje: 50000 };
+    const noted = await ask("anotar_orden", note);
+    expect(noted.data, noted.raw).toMatchObject({ listaMotivos: [{ n: 1, motivo: "Ruido", hecho: true }, { n: 2, motivo: "Aceite" }] });
+    await ask("anotar_orden", note);
+    expect(await order()).toMatchObject({ symptoms: "Ruido\nAceite", symptomsChecked: [0], inspection: "Rayón", mileage: 50000 });
+    expect((await ask("anotar_orden", { orden: "1", hechos: [9] })).error).toBe(true);
+
+    const id = (await ask("ver_citas", {})).data.lista[0].id as string;
+    expect(id).toBe(data.appointmentId);
+    const moved = await ask("editar_cita", { cita_id: id, fecha: "2099-02-01", hora: "09:00" });
+    expect(moved.data, moved.raw).toMatchObject({ fecha: "2099-02-01", hora: "09:00", motivo: "Revisión", cliente: "Ana" });
+    expect((await ask("editar_cita", { cita_id: id, estado: "cancelada" })).data).toMatchObject({ estado: "cancelada" });
+    expect((await ask("editar_cita", { cita_id: data.other, estado: "cancelada" })).raw).toContain("no existe en este taller");
+  });
 });

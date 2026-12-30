@@ -508,6 +508,75 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
         return ctx.runMutation(internal.mcpWrite.setStatus, { ...who(user), order: args.orden, status });
       },
     }),
+    corregir_linea: tool({
+      title: "Corregir o quitar una línea",
+      description:
+        "Cambia la cantidad, el precio sin IVA o la descripción de una línea de una orden o cotización, o la quita (quitar=true). linea_id sale de ver_orden. Si los repuestos ya salieron del almacén, la diferencia se devuelve o se descuenta. Confirma antes.",
+      args: { orden: v.string(), linea_id: v.string(), cantidad: number, precio: number, descripcion: text, quitar: v.optional(v.boolean()) },
+      ...change,
+      handler: async (ctx, args, user): Promise<unknown> =>
+        ctx.runMutation(internal.mcpWrite.editLine, {
+          ...who(user),
+          order: args.orden,
+          lineId: args.linea_id,
+          quantity: args.cantidad,
+          price: args.precio,
+          description: args.descripcion,
+          remove: args.quitar,
+        }),
+    }),
+    convertir_cotizacion: tool({
+      title: "Convertir cotización en orden",
+      description: "Pasa al tablero una cotización aprobada por el cliente (número o id). Necesita tener vehículo. Confirma antes.",
+      args: { orden: v.string() },
+      ...change,
+      handler: async (ctx, args, user): Promise<unknown> => ctx.runMutation(internal.mcpWrite.convert, { ...who(user), order: args.orden }),
+    }),
+    editar_cita: tool({
+      title: "Editar o cancelar cita",
+      description: "Mueve, corrige, cancela o reactiva una cita. cita_id sale de ver_citas. Envía solo lo que cambia.",
+      args: { cita_id: v.string(), fecha: text, hora: text, motivo: text, telefono: text, estado: v.optional(v.union(v.literal("pendiente"), v.literal("cancelada"))) },
+      ...change,
+      handler: async (ctx, args, user): Promise<unknown> => {
+        dayStart(args.fecha);
+        if (args.fecha && args.fecha < today()) throw new ConvexError("No se puede mover a un día que ya pasó.");
+        return ctx.runMutation(internal.mcpWrite.editAppointment, {
+          ...who(user),
+          appointmentId: args.cita_id,
+          date: args.fecha,
+          time: args.hora,
+          reason: args.motivo,
+          phone: args.telefono,
+          status: args.estado,
+        });
+      },
+    }),
+    anotar_orden: tool({
+      title: "Anotar en una orden",
+      description:
+        "Agrega motivos de ingreso, marca motivos como hechos o pendientes (por su número «n» en ver_orden), añade texto a la inspección y guarda el kilometraje. No borra lo anotado.",
+      args: {
+        orden: v.string(),
+        motivos_nuevos: v.optional(v.array(v.string())),
+        hechos: v.optional(v.array(v.number())),
+        pendientes: v.optional(v.array(v.number())),
+        inspeccion: text,
+        kilometraje: number,
+        proximo_kilometraje: number,
+      },
+      ...change,
+      handler: async (ctx, args, user): Promise<unknown> =>
+        ctx.runMutation(internal.mcpWrite.annotate, {
+          ...who(user),
+          order: args.orden,
+          newReasons: args.motivos_nuevos,
+          done: args.hechos,
+          pending: args.pendientes,
+          inspection: args.inspeccion,
+          mileage: args.kilometraje,
+          nextMileage: args.proximo_kilometraje,
+        }),
+    }),
   },
 });
 
