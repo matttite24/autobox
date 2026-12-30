@@ -17,9 +17,10 @@ export type LogEntry = {
   when?: number;
 };
 
-export async function logOrder(ctx: MutationCtx, order: { _id: Id<"work_orders">; orgId: Id<"organizations"> }, entries: LogEntry[]) {
+export async function logOrder(ctx: MutationCtx, order: { _id: Id<"work_orders">; orgId: Id<"organizations"> }, entries: LogEntry[], by?: Id<"users">) {
   if (entries.length === 0) return;
-  const userId = (await getAuthUserId(ctx)) ?? undefined;
+  // `by`: quién actúa cuando no hay sesión de la app (el asistente)
+  const userId = by ?? (await getAuthUserId(ctx)) ?? undefined;
   const at = Date.now();
   for (const entry of entries) {
     await ctx.db.insert("work_order_events", { orgId: order.orgId, orderId: order._id, userId, at, ...entry });

@@ -60,7 +60,7 @@ function Claude() {
     <section className="mx-auto w-full max-w-3xl space-y-6">
       <div>
         <h2 className="text-lg font-semibold">Claude</h2>
-        <p className="text-sm text-muted-foreground">Consulta este taller desde Claude. No puede crear, cambiar ni borrar nada.</p>
+        <p className="text-sm text-muted-foreground">Consulta este taller desde Claude y crea clientes, vehículos, citas, órdenes y cotizaciones. No cobra, no paga ni borra.</p>
       </div>
 
       <div className="flex items-center gap-3 rounded-xl border bg-card p-4" role="status">
@@ -72,7 +72,7 @@ function Claude() {
             <div className="min-w-0 flex-1">
               <p className="text-sm font-medium">Integración con Claude (MCP)</p>
               <p className="text-xs text-muted-foreground">
-                {!active ? "Este taller no está conectado." : lastUse ? `Último uso ${formatDayTime(lastUse)}` : "Conectada, todavía sin consultas."}
+                {!active ? "Este taller no está conectado." : lastUse ? `Último uso ${formatDayTime(lastUse)}` : "Conectada, todavía sin actividad."}
               </p>
             </div>
             <Badge variant={active ? "success" : "outline"} className="shrink-0">{active ? "Activa" : "Inactiva"}</Badge>
@@ -139,12 +139,12 @@ function Claude() {
       </div>
 
       <div className="space-y-2">
-        <h3 className="text-sm font-semibold">Últimas consultas</h3>
+        <h3 className="text-sm font-semibold">Actividad reciente</h3>
         <div className="divide-y rounded-xl border bg-card">
           {activity === undefined ? (
             <Skeleton className="m-4 h-10" />
           ) : activity.length === 0 ? (
-            <p className="px-4 py-6 text-center text-sm text-muted-foreground">Aún no ha consultado nada.</p>
+            <p className="px-4 py-6 text-center text-sm text-muted-foreground">Aún no ha hecho nada.</p>
           ) : (
             activity.map((row) => (
               <div key={row.id} className="flex items-baseline justify-between gap-3 px-4 py-2 text-sm">

@@ -2,12 +2,23 @@
  * Lo que puede hacer el asistente, contado a la persona. Alimenta la guía de Ajustes → Claude y el registro de
  * consultas. Al añadir o cambiar una herramienta en `mcp.ts`: actualizarla aquí y subir `MCP_VERSION`.
  */
-export const MCP_VERSION = "0.2.0";
+export const MCP_VERSION = "0.3.0";
 export const MCP_UPDATED = "30/12/2026";
 
 type Tool = { name: string; can: string; example: string; log: string };
 
 export const MCP_GUIDE: { group: string; tools: Tool[] }[] = [
+  {
+    group: "Crear y cambiar",
+    tools: [
+      { name: "crear_cliente", can: "Registrar un cliente", example: "Registra a Ana Torres, 0991234567", log: "Creó un cliente" },
+      { name: "crear_vehiculo", can: "Registrar un vehículo", example: "Añade a Ana un Aveo 2015, placa PCL1791", log: "Creó un vehículo" },
+      { name: "actualizar_datos", can: "Completar datos de una persona o vehículo", example: "Cambia el teléfono de Leonardo", log: "Actualizó datos" },
+      { name: "agendar_cita", can: "Agendar una cita", example: "Agenda a Ana el viernes a las 10", log: "Agendó una cita" },
+      { name: "crear_orden", can: "Abrir una orden en Recepción", example: "Abre una orden para el Aveo de Ana: ruido al frenar", log: "Creó una orden" },
+      { name: "crear_cotizacion", can: "Abrir una cotización, sin precios", example: "Cotiza cambio de pastillas para Ana", log: "Creó una cotización" },
+    ],
+  },
   {
     group: "Día a día",
     tools: [

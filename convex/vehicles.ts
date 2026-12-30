@@ -1,8 +1,8 @@
 import { docTaxRate } from "./lib/taxes";
-import { mutation, query, type QueryCtx } from "./_generated/server";
+import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { searchMatcher } from "./lib/searchText";
-import { v, ConvexError } from "convex/values";
+import { v, ConvexError, type ObjectType } from "convex/values";
 import { requireOrgAccess, requireDocAccess, isManager } from "./access";
 import { publicPerson } from "./lib/people";
 import * as money from "./lib/money";
@@ -55,31 +55,38 @@ export const getByClient = query({
   },
 });
 
+const vehicleArgs = {
+  orgId: v.id("organizations"),
+  clientId: v.id("clients"),
+  plate: v.string(),
+  make: v.string(),
+  model: v.string(),
+  version: v.optional(v.string()),
+  notes: v.optional(v.string()),
+  pin: v.optional(v.string()),
+  year: v.optional(v.number()),
+  color: v.optional(v.string()),
+  vin: v.optional(v.string()),
+  serialNumber: v.optional(v.string()),
+  engineSize: v.optional(v.string()),
+  tireSize: v.optional(v.string()),
+  mileage: v.optional(v.number()),
+  nextMileage: v.optional(v.number()),
+};
+
+/** Alta de un vehículo: las mismas reglas desde la app y desde el asistente. */
+export async function insertVehicle(ctx: MutationCtx, args: ObjectType<typeof vehicleArgs>) {
+  await assertClientInOrg(ctx, args.orgId, args.clientId);
+  const data = cleanVehicle(args);
+  await assertPlateFree(ctx, args.orgId, data.plate);
+  return await ctx.db.insert("vehicles", data);
+}
+
 export const create = mutation({
-  args: {
-    orgId: v.id("organizations"),
-    clientId: v.id("clients"),
-    plate: v.string(),
-    make: v.string(),
-    model: v.string(),
-    version: v.optional(v.string()),
-    notes: v.optional(v.string()),
-    pin: v.optional(v.string()),
-    year: v.optional(v.number()),
-    color: v.optional(v.string()),
-    vin: v.optional(v.string()),
-    serialNumber: v.optional(v.string()),
-    engineSize: v.optional(v.string()),
-    tireSize: v.optional(v.string()),
-    mileage: v.optional(v.number()),
-    nextMileage: v.optional(v.number()),
-  },
+  args: vehicleArgs,
   handler: async (ctx, args) => {
     await requireOrgAccess(ctx, args.orgId);
-    await assertClientInOrg(ctx, args.orgId, args.clientId);
-    const data = cleanVehicle(args);
-    await assertPlateFree(ctx, args.orgId, data.plate);
-    return await ctx.db.insert("vehicles", data);
+    return insertVehicle(ctx, args);
   },
 });
 
@@ -243,40 +250,46 @@ export const getById = query({
 const erasableNumber = v.optional(v.union(v.number(), v.null()));
 const erasableText = v.optional(v.union(v.string(), v.null()));
 
+const vehicleChanges = {
+  id: v.id("vehicles"),
+  clientId: v.optional(v.id("clients")),
+  plate: v.string(),
+  make: v.string(),
+  model: v.string(),
+  version: v.optional(v.string()),
+  notes: v.optional(v.string()),
+  pin: v.optional(v.string()),
+  year: erasableNumber,
+  color: erasableText,
+  vin: erasableText,
+  serialNumber: erasableText,
+  engineSize: erasableText,
+  tireSize: erasableText,
+  mileage: erasableNumber,
+  nextMileage: erasableNumber,
+};
+
+export async function patchVehicle(ctx: MutationCtx, vehicle: Doc<"vehicles">, args: ObjectType<typeof vehicleChanges>) {
+  if (args.clientId) await assertClientInOrg(ctx, vehicle.orgId, args.clientId);
+  else if (vehicle.clientId) throw new ConvexError("El propietario es obligatorio.");
+  const { id, year, color, vin, serialNumber, engineSize, tireSize, mileage, nextMileage, ...data } = args;
+  const erasable = Object.fromEntries(
+    Object.entries({ year, color, vin, serialNumber, engineSize, tireSize, mileage, nextMileage })
+      .filter(([, value]) => value !== undefined)
+      .map(([key, value]) => [key, value === null || value === "" ? undefined : value]),
+  );
+  // Al asignar propietario deja de estar pendiente. Quien no tenía placa puede seguir sin ella
+  const clean = cleanVehicle(data, !vehicle.plate);
+  // Una placa que ya estaba repetida no impide editar lo demás
+  if (plateKey(clean.plate) !== plateKey(vehicle.plate)) await assertPlateFree(ctx, vehicle.orgId, clean.plate, id);
+  return await ctx.db.patch(id, { ...clean, ...erasable, ...(args.clientId ? { pendingOwner: undefined } : {}) });
+}
+
 export const update = mutation({
-  args: {
-    id: v.id("vehicles"),
-    clientId: v.optional(v.id("clients")),
-    plate: v.string(),
-    make: v.string(),
-    model: v.string(),
-    version: v.optional(v.string()),
-    notes: v.optional(v.string()),
-    pin: v.optional(v.string()),
-    year: erasableNumber,
-    color: erasableText,
-    vin: erasableText,
-    serialNumber: erasableText,
-    engineSize: erasableText,
-    tireSize: erasableText,
-    mileage: erasableNumber,
-    nextMileage: erasableNumber,
-  },
+  args: vehicleChanges,
   handler: async (ctx, args) => {
-    const { doc: vehicle } = await requireDocAccess(ctx, "vehicles", args.id);
-    if (args.clientId) await assertClientInOrg(ctx, vehicle.orgId, args.clientId);
-    else if (vehicle.clientId) throw new ConvexError("El propietario es obligatorio.");
-    const { id, year, color, vin, serialNumber, engineSize, tireSize, mileage, nextMileage, ...data } = args;
-    const erasable = Object.fromEntries(
-      Object.entries({ year, color, vin, serialNumber, engineSize, tireSize, mileage, nextMileage })
-        .filter(([, value]) => value !== undefined)
-        .map(([key, value]) => [key, value === null || value === "" ? undefined : value]),
-    );
-    // Al asignar propietario deja de estar pendiente. Quien no tenía placa puede seguir sin ella
-    const clean = cleanVehicle(data, !vehicle.plate);
-    // Una placa que ya estaba repetida no impide editar lo demás
-    if (plateKey(clean.plate) !== plateKey(vehicle.plate)) await assertPlateFree(ctx, vehicle.orgId, clean.plate, id);
-    return await ctx.db.patch(id, { ...clean, ...erasable, ...(args.clientId ? { pendingOwner: undefined } : {}) });
+    const { doc } = await requireDocAccess(ctx, "vehicles", args.id);
+    return patchVehicle(ctx, doc, args);
   },
 });
 

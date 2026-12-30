@@ -1017,7 +1017,16 @@ export default defineSchema({
     orgId: v.id("organizations"),
   }).index("by_user_and_client", ["userId", "clientId"]),
 
-  // Qué consultó el asistente, cuándo y con qué conexión (ver mcpLog.ts)
+  // Lo que el asistente acaba de crear: repetir la petición devuelve lo mismo en vez de duplicar (ver mcpWrite.ts)
+  mcpRequests: defineTable({
+    userId: v.id("users"),
+    clientId: v.string(),
+    key: v.string(),
+    result: v.string(),
+    at: v.number(),
+  }).index("by_connection_and_key", ["userId", "clientId", "key"]),
+
+  // Qué consultó o cambió el asistente, cuándo y con qué conexión (ver mcpLog.ts)
   mcpLog: defineTable({
     orgId: v.id("organizations"),
     userId: v.id("users"),

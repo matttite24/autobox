@@ -33,6 +33,7 @@ export function ConnectHeader({ app }: { app: ConnectionApp }) {
 /** Formulario de autorización, con la sesión ya iniciada. */
 export function ConnectForm<T extends string>({
   app,
+  canWrite,
   email,
   workshops,
   workshopId,
@@ -42,6 +43,8 @@ export function ConnectForm<T extends string>({
   onSwitchAccount,
 }: {
   app: ConnectionApp;
+  /** La aplicación pide crear y cambiar, además de consultar. */
+  canWrite: boolean;
   email?: string;
   /** Talleres de los que la persona es propietaria. */
   workshops: { id: T; name: string }[];
@@ -76,7 +79,10 @@ export function ConnectForm<T extends string>({
 
       {workshops.length > 0 && (
         <ul className="space-y-2 rounded-xl bg-muted p-3 text-sm">
-          {["Podrá consultar los datos del taller.", "No podrá crear, cambiar ni borrar nada."].map((line) => (
+          {(canWrite
+            ? ["Podrá consultar los datos del taller.", "Podrá crear clientes, vehículos, citas, órdenes y cotizaciones, y completar sus datos.", "No podrá cobrar, pagar, facturar, anular ni borrar."]
+            : ["Podrá consultar los datos del taller.", "No podrá crear, cambiar ni borrar nada."]
+          ).map((line) => (
             <li key={line} className="flex gap-2">
               <CheckIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
               {line}

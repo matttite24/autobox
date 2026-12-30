@@ -77,6 +77,7 @@ function ConnectPage() {
     content = (
       <ConnectForm
         app={app}
+        canWrite={request.scopes.some((scope) => scope.name === "taller:escribir")}
         email={user?.email}
         workshops={owned.map((o) => ({ id: o._id, name: o.name }))}
         workshopId={orgId}

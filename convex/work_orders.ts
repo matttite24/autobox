@@ -6,7 +6,7 @@ import { docTaxRate, taxStamp, generalTaxStamp } from "./lib/taxes";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { creditDay } from "./lib/credit";
 import { ecuadorDayStart } from "./lib/dates";
-import { v, ConvexError } from "convex/values";
+import { v, ConvexError, type ObjectType } from "convex/values";
 import { listSymptoms, remapMarks } from "./lib/symptoms";
 import { searchMatcher } from "./lib/searchText";
 import { itemChanges, logOrder, reasonChanges, STATUS_NAMES, type LogEntry } from "./lib/orderLog";
@@ -390,65 +390,72 @@ export const getById = query({
   },
 });
 
+const orderArgs = {
+  orgId: v.id("organizations"),
+  clientId: v.id("clients"),
+  vehicleId: v.id("vehicles"),
+  symptoms: v.string(),
+  inspection: v.string(),
+  mileage: v.optional(v.number()),
+  nextMileage: v.optional(v.number()),
+  assignedWorkerId: v.optional(v.id("clients")),
+  estimatedDeliveryDate: v.optional(v.number()),
+  // Cita de la que sale la orden
+  appointmentId: v.optional(v.id("appointments")),
+};
+
+/** Alta de una orden; la usan la app y el asistente (`by` es quien la pide desde el asistente). */
+export async function insertOrder(ctx: MutationCtx, args: ObjectType<typeof orderArgs>, by?: Id<"users">) {
+  await assertOrgRefs(ctx, args.orgId, { clientId: args.clientId, vehicleId: args.vehicleId });
+  await claimVehicle(ctx, args.vehicleId, args.clientId);
+  if (args.assignedWorkerId) await assertOrgRefs(ctx, args.orgId, { clientId: args.assignedWorkerId });
+  const now = Date.now();
+
+  // Obtener el último número de orden para esta organización
+  const lastOrder = await ctx.db
+    .query("work_orders")
+    .withIndex("by_org_number", (q) => q.eq("orgId", args.orgId))
+    .order("desc")
+    .first();
+    
+  const nextNumber = lastOrder?.number ? lastOrder.number + 1 : 1;
+
+  const orderId = await ctx.db.insert("work_orders", {
+    ...(await generalTaxStamp(ctx, args.orgId)),
+    orgId: args.orgId,
+    number: nextNumber,
+    clientId: args.clientId,
+    vehicleId: args.vehicleId,
+    symptoms: args.symptoms,
+    inspection: args.inspection,
+    mileage: args.mileage,
+    nextMileage: args.nextMileage,
+    assignedWorkerId: args.assignedWorkerId,
+    estimatedDeliveryDate: args.estimatedDeliveryDate,
+    status: "Pendiente",
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  // Update the vehicle's master mileage
+  if (args.mileage !== undefined || args.nextMileage !== undefined) {
+    const vehicleUpdates: VehicleUpdate = {};
+    if (args.mileage !== undefined) vehicleUpdates.mileage = args.mileage;
+    if (args.nextMileage !== undefined) vehicleUpdates.nextMileage = args.nextMileage;
+    await ctx.db.patch(args.vehicleId, vehicleUpdates);
+  }
+
+  await logOrder(ctx, { _id: orderId, orgId: args.orgId }, [{ kind: "creada", text: by ? "Orden creada con Claude" : "Orden creada" }], by);
+  if (args.appointmentId) await convertAppointment(ctx, args.orgId, args.appointmentId, orderId);
+
+  return orderId;
+}
+
 export const create = mutation({
-  args: {
-    orgId: v.id("organizations"),
-    clientId: v.id("clients"),
-    vehicleId: v.id("vehicles"),
-    symptoms: v.string(),
-    inspection: v.string(),
-    mileage: v.optional(v.number()),
-    nextMileage: v.optional(v.number()),
-    assignedWorkerId: v.optional(v.id("clients")),
-    estimatedDeliveryDate: v.optional(v.number()),
-    // Cita de la que sale la orden
-    appointmentId: v.optional(v.id("appointments")),
-  },
+  args: orderArgs,
   handler: async (ctx, args) => {
     await requireOrgAccess(ctx, args.orgId);
-    await assertOrgRefs(ctx, args.orgId, { clientId: args.clientId, vehicleId: args.vehicleId });
-    await claimVehicle(ctx, args.vehicleId, args.clientId);
-    if (args.assignedWorkerId) await assertOrgRefs(ctx, args.orgId, { clientId: args.assignedWorkerId });
-    const now = Date.now();
-
-    // Obtener el último número de orden para esta organización
-    const lastOrder = await ctx.db
-      .query("work_orders")
-      .withIndex("by_org_number", (q) => q.eq("orgId", args.orgId))
-      .order("desc")
-      .first();
-      
-    const nextNumber = lastOrder?.number ? lastOrder.number + 1 : 1;
-
-    const orderId = await ctx.db.insert("work_orders", {
-      ...(await generalTaxStamp(ctx, args.orgId)),
-      orgId: args.orgId,
-      number: nextNumber,
-      clientId: args.clientId,
-      vehicleId: args.vehicleId,
-      symptoms: args.symptoms,
-      inspection: args.inspection,
-      mileage: args.mileage,
-      nextMileage: args.nextMileage,
-      assignedWorkerId: args.assignedWorkerId,
-      estimatedDeliveryDate: args.estimatedDeliveryDate,
-      status: "Pendiente",
-      createdAt: now,
-      updatedAt: now,
-    });
-
-    // Update the vehicle's master mileage
-    if (args.mileage !== undefined || args.nextMileage !== undefined) {
-      const vehicleUpdates: VehicleUpdate = {};
-      if (args.mileage !== undefined) vehicleUpdates.mileage = args.mileage;
-      if (args.nextMileage !== undefined) vehicleUpdates.nextMileage = args.nextMileage;
-      await ctx.db.patch(args.vehicleId, vehicleUpdates);
-    }
-
-    await logOrder(ctx, { _id: orderId, orgId: args.orgId }, [{ kind: "creada", text: "Orden creada" }]);
-    if (args.appointmentId) await convertAppointment(ctx, args.orgId, args.appointmentId, orderId);
-
-    return orderId;
+    return insertOrder(ctx, args);
   },
 });
 
@@ -866,44 +873,51 @@ export const removePayment = mutation({
   },
 });
 
+const quoteArgs = {
+  orgId: v.id("organizations"),
+  clientId: v.id("clients"),
+  vehicleId: v.optional(v.id("vehicles")),
+  symptoms: v.optional(v.string()),
+  inspection: v.optional(v.string()),
+  mileage: v.optional(v.number()),
+};
+
+/** Alta de una cotización; la usan la app y el asistente (`by` es quien la pide desde el asistente). */
+export async function insertQuote(ctx: MutationCtx, args: ObjectType<typeof quoteArgs>, by?: Id<"users">) {
+  await assertOrgRefs(ctx, args.orgId, { clientId: args.clientId, vehicleId: args.vehicleId });
+  await claimVehicle(ctx, args.vehicleId, args.clientId);
+  const now = Date.now();
+
+  const lastOrder = await ctx.db
+    .query("work_orders")
+    .withIndex("by_org_number", (q) => q.eq("orgId", args.orgId))
+    .order("desc")
+    .first();
+  const nextNumber = lastOrder?.number ? lastOrder.number + 1 : 1;
+
+  const orderId = await ctx.db.insert("work_orders", {
+    ...(await generalTaxStamp(ctx, args.orgId)),
+    orgId: args.orgId,
+    number: nextNumber,
+    clientId: args.clientId,
+    vehicleId: args.vehicleId,
+    symptoms: args.symptoms ?? "",
+    inspection: args.inspection ?? "",
+    mileage: args.mileage,
+    status: "Pendiente",
+    kind: "cotizacion",
+    createdAt: now,
+    updatedAt: now,
+  });
+  await logOrder(ctx, { _id: orderId, orgId: args.orgId }, [{ kind: "creada", text: by ? "Cotización creada con Claude" : "Cotización creada" }], by);
+  return orderId;
+}
+
 export const createCotizacion = mutation({
-  args: {
-    orgId: v.id("organizations"),
-    clientId: v.id("clients"),
-    vehicleId: v.optional(v.id("vehicles")),
-    symptoms: v.optional(v.string()),
-    inspection: v.optional(v.string()),
-    mileage: v.optional(v.number()),
-  },
+  args: quoteArgs,
   handler: async (ctx, args) => {
     await requireOrgAccess(ctx, args.orgId);
-    await assertOrgRefs(ctx, args.orgId, { clientId: args.clientId, vehicleId: args.vehicleId });
-    await claimVehicle(ctx, args.vehicleId, args.clientId);
-    const now = Date.now();
-
-    const lastOrder = await ctx.db
-      .query("work_orders")
-      .withIndex("by_org_number", (q) => q.eq("orgId", args.orgId))
-      .order("desc")
-      .first();
-    const nextNumber = lastOrder?.number ? lastOrder.number + 1 : 1;
-
-    const orderId = await ctx.db.insert("work_orders", {
-      ...(await generalTaxStamp(ctx, args.orgId)),
-      orgId: args.orgId,
-      number: nextNumber,
-      clientId: args.clientId,
-      vehicleId: args.vehicleId,
-      symptoms: args.symptoms ?? "",
-      inspection: args.inspection ?? "",
-      mileage: args.mileage,
-      status: "Pendiente",
-      kind: "cotizacion",
-      createdAt: now,
-      updatedAt: now,
-    });
-    await logOrder(ctx, { _id: orderId, orgId: args.orgId }, [{ kind: "creada", text: "Cotización creada" }]);
-    return orderId;
+    return insertQuote(ctx, args);
   },
 });
 

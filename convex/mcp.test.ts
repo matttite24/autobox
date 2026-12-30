@@ -38,7 +38,7 @@ async function setup() {
 type Setup = Awaited<ReturnType<typeof setup>>;
 
 /** Lo que hace Claude: se registra y abre la autorización con PKCE. */
-async function startConnection(t: Setup["t"]) {
+async function startConnection(t: Setup["t"], scope?: string) {
   const registration = await t.fetch("/mcp/oauth/register", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -54,6 +54,7 @@ async function startConnection(t: Setup["t"]) {
     redirect_uri: REDIRECT,
     code_challenge: challenge,
     code_challenge_method: "S256",
+    ...(scope ? { scope } : {}),
   });
   const page = await t.fetch(`/mcp/oauth/authorize?${query}`, { method: "GET" });
   const requestId = new URL(page.headers.get("Location")!).searchParams.get("request")!;
@@ -136,7 +137,7 @@ describe("asistente (MCP)", () => {
     expect((await callMiTaller(s.t, await token(s.t, c, redirectUrl!))).isError).toBe(true);
   });
 
-  test("las herramientas declaran permiso y marca de solo lectura", () => {
+  test("las herramientas declaran permiso y si modifican datos", () => {
     expect(mcp.lint()).toEqual([]);
   });
 
@@ -304,5 +305,76 @@ describe("asistente (MCP)", () => {
     const names = ((await response.json()).result.tools as { name: string }[]).map((t) => t.name);
     expect(MCP_GUIDE.flatMap((g) => g.tools.map((t) => t.name)).sort()).toEqual(names.sort());
   });
-});
 
+  test("crea y completa datos en el taller conectado, sin duplicar ni tocar otro", async () => {
+    const s = await setup();
+    const theirs = await s.t.run(async (ctx) => {
+      const clientId = await ctx.db.insert("clients", { orgId: s.otherOrgId, name: "Ajeno" });
+      const vehicleId = await ctx.db.insert("vehicles", { orgId: s.otherOrgId, clientId, plate: "XYZ-0001", make: "Kia", model: "Rio" });
+      return { clientId, vehicleId };
+    });
+    const accessToken = await connect(s);
+    const ask = async (name: string, args: Record<string, unknown>) => {
+      const result = await call(s.t, accessToken, name, args);
+      const raw = result.content[0].text as string;
+      return { error: result.isError === true, raw, data: result.isError ? null : JSON.parse(raw) };
+    };
+    const rows = <T extends "clients" | "vehicles" | "work_orders">(table: T) => s.t.run((ctx) => ctx.db.query(table).collect());
+
+    const ana = await ask("crear_cliente", { nombre: "Ana Torres", telefono: "099 123 4567" });
+    expect(ana.data, ana.raw).toMatchObject({ hecho: true, nombre: "Ana Torres" });
+    // El reintento devuelve lo mismo; uno parecido avisa y no se crea
+    expect((await ask("crear_cliente", { nombre: "Ana Torres", telefono: "099 123 4567" })).data.id).toBe(ana.data.id);
+    expect((await ask("crear_cliente", { nombre: "ana torres" })).data).toMatchObject({ hecho: false });
+    expect((await rows("clients")).filter((c) => c.orgId === s.orgId)).toHaveLength(1);
+
+    const car = await ask("crear_vehiculo", { cliente_id: ana.data.id, placa: "pcl-1791", marca: "Chevrolet", modelo: "Aveo", anio: 2015 });
+    expect(car.data, car.raw).toMatchObject({ hecho: true, placa: "PCL-1791" });
+    expect((await ask("crear_vehiculo", { cliente_id: ana.data.id, placa: "PCL1791", marca: "Kia", modelo: "Rio" })).raw).toContain("ya está registrada");
+
+    const updated = await ask("actualizar_datos", { persona_id: ana.data.id, correo: "ana@example.com" });
+    expect(updated.data, updated.raw).toMatchObject({ antes: { email: null }, ahora: { email: "ana@example.com" } });
+    expect((await rows("clients")).find((c) => c._id === ana.data.id)).toMatchObject({ name: "Ana Torres", phone: "099 123 4567", email: "ana@example.com" });
+    const km = await ask("actualizar_datos", { vehiculo_id: car.data.id, kilometraje: 50000, color: "Rojo" });
+    expect(km.error, km.raw).toBe(false);
+    expect((await rows("vehicles")).find((v) => v._id === car.data.id)).toMatchObject({ plate: "PCL-1791", model: "Aveo", year: 2015, color: "Rojo", mileage: 50000 });
+
+    const cita = await ask("agendar_cita", { vehiculo_id: car.data.id, fecha: "2099-01-05", hora: "10:00", motivo: "Revisión" });
+    expect(cita.data, cita.raw).toMatchObject({ hecho: true, cliente: "Ana Torres" });
+    expect((await ask("agendar_cita", { nombre: "Luis", fecha: "2020-01-05", motivo: "Tarde" })).error).toBe(true);
+
+    const order = await ask("crear_orden", { vehiculo_id: car.data.id, motivos: ["Ruido al frenar", "Cambio de aceite"] });
+    expect(order.data, order.raw).toMatchObject({ hecho: true, orden: "ORD-0001", estado: "Recepción" });
+    expect((await ask("crear_orden", { vehiculo_id: car.data.id, motivos: ["Otra"] })).data).toMatchObject({ hecho: false });
+    const quote = await ask("crear_cotizacion", { cliente_id: ana.data.id, motivos: ["Pastillas"] });
+    expect(quote.data, quote.raw).toMatchObject({ hecho: true, orden: "COT-0002" });
+    expect((await rows("work_orders")).map((o) => o.symptoms)).toEqual(["Ruido al frenar\nCambio de aceite", "Pastillas"]);
+    const events = await s.t.run((ctx) => ctx.db.query("work_order_events").collect());
+    expect(events[0]).toMatchObject({ userId: s.ownerId, text: "Orden creada con Claude" });
+
+    for (const [name, args] of [
+      ["crear_vehiculo", { cliente_id: theirs.clientId, placa: "ABC-1234", marca: "a", modelo: "b" }],
+      ["actualizar_datos", { persona_id: theirs.clientId, nombre: "Otro" }],
+      ["actualizar_datos", { vehiculo_id: theirs.vehicleId, color: "Azul" }],
+      ["agendar_cita", { cliente_id: theirs.clientId, fecha: "2099-01-05", motivo: "x" }],
+      ["crear_orden", { vehiculo_id: theirs.vehicleId, motivos: ["x"] }],
+      ["crear_cotizacion", { cliente_id: theirs.clientId, motivos: ["x"] }],
+    ] as const) {
+      expect((await ask(name, args)).raw, name).toContain("no existe en este taller");
+    }
+
+    // Solo queda anotado lo que sí se hizo
+    const log = await s.t.run((ctx) => ctx.db.query("mcpLog").collect());
+    expect(log.map((entry) => entry.tool)).toEqual(["crear_cliente", "crear_vehiculo", "actualizar_datos", "actualizar_datos", "agendar_cita", "crear_orden", "crear_cotizacion"]);
+  });
+
+  test("una conexión autorizada solo para consultar no puede escribir", async () => {
+    const s = await setup();
+    const c = await startConnection(s.t, "taller:leer");
+    await s.owner.mutation(api.mcpAccess.chooseWorkshop, { requestId: c.requestId, orgId: s.orgId });
+    const { redirectUrl } = await s.owner.action(api.mcp.authorize, { requestId: c.requestId, approve: true });
+    const accessToken = await token(s.t, c, redirectUrl!);
+    expect(await call(s.t, accessToken, "crear_cliente", { nombre: "No" })).toBeUndefined();
+    expect(await s.t.run((ctx) => ctx.db.query("clients").collect())).toHaveLength(0);
+  });
+});

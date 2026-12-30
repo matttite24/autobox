@@ -7,10 +7,13 @@ import type { QueryCtx } from "./_generated/server";
 import { effectiveRoles, hasRole } from "./lib/roles";
 import * as money from "./lib/money";
 import { searchMatcher, normalizeSearch } from "./lib/searchText";
+import type { MutationCtx } from "./_generated/server";
+import type { ObjectType } from "convex/values";
 import { requireOrgAccess, requireDocAccess, requireManagerDoc, isManager } from "./access";
 import { publicPerson } from "./lib/people";
 
 type ClientRole = "Cliente" | "Proveedor" | "Trabajador";
+type Access = Parameters<typeof isManager>[0];
 
 function normalizeText(value: string | number | null | undefined) {
   return value === null || value === undefined ? "" : value.toString().trim();
@@ -26,7 +29,7 @@ const searchableText = (c: Doc<"clients">) =>
   normalizeSearch([c.name, c.documentId, c.phone, c.email, c.company].filter(Boolean).join(" "));
 
 /** Datos mínimos de una persona: nombre, correo con formato válido y RUC/CI no repetido en la organización. */
-async function assertValidPerson(
+export async function assertValidPerson(
   ctx: QueryCtx,
   orgId: Id<"organizations">,
   data: { name?: string; email?: string; documentId?: string },
@@ -174,50 +177,54 @@ export const search = query({
   },
 });
 
-export const create = mutation({
-  args: {
-    orgId: v.id("organizations"),
-    roles: v.array(v.union(
-      v.literal("Cliente"),
-      v.literal("Proveedor"),
-      v.literal("Trabajador")
-    )),
-    name: v.string(),
-    documentId: v.optional(v.string()),
-    email: v.optional(v.string()),
-    phone: v.optional(v.string()),
-    company: v.optional(v.string()),
-    address: v.optional(v.string()),
-    notes: v.optional(v.string()),
-    baseSalary: v.optional(v.number()),
-    employmentStatus: v.optional(v.union(v.literal("Activo"), v.literal("Inactivo"))),
-    hireDate: v.optional(v.number()),
-    jobTitle: v.optional(v.string()),
-    employmentNotes: v.optional(v.string()),
-  },
-  handler: async (ctx, args) => {
-    const access = await requireOrgAccess(ctx, args.orgId);
-    await assertValidPerson(ctx, args.orgId, args);
-    const isTrabajador = args.roles.includes("Trabajador");
-    const normalized = {
-      orgId: args.orgId,
-      roles: args.roles,
-      name: args.name.trim(),
-      documentId: normalizeText(args.documentId) || undefined,
-      email: args.email?.trim() || undefined,
-      phone: normalizeText(args.phone) || undefined,
-      company: normalizeText(args.company) || undefined,
-      address: normalizeText(args.address) || undefined,
-      notes: normalizeText(args.notes) || undefined,
-      baseSalary: isTrabajador ? (isManager(access) ? args.baseSalary ?? 0 : 0) : undefined,
-      employmentStatus: isTrabajador ? args.employmentStatus ?? "Activo" : undefined,
-      hireDate: isTrabajador ? args.hireDate : undefined,
-      jobTitle: isTrabajador ? normalizeText(args.jobTitle) || undefined : undefined,
-      employmentNotes: isTrabajador && isManager(access) ? normalizeText(args.employmentNotes) || undefined : undefined,
-    };
+const personArgs = {
+  orgId: v.id("organizations"),
+  roles: v.array(v.union(
+    v.literal("Cliente"),
+    v.literal("Proveedor"),
+    v.literal("Trabajador")
+  )),
+  name: v.string(),
+  documentId: v.optional(v.string()),
+  email: v.optional(v.string()),
+  phone: v.optional(v.string()),
+  company: v.optional(v.string()),
+  address: v.optional(v.string()),
+  notes: v.optional(v.string()),
+  baseSalary: v.optional(v.number()),
+  employmentStatus: v.optional(v.union(v.literal("Activo"), v.literal("Inactivo"))),
+  hireDate: v.optional(v.number()),
+  jobTitle: v.optional(v.string()),
+  employmentNotes: v.optional(v.string()),
+};
 
-    return await ctx.db.insert("clients", normalized);
-  },
+/** Alta de una persona: las mismas reglas desde la app y desde el asistente. */
+export async function insertPerson(ctx: MutationCtx, access: Access, args: ObjectType<typeof personArgs>) {
+  await assertValidPerson(ctx, args.orgId, args);
+  const isTrabajador = args.roles.includes("Trabajador");
+  const normalized = {
+    orgId: args.orgId,
+    roles: args.roles,
+    name: args.name.trim(),
+    documentId: normalizeText(args.documentId) || undefined,
+    email: args.email?.trim() || undefined,
+    phone: normalizeText(args.phone) || undefined,
+    company: normalizeText(args.company) || undefined,
+    address: normalizeText(args.address) || undefined,
+    notes: normalizeText(args.notes) || undefined,
+    baseSalary: isTrabajador ? (isManager(access) ? args.baseSalary ?? 0 : 0) : undefined,
+    employmentStatus: isTrabajador ? args.employmentStatus ?? "Activo" : undefined,
+    hireDate: isTrabajador ? args.hireDate : undefined,
+    jobTitle: isTrabajador ? normalizeText(args.jobTitle) || undefined : undefined,
+    employmentNotes: isTrabajador && isManager(access) ? normalizeText(args.employmentNotes) || undefined : undefined,
+  };
+
+  return await ctx.db.insert("clients", normalized);
+}
+
+export const create = mutation({
+  args: personArgs,
+  handler: async (ctx, args) => insertPerson(ctx, await requireOrgAccess(ctx, args.orgId), args),
 });
 
 export const update = mutation({

@@ -76,6 +76,7 @@ import type * as mcpAccess from "../mcpAccess.js";
 import type * as mcpLog from "../mcpLog.js";
 import type * as mcpRead from "../mcpRead.js";
 import type * as mcpReadMore from "../mcpReadMore.js";
+import type * as mcpWrite from "../mcpWrite.js";
 import type * as notifications from "../notifications.js";
 import type * as onboarding from "../onboarding.js";
 import type * as orderHistory from "../orderHistory.js";
@@ -169,6 +170,7 @@ declare const fullApi: ApiFromModules<{
   mcpLog: typeof mcpLog;
   mcpRead: typeof mcpRead;
   mcpReadMore: typeof mcpReadMore;
+  mcpWrite: typeof mcpWrite;
   notifications: typeof notifications;
   onboarding: typeof onboarding;
   orderHistory: typeof orderHistory;

@@ -6,7 +6,7 @@ import { internalMutation, query } from "./_generated/server";
 import { requireOrgAccess } from "./access";
 import { connectionWorkshop, NO_WORKSHOP } from "./mcpAccess";
 
-const limiter = new RateLimiter(components.rateLimiter, {
+export const limiter = new RateLimiter(components.rateLimiter, {
   mcpTool: { kind: "token bucket", rate: 60, period: MINUTE, capacity: 60 },
 });
 

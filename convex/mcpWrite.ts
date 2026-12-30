@@ -1,0 +1,302 @@
+/**
+ * Lo que el asistente puede crear y cambiar. Cada operación usa las mismas funciones que la app, parte del taller
+ * de la conexión y queda registrada. Nada aquí mueve dinero ni stock.
+ */
+import { ConvexError, v } from "convex/values";
+import { internalMutation, type MutationCtx } from "./_generated/server";
+import type { Id, TableNames } from "./_generated/dataModel";
+import { saveAppointment } from "./appointments";
+import { assertValidPerson, insertPerson } from "./clients";
+import { normalizeSearch } from "./lib/searchText";
+import { hasRole } from "./lib/roles";
+import { connectionWorkshop, NO_WORKSHOP } from "./mcpAccess";
+import { limiter } from "./mcpLog";
+import { orderCode, peopleOf, vehicleName } from "./mcpRead";
+import { insertVehicle, patchVehicle } from "./vehicles";
+import { insertOrder, insertQuote } from "./work_orders";
+
+const who = { userId: v.id("users"), clientId: v.optional(v.string()) };
+/** Una petición idéntica dentro de este plazo es un reintento. */
+const RETRY_WINDOW = 10 * 60 * 1000;
+
+type Ctx = MutationCtx;
+type Result = Record<string, unknown> & { hecho: boolean };
+type Session = { orgId: Id<"organizations">; userId: Id<"users"> };
+
+/**
+ * Envuelve cada escritura: taller y rol, límite, registro y, en las altas (`once`), que un reintento no duplique.
+ * Si no llega a hacer nada (`hecho: false`, p. ej. hay uno parecido) no se anota.
+ */
+async function write(
+  ctx: Ctx,
+  who: { userId: Id<"users">; clientId?: string },
+  tool: string,
+  args: object,
+  once: boolean,
+  run: (session: Session) => Promise<Result>,
+): Promise<Result> {
+  const workshop = await connectionWorkshop(ctx, who.userId, who.clientId);
+  if (!workshop) throw new ConvexError(NO_WORKSHOP);
+  const clientId = who.clientId!;
+  const { ok } = await limiter.limit(ctx, "mcpTool", { key: `${who.userId}:${clientId}` });
+  if (!ok) throw new ConvexError("Demasiadas peticiones seguidas. Espera un minuto y vuelve a intentarlo.");
+
+  const key = `${workshop.orgId}:${tool}:${JSON.stringify(args)}`;
+  const previous = once
+    ? await ctx.db.query("mcpRequests").withIndex("by_connection_and_key", (q) => q.eq("userId", who.userId).eq("clientId", clientId).eq("key", key)).unique()
+    : null;
+  if (previous && Date.now() - previous.at < RETRY_WINDOW) {
+    return { ...(JSON.parse(previous.result) as Result), aviso: "Ya estaba hecho: no se creó otra vez." };
+  }
+
+  const result = await run({ orgId: workshop.orgId, userId: who.userId });
+  if (!result.hecho) return result;
+  const at = Date.now();
+  if (once) {
+    const stored = { userId: who.userId, clientId, key, result: JSON.stringify(result), at };
+    if (previous) await ctx.db.replace(previous._id, stored);
+    else await ctx.db.insert("mcpRequests", stored);
+  }
+  const ref = String(result.orden ?? result.nombre ?? result.placa ?? result.fecha ?? result.id ?? "").slice(0, 80);
+  await ctx.db.insert("mcpLog", { orgId: workshop.orgId, userId: who.userId, tool, ref: ref || undefined, at });
+  return result;
+}
+
+/** El documento del id, solo si es del taller conectado. */
+async function own<T extends Exclude<TableNames, "users" | "organizations">>(ctx: Ctx, table: T, id: string, orgId: Id<"organizations">, label: string) {
+  const normalized = ctx.db.normalizeId(table, id);
+  const doc = normalized ? await ctx.db.get(normalized) : null;
+  if (!doc || (doc as { orgId?: Id<"organizations"> }).orgId !== orgId) throw new ConvexError(`${label} no existe en este taller.`);
+  return doc;
+}
+
+const OWNER = { membership: { role: "owner" as const } };
+const text = (value: string | undefined) => value?.trim() || undefined;
+const digits = (value: string | undefined) => value?.replace(/\D/g, "") || undefined;
+
+export const createClient = internalMutation({
+  args: {
+    ...who,
+    name: v.string(),
+    documentId: v.optional(v.string()),
+    phone: v.optional(v.string()),
+    email: v.optional(v.string()),
+    address: v.optional(v.string()),
+    company: v.optional(v.string()),
+    notes: v.optional(v.string()),
+    allowSimilar: v.optional(v.boolean()),
+  },
+  handler: async (ctx, { userId, clientId, allowSimilar, ...data }) =>
+    write(ctx, { userId, clientId }, "crear_cliente", data, true, async ({ orgId }) => {
+      if (!allowSimilar) {
+        const name = normalizeSearch(data.name);
+        const phone = digits(data.phone);
+        const similar = (await peopleOf(ctx, orgId)).filter((p) => normalizeSearch(p.name) === name || (phone !== undefined && digits(p.phone) === phone));
+        if (similar.length) {
+          return {
+            hecho: false,
+            motivo: "Ya hay personas parecidas. Pregunta si es una de ellas; si es otra, repite con confirmar_duplicado.",
+            parecidos: similar.slice(0, 5).map((p) => ({ id: p._id, nombre: p.name, telefono: p.phone })),
+          };
+        }
+      }
+      const id = await insertPerson(ctx, OWNER, { ...data, orgId, roles: ["Cliente"] });
+      return { hecho: true, id, nombre: data.name.trim() };
+    }),
+});
+
+export const createVehicle = internalMutation({
+  args: {
+    ...who,
+    ownerId: v.string(),
+    plate: v.string(),
+    make: v.string(),
+    model: v.string(),
+    version: v.optional(v.string()),
+    year: v.optional(v.number()),
+    color: v.optional(v.string()),
+    mileage: v.optional(v.number()),
+    notes: v.optional(v.string()),
+  },
+  handler: async (ctx, { userId, clientId, ownerId, ...data }) =>
+    write(ctx, { userId, clientId }, "crear_vehiculo", { ownerId, ...data }, true, async ({ orgId }) => {
+      const owner = await own(ctx, "clients", ownerId, orgId, "El cliente");
+      const id = await insertVehicle(ctx, { ...data, orgId, clientId: owner._id });
+      return { hecho: true, id, placa: data.plate.trim().toUpperCase(), propietario: owner.name };
+    }),
+});
+
+export const updateRecord = internalMutation({
+  args: {
+    ...who,
+    personId: v.optional(v.string()),
+    vehicleId: v.optional(v.string()),
+    name: v.optional(v.string()),
+    documentId: v.optional(v.string()),
+    phone: v.optional(v.string()),
+    email: v.optional(v.string()),
+    address: v.optional(v.string()),
+    company: v.optional(v.string()),
+    notes: v.optional(v.string()),
+    ownerId: v.optional(v.string()),
+    plate: v.optional(v.string()),
+    make: v.optional(v.string()),
+    model: v.optional(v.string()),
+    version: v.optional(v.string()),
+    year: v.optional(v.number()),
+    color: v.optional(v.string()),
+    mileage: v.optional(v.number()),
+  },
+  handler: async (ctx, { userId, clientId, personId, vehicleId, ...changes }) =>
+    write(ctx, { userId, clientId }, "actualizar_datos", {}, false, async ({ orgId }) => {
+      if (!personId === !vehicleId) throw new ConvexError("Indica una persona o un vehículo, solo uno.");
+      // Solo lo que viene con algo: el asistente completa o corrige, no borra
+      const given = Object.fromEntries(
+        Object.entries(changes)
+          .map(([key, value]) => [key, typeof value === "string" ? text(value) : value] as const)
+          .filter(([, value]) => value !== undefined),
+      ) as typeof changes;
+      const allowed = personId
+        ? ["name", "documentId", "phone", "email", "address", "company", "notes"]
+        : ["ownerId", "plate", "make", "model", "version", "year", "color", "mileage", "notes"];
+      const keys = Object.keys(given);
+      if (!keys.length) throw new ConvexError("No hay nada que cambiar.");
+      if (keys.some((key) => !allowed.includes(key))) throw new ConvexError(`Esos datos no corresponden a ${personId ? "una persona" : "un vehículo"}.`);
+      const before = (doc: object) => Object.fromEntries(keys.map((key) => [key, (doc as Record<string, unknown>)[key === "ownerId" ? "clientId" : key] ?? null]));
+
+      if (personId) {
+        const person = await own(ctx, "clients", personId, orgId, "La persona");
+        const { name, documentId, phone, email, address, company, notes } = given;
+        await assertValidPerson(ctx, orgId, { name, documentId, email }, person._id);
+        await ctx.db.patch(person._id, Object.fromEntries(Object.entries({ name, documentId, phone, email, address, company, notes }).filter(([, x]) => x !== undefined)));
+        return { hecho: true, id: person._id, nombre: name ?? person.name, antes: before(person), ahora: given };
+      }
+
+      const vehicle = await own(ctx, "vehicles", vehicleId!, orgId, "El vehículo");
+      const { ownerId, plate, make, model, ...rest } = given;
+      const owner = ownerId ? (await own(ctx, "clients", ownerId, orgId, "El cliente"))._id : vehicle.clientId;
+      await patchVehicle(ctx, vehicle, {
+        ...rest,
+        id: vehicle._id,
+        clientId: owner,
+        plate: plate ?? vehicle.plate,
+        make: make ?? vehicle.make,
+        model: model ?? vehicle.model,
+      });
+      return { hecho: true, id: vehicle._id, placa: (plate ?? vehicle.plate).toUpperCase(), vehiculo: vehicleName(vehicle), antes: before(vehicle), ahora: given };
+    }),
+});
+
+export const createAppointment = internalMutation({
+  args: {
+    ...who,
+    date: v.string(),
+    time: v.optional(v.string()),
+    personId: v.optional(v.string()),
+    vehicleId: v.optional(v.string()),
+    name: v.optional(v.string()),
+    phone: v.optional(v.string()),
+    reason: v.string(),
+  },
+  handler: async (ctx, { userId, clientId, ...data }) =>
+    write(ctx, { userId, clientId }, "agendar_cita", data, true, async (session) => {
+      const vehicle = data.vehicleId ? await own(ctx, "vehicles", data.vehicleId, session.orgId, "El vehículo") : null;
+      const ownerId = data.personId ?? vehicle?.clientId;
+      const person = ownerId ? await own(ctx, "clients", ownerId, session.orgId, "El cliente") : null;
+      const clientName = text(data.name) ?? person?.name;
+      if (!clientName) throw new ConvexError("Indica el cliente o el nombre de quien viene.");
+      const id = await saveAppointment(ctx, session.orgId, session.userId, {
+        date: data.date,
+        time: data.time,
+        clientId: person?._id,
+        vehicleId: vehicle?._id,
+        clientName,
+        phone: data.phone,
+        reason: data.reason,
+      });
+      return { hecho: true, id, fecha: data.date, hora: data.time, cliente: clientName };
+    }),
+});
+
+const OPEN = new Set(["Pendiente", "En Progreso", "Listo"]);
+const reasons = (list: string[]) => list.map((r) => r.replace(/\s*\n\s*/g, " ").trim()).filter(Boolean).join("\n");
+
+/** El vehículo y el cliente de una orden: sin cliente indicado, su propietario. */
+async function orderParties(ctx: Ctx, orgId: Id<"organizations">, vehicleId: string | undefined, personId: string | undefined) {
+  const vehicle = vehicleId ? await own(ctx, "vehicles", vehicleId, orgId, "El vehículo") : null;
+  const ownerId = personId ?? vehicle?.clientId;
+  if (!ownerId) throw new ConvexError("El vehículo no tiene propietario: indica el cliente.");
+  return { vehicle, person: await own(ctx, "clients", ownerId, orgId, "El cliente") };
+}
+
+export const createOrder = internalMutation({
+  args: {
+    ...who,
+    vehicleId: v.string(),
+    personId: v.optional(v.string()),
+    reasons: v.array(v.string()),
+    inspection: v.optional(v.string()),
+    mileage: v.optional(v.number()),
+    technicianId: v.optional(v.string()),
+    delivery: v.optional(v.number()),
+    allowOpen: v.optional(v.boolean()),
+  },
+  handler: async (ctx, { userId, clientId, allowOpen, ...data }) =>
+    write(ctx, { userId, clientId }, "crear_orden", data, true, async (session) => {
+      const { orgId } = session;
+      const { vehicle, person } = await orderParties(ctx, orgId, data.vehicleId, data.personId);
+      const symptoms = reasons(data.reasons);
+      if (!symptoms) throw new ConvexError("Indica al menos un motivo de ingreso.");
+      if (!allowOpen) {
+        const open = (await ctx.db.query("work_orders").withIndex("by_org_and_vehicle", (q) => q.eq("orgId", orgId).eq("vehicleId", vehicle!._id)).order("desc").take(50)).filter(
+          (o) => o.kind !== "cotizacion" && OPEN.has(o.status),
+        );
+        if (open.length) {
+          return {
+            hecho: false,
+            motivo: "Ese vehículo ya tiene una orden abierta. Pregunta si quiere otra; si es así, repite con confirmar_duplicado.",
+            abiertas: open.map((o) => ({ id: o._id, orden: orderCode(o), motivos: o.symptoms })),
+          };
+        }
+      }
+      const technician = data.technicianId ? await own(ctx, "clients", data.technicianId, orgId, "El técnico") : null;
+      if (technician && !hasRole(technician, "Trabajador")) throw new ConvexError(`${technician.name} no es un trabajador del taller.`);
+      const id = await insertOrder(
+        ctx,
+        {
+          orgId,
+          clientId: person._id,
+          vehicleId: vehicle!._id,
+          symptoms,
+          inspection: data.inspection?.trim() ?? "",
+          mileage: data.mileage,
+          assignedWorkerId: technician?._id,
+          estimatedDeliveryDate: data.delivery,
+        },
+        session.userId,
+      );
+      const order = (await ctx.db.get(id))!;
+      return { hecho: true, id, orden: orderCode(order), estado: "Recepción", cliente: person.name, placa: vehicle!.plate || undefined };
+    }),
+});
+
+export const createQuote = internalMutation({
+  args: {
+    ...who,
+    personId: v.optional(v.string()),
+    vehicleId: v.optional(v.string()),
+    reasons: v.array(v.string()),
+    mileage: v.optional(v.number()),
+  },
+  handler: async (ctx, { userId, clientId, ...data }) =>
+    write(ctx, { userId, clientId }, "crear_cotizacion", data, true, async (session) => {
+      const { vehicle, person } = await orderParties(ctx, session.orgId, data.vehicleId, data.personId);
+      const id = await insertQuote(
+        ctx,
+        { orgId: session.orgId, clientId: person._id, vehicleId: vehicle?._id, symptoms: reasons(data.reasons), mileage: data.mileage },
+        session.userId,
+      );
+      const quote = (await ctx.db.get(id))!;
+      return { hecho: true, id, orden: orderCode(quote), cliente: person.name, nota: "Sin trabajos ni precios: se añaden en la app." };
+    }),
+});

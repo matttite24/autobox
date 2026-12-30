@@ -1,4 +1,4 @@
-import { ConvexError, v } from "convex/values";
+import { ConvexError, v, type ObjectType } from "convex/values";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireDocAccess, requireOrgAccess } from "./access";
@@ -51,45 +51,55 @@ export const overdue = query({
   },
 });
 
+const appointmentArgs = {
+  date: v.string(),
+  time: v.optional(v.string()),
+  clientId: v.optional(v.id("clients")),
+  vehicleId: v.optional(v.id("vehicles")),
+  clientName: v.string(),
+  phone: v.optional(v.string()),
+  reason: v.string(),
+};
+
+export async function saveAppointment(
+  ctx: MutationCtx,
+  orgId: Id<"organizations">,
+  userId: Id<"users">,
+  args: ObjectType<typeof appointmentArgs>,
+  id?: Id<"appointments">,
+) {
+  const clientName = args.clientName.trim();
+  const reason = args.reason.trim();
+  if (!clientName) throw new ConvexError("Escribe el nombre del cliente.");
+  if (!reason) throw new ConvexError("Escribe para qué viene.");
+  if (!DAY.test(args.date)) throw new ConvexError("Elige el día de la cita.");
+  if (args.time && !TIME.test(args.time)) throw new ConvexError("La hora no es válida.");
+  for (const ref of [args.clientId && await ctx.db.get(args.clientId), args.vehicleId && await ctx.db.get(args.vehicleId)]) {
+    if (ref !== undefined && ref?.orgId !== orgId) throw new ConvexError("El cliente o vehículo no pertenece a este taller.");
+  }
+  const data = {
+    date: args.date,
+    time: args.time || undefined,
+    clientId: args.clientId,
+    vehicleId: args.vehicleId,
+    clientName,
+    phone: args.phone?.trim() || undefined,
+    reason,
+  };
+  if (!id) return ctx.db.insert("appointments", { ...data, orgId, status: "pendiente", createdBy: userId });
+
+  const current = await ctx.db.get(id);
+  if (!current || current.orgId !== orgId) throw new ConvexError("La cita ya no existe.");
+  if (current.status === "convertida") throw new ConvexError("La cita ya se convirtió en orden.");
+  await ctx.db.patch(id, data);
+  return id;
+}
+
 export const save = mutation({
-  args: {
-    orgId: v.id("organizations"),
-    id: v.optional(v.id("appointments")),
-    date: v.string(),
-    time: v.optional(v.string()),
-    clientId: v.optional(v.id("clients")),
-    vehicleId: v.optional(v.id("vehicles")),
-    clientName: v.string(),
-    phone: v.optional(v.string()),
-    reason: v.string(),
-  },
+  args: { orgId: v.id("organizations"), id: v.optional(v.id("appointments")), ...appointmentArgs },
   handler: async (ctx, { orgId, id, ...args }) => {
     const { userId } = await requireOrgAccess(ctx, orgId);
-    const clientName = args.clientName.trim();
-    const reason = args.reason.trim();
-    if (!clientName) throw new ConvexError("Escribe el nombre del cliente.");
-    if (!reason) throw new ConvexError("Escribe para qué viene.");
-    if (!DAY.test(args.date)) throw new ConvexError("Elige el día de la cita.");
-    if (args.time && !TIME.test(args.time)) throw new ConvexError("La hora no es válida.");
-    for (const ref of [args.clientId && await ctx.db.get(args.clientId), args.vehicleId && await ctx.db.get(args.vehicleId)]) {
-      if (ref !== undefined && ref?.orgId !== orgId) throw new ConvexError("El cliente o vehículo no pertenece a este taller.");
-    }
-    const data = {
-      date: args.date,
-      time: args.time || undefined,
-      clientId: args.clientId,
-      vehicleId: args.vehicleId,
-      clientName,
-      phone: args.phone?.trim() || undefined,
-      reason,
-    };
-    if (!id) return ctx.db.insert("appointments", { ...data, orgId, status: "pendiente", createdBy: userId });
-
-    const current = await ctx.db.get(id);
-    if (!current || current.orgId !== orgId) throw new ConvexError("La cita ya no existe.");
-    if (current.status === "convertida") throw new ConvexError("La cita ya se convirtió en orden.");
-    await ctx.db.patch(id, data);
-    return id;
+    return saveAppointment(ctx, orgId, userId, args, id);
   },
 });
 
