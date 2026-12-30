@@ -2,8 +2,8 @@
  * Lo que puede hacer el asistente, contado a la persona. Alimenta la guía de Ajustes → Claude y el registro de
  * consultas. Al añadir o cambiar una herramienta en `mcp.ts`: actualizarla aquí y subir `MCP_VERSION`.
  */
-export const MCP_VERSION = "0.8.0";
-export const MCP_UPDATED = "30/12/2026";
+export const MCP_VERSION = "0.9.0";
+export const MCP_UPDATED = "31/12/2026";
 
 type Tool = { name: string; can: string; example: string; log: string };
 
@@ -31,6 +31,15 @@ export const MCP_GUIDE: { group: string; tools: Tool[] }[] = [
     tools: [
       { name: "revisar_factura", can: "Ver cómo saldría la factura, sin enviarla", example: "Factura la ORD-0012", log: "Revisó una factura" },
       { name: "enviar_factura", can: "Enviarla al SRI cuando la confirmes", example: "Sí, envíala", log: "Envió una factura" },
+    ],
+  },
+  {
+    group: "Cobros y gastos (si lo activas)",
+    tools: [
+      { name: "revisar_cobro", can: "Ver cómo quedaría un cobro, sin registrarlo", example: "Cobra 50 en efectivo de la ORD-0012", log: "Revisó un cobro" },
+      { name: "registrar_cobro", can: "Anotarlo cuando lo confirmes", example: "Sí, regístralo", log: "Registró un cobro" },
+      { name: "revisar_gasto", can: "Ver un gasto antes de registrarlo", example: "Gasté 8 en transporte", log: "Revisó un gasto" },
+      { name: "registrar_gasto", can: "Anotarlo cuando lo confirmes", example: "Sí, regístralo", log: "Registró un gasto" },
     ],
   },
   {

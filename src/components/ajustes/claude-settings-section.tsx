@@ -34,6 +34,8 @@ function Claude() {
   const revoke = useMutation(api.mcp.revokeConnection);
   const invoicing = useQuery(api.mcpAccess.invoicing, orgId && owner ? { orgId } : "skip");
   const setInvoicing = useMutation(api.mcpAccess.setInvoicing);
+  const moneyAllowed = useQuery(api.mcpAccess.moneyAllowed, orgId && owner ? { orgId } : "skip");
+  const setMoney = useMutation(api.mcpAccess.setMoney);
 
   if (role && !owner) {
     return <p className="mx-auto w-full max-w-3xl py-10 text-center text-sm text-muted-foreground">Solo el propietario puede conectar el asistente.</p>;
@@ -64,6 +66,16 @@ function Claude() {
     try {
       await setInvoicing({ orgId, enabled });
       toastManager.add({ type: "success", title: enabled ? "Claude ya puede facturar" : "Claude ya no puede facturar" });
+    } catch (error) {
+      toastManager.add({ type: "error", title: "No se pudo cambiar", description: errorMessage(error, "Inténtalo de nuevo.") });
+    }
+  };
+
+  const toggleMoney = async (enabled: boolean) => {
+    if (!orgId) return;
+    try {
+      await setMoney({ orgId, enabled });
+      toastManager.add({ type: "success", title: enabled ? "Claude ya puede registrar cobros y gastos" : "Claude ya no puede registrar dinero" });
     } catch (error) {
       toastManager.add({ type: "error", title: "No se pudo cambiar", description: errorMessage(error, "Inténtalo de nuevo.") });
     }
@@ -101,6 +113,16 @@ function Claude() {
           </span>
         </span>
         <Switch checked={invoicing ?? false} disabled={invoicing === undefined} onCheckedChange={toggleInvoicing} />
+      </label>
+
+      <label className="flex items-center gap-3 rounded-xl border bg-card p-4">
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-medium">Permitir registrar cobros y gastos</span>
+          <span className="block text-xs text-muted-foreground">
+            Claude muestra el movimiento y lo anota en caja o bancos cuando lo confirmas. Se corrige desde la app.
+          </span>
+        </span>
+        <Switch checked={moneyAllowed ?? false} disabled={moneyAllowed === undefined} onCheckedChange={toggleMoney} />
       </label>
 
       <div className="space-y-2 rounded-xl border bg-card p-4">

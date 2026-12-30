@@ -52,7 +52,7 @@ async function adjustPaymentNetworkBalance(
   });
 }
 
-async function recordMovement(
+export async function recordMovement(
   ctx: MutationCtx,
   args: {
     orgId: Id<"organizations">;

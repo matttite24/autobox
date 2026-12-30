@@ -1021,6 +1021,7 @@ export default defineSchema({
   mcpSettings: defineTable({
     orgId: v.id("organizations"),
     invoicing: v.boolean(),
+    money: v.optional(v.boolean()), // registrar cobros y gastos
   }).index("by_org", ["orgId"]),
 
   // Lo que el asistente acaba de crear: repetir la petición devuelve lo mismo en vez de duplicar (ver mcpWrite.ts)

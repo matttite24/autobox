@@ -778,6 +778,50 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
           outside: args.sin_inventario,
         }),
     }),
+    revisar_cobro: tool({
+      title: "Revisar un cobro antes de registrarlo",
+      description:
+        "Primer paso para cobrar una orden (ORD-0012). Sin monto, cobra todo el saldo. Transferencia necesita cuenta y comprobante; Tarjeta, red y comprobante; Efectivo, caja abierta. NO registra nada: muestra el resultado y espera la confirmación de la persona.",
+      args: { documento: v.string(), metodo: v.union(v.literal("Efectivo"), v.literal("Tarjeta"), v.literal("Transferencia")), monto: number, cuenta: text, red: text, comprobante: text },
+      ...create,
+      handler: async (ctx, args, user): Promise<unknown> =>
+        ctx.runMutation(internal.mcpWrite.reviewCollection, {
+          ...who(user), order: args.documento, method: args.metodo, amount: args.monto, account: args.cuenta, network: args.red, reference: args.comprobante,
+        }),
+    }),
+    registrar_cobro: tool({
+      title: "Registrar cobro",
+      description:
+        "Anota en Autobox el cobro ya revisado. Úsala solo después de que la persona vea la revisión y confirme en su mensaje; nunca en la misma respuesta que revisar_cobro. No cobra dinero real: registra que se recibió.",
+      args: { revision: v.string() },
+      ...change,
+      handler: async (ctx, args, user): Promise<unknown> => ctx.runMutation(internal.mcpWrite.collect, { ...who(user), review: args.revision }),
+    }),
+    revisar_gasto: tool({
+      title: "Revisar un gasto antes de registrarlo",
+      description:
+        "Primer paso para anotar un gasto del taller. Sin cuenta sale en efectivo de la caja abierta; con cuenta necesita comprobante. documento «DNA» es sin documento. La mercadería para el almacén no es un gasto: usa registrar_compra. NO registra nada: espera la confirmación.",
+      args: {
+        monto: v.number(), detalle: v.string(),
+        categoria: v.union(v.literal("Vivienda"), v.literal("Alimentación"), v.literal("Transporte"), v.literal("Combustible"), v.literal("Otros")),
+        documento: v.optional(v.union(v.literal("Factura"), v.literal("Nota de venta"), v.literal("DNA"))),
+        numero_documento: text, cuenta: text, comprobante: text,
+      },
+      ...create,
+      handler: async (ctx, args, user): Promise<unknown> =>
+        ctx.runMutation(internal.mcpWrite.reviewExpense, {
+          ...who(user), amount: args.monto, description: args.detalle, category: args.categoria, documentType: args.documento ?? "DNA",
+          documentNumber: args.numero_documento, account: args.cuenta, reference: args.comprobante,
+        }),
+    }),
+    registrar_gasto: tool({
+      title: "Registrar gasto",
+      description:
+        "Anota en Autobox el gasto ya revisado. Úsala solo después de que la persona vea la revisión y confirme en su mensaje; nunca en la misma respuesta que revisar_gasto.",
+      args: { revision: v.string() },
+      ...change,
+      handler: async (ctx, args, user): Promise<unknown> => ctx.runMutation(internal.mcpWrite.addExpense, { ...who(user), review: args.revision }),
+    }),
   },
 });
 

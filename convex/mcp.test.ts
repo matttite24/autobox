@@ -642,4 +642,56 @@ describe("asistente (MCP)", () => {
     expect(events.length > 0 && events.every((e) => e.userId === s.ownerId)).toBe(true);
     expect((await ask("registrar_compra", { ...bill, numero: "2", proveedor_id: data.theirs })).raw).toContain("no existe en este taller");
   });
+
+  test("registra cobros y gastos solo si se activa, tras revisarlos, y una sola vez", async () => {
+    const s = await setup();
+    const ids = await s.t.run(async (ctx) => {
+      const clientId = await ctx.db.insert("clients", { orgId: s.orgId, name: "Ana" });
+      const orderId = await ctx.db.insert("work_orders", {
+        orgId: s.orgId, clientId, number: 1, status: "Listo", symptoms: "x", taxRate: 15,
+        items: [{ id: "a", type: "labor", description: "Frenos", quantity: 1, unitPrice: 100, total: 100 }],
+        createdAt: Date.now(), updatedAt: Date.now(),
+      });
+      const bankId = await ctx.db.insert("banks", { orgId: s.orgId, name: "Pichincha", currentBalance: 200, status: "Activo", createdAt: 0, updatedAt: 0 });
+      return { orderId, bankId };
+    });
+    const accessToken = await connect(s);
+    const ask = async (name: string, args: Record<string, unknown>) => {
+      const result = await call(s.t, accessToken, name, args);
+      const raw = result.content[0].text as string;
+      return { error: result.isError === true, raw, data: result.isError ? null : JSON.parse(raw) };
+    };
+    const movements = () => s.t.run((ctx) => ctx.db.query("finance_transactions").collect());
+
+    expect((await ask("revisar_cobro", { documento: "ORD-0001", metodo: "Efectivo" })).raw).toContain("apagado");
+    await expect(s.member.mutation(api.mcpAccess.setMoney, { orgId: s.orgId, enabled: true })).rejects.toThrow("propietario");
+    await s.owner.mutation(api.mcpAccess.setMoney, { orgId: s.orgId, enabled: true });
+
+    expect((await ask("revisar_cobro", { documento: "ORD-0001", metodo: "Efectivo" })).raw).toContain("caja está cerrada");
+    expect((await ask("revisar_cobro", { documento: "ORD-0001", metodo: "Transferencia", monto: 500, comprobante: "1" })).raw).toContain("supera el saldo");
+
+    const review = await ask("revisar_cobro", { documento: "ORD-0001", metodo: "Transferencia", monto: 15, comprobante: "123" });
+    expect(review.data, review.raw).toMatchObject({ hecho: true, saldo: 115, cobro: 15, saldoDespues: 100, destino: "Pichincha" });
+    expect(await movements()).toHaveLength(0);
+    const done = await ask("registrar_cobro", { revision: review.data.revision });
+    expect(done.data, done.raw).toMatchObject({ hecho: true, saldo: 100 });
+    expect((await ask("registrar_cobro", { revision: review.data.revision })).error).toBe(true);
+    expect(await movements()).toHaveLength(1);
+    expect((await s.t.run((ctx) => ctx.db.get(ids.bankId)))?.currentBalance).toBe(215);
+
+    // Si el saldo cambia después de revisar, no se registra
+    const stale = await ask("revisar_cobro", { documento: "ORD-0001", metodo: "Transferencia", comprobante: "4" });
+    await s.t.run((ctx) => ctx.db.patch(ids.orderId, { items: [{ id: "a", type: "labor", description: "Frenos", quantity: 1, unitPrice: 200, total: 200 }] }));
+    expect((await ask("registrar_cobro", { revision: stale.data.revision })).data).toMatchObject({ hecho: false });
+    expect(await movements()).toHaveLength(1);
+
+    const expense = await ask("revisar_gasto", { monto: 8, detalle: "Taxi", categoria: "Transporte", cuenta: "pichincha", comprobante: "99" });
+    expect(expense.data, expense.raw).toMatchObject({ hecho: true, monto: 8, saleDe: "Pichincha" });
+    const saved = await ask("registrar_gasto", { revision: expense.data.revision });
+    expect(saved.data, saved.raw).toMatchObject({ hecho: true, monto: 8 });
+    expect(await movements()).toHaveLength(2);
+    expect((await s.t.run((ctx) => ctx.db.get(ids.bankId)))?.currentBalance).toBe(207);
+    const again = await ask("revisar_gasto", { monto: 8, detalle: "Taxi", categoria: "Transporte", cuenta: "Pichincha", comprobante: "99" });
+    expect(again.data.posibleRepetido).toEqual(["Taxi"]);
+  });
 });

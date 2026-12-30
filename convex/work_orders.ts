@@ -1,7 +1,8 @@
 import { logActivity } from "./lib/activity";
 import { convertAppointment } from "./appointments";
 import { applyItemChange, itemChange, type Line } from "./lib/items";
-import { checkedPayment, isResend, paymentValidator } from "./lib/payments";
+import { checkedPayment, isResend, paymentValidator, type Payment } from "./lib/payments";
+import { recordMovement } from "./finances";
 import { docTaxRate, taxStamp, generalTaxStamp } from "./lib/taxes";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { creditDay } from "./lib/credit";
@@ -834,42 +835,44 @@ export const changeItems = mutation({
   handler: async (ctx, args) => changeOrderItems(ctx, (await requireDocAccess(ctx, "work_orders", args.id)).doc, args),
 });
 
+/** Registra un cobro de la orden y su movimiento de dinero. `by`: quién actúa cuando no hay sesión (el asistente). */
+export async function addOrderPayment(ctx: MutationCtx, order: Doc<"work_orders">, input: Payment, by?: Id<"users">) {
+  if (order.status === "Cancelada") throw new ConvexError("La orden está anulada: no admite cobros.");
+  const previous = order.payments ?? [];
+  const existing = previous.find((payment) => payment.id === input.id);
+  if (existing && isResend(existing, input)) return;
+
+  const payment = checkedPayment(input);
+  const payments = [...previous, payment];
+  const { total, paid } = await getOrderTotals(ctx, order, order.items ?? [], payments);
+  if (money.compare(paid, total) > 0) {
+    throw new ConvexError(`Los pagos (${money.format(paid)}) superan el total de la orden (${money.format(total)}).`);
+  }
+  await ctx.db.patch(order._id, { payments, updatedAt: Date.now() });
+  await syncCredit(ctx, order, order.items ?? [], payments);
+  await recordMovement(ctx, {
+    orgId: order.orgId,
+    kind: "Cobro",
+    flow: "Ingreso",
+    method: payment.method,
+    amount: payment.amount,
+    description: `Cobro de orden #${order.number?.toString().padStart(4, "0") ?? "—"}`,
+    source: "Orden de trabajo",
+    sourceModule: "ordenes",
+    sourceId: String(order._id),
+    paymentId: payment.id,
+    reference: payment.reference,
+    bankId: payment.method === "Transferencia" ? payment.bankId : undefined,
+    paymentNetworkId: payment.method === "Tarjeta" ? payment.networkId : undefined,
+    grossAmount: payment.method === "Tarjeta" ? payment.amount : undefined,
+    confirmedAt: payment.date,
+  });
+  await logOrder(ctx, order, [{ kind: "pago" as const, text: `Cobro de ${money.format(payment.amount)} (${payment.method})`, ref: payment.id }], by);
+}
+
 export const addPayment = mutation({
   args: { id: v.id("work_orders"), payment: paymentValidator },
-  handler: async (ctx, args) => {
-    const { doc: order } = await requireDocAccess(ctx, "work_orders", args.id);
-    if (order.status === "Cancelada") throw new ConvexError("La orden está anulada: no admite cobros.");
-    const previous = order.payments ?? [];
-    const existing = previous.find((payment) => payment.id === args.payment.id);
-    if (existing && isResend(existing, args.payment)) return;
-
-    const payment = checkedPayment(args.payment);
-    const payments = [...previous, payment];
-    const { total, paid } = await getOrderTotals(ctx, order, order.items ?? [], payments);
-    if (money.compare(paid, total) > 0) {
-      throw new ConvexError(`Los pagos (${money.format(paid)}) superan el total de la orden (${money.format(total)}).`);
-    }
-    await ctx.db.patch(args.id, { payments, updatedAt: Date.now() });
-    await syncCredit(ctx, order, order.items ?? [], payments);
-    await ctx.runMutation(internal.finances.recordAutomaticPayment, {
-      orgId: order.orgId,
-      kind: "Cobro",
-      flow: "Ingreso",
-      method: payment.method,
-      amount: payment.amount,
-      description: `Cobro de orden #${order.number?.toString().padStart(4, "0") ?? "—"}`,
-      source: "Orden de trabajo",
-      sourceModule: "ordenes",
-      sourceId: String(order._id),
-      paymentId: payment.id,
-      reference: payment.reference,
-      bankId: payment.method === "Transferencia" ? payment.bankId : undefined,
-      paymentNetworkId: payment.method === "Tarjeta" ? payment.networkId : undefined,
-      grossAmount: payment.method === "Tarjeta" ? payment.amount : undefined,
-      confirmedAt: payment.date,
-    });
-    await logOrder(ctx, order, [{ kind: "pago" as const, text: `Cobro de ${money.format(payment.amount)} (${payment.method})`, ref: payment.id }]);
-  },
+  handler: async (ctx, args) => addOrderPayment(ctx, (await requireDocAccess(ctx, "work_orders", args.id)).doc, args.payment),
 });
 
 export const removePayment = mutation({

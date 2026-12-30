@@ -1,12 +1,15 @@
 /**
  * Lo que el asistente puede crear y cambiar. Cada operación usa las mismas funciones que la app, parte del taller
- * de la conexión y queda registrada. Nada aquí mueve dinero; el stock solo cambia como lo haría la orden en la app.
+ * de la conexión y queda registrada. El dinero solo se anota (cobros y gastos) si el propietario lo activa, y en dos pasos.
  */
 import { ConvexError, v } from "convex/values";
 import { internalMutation, type MutationCtx } from "./_generated/server";
 import type { Id, TableNames } from "./_generated/dataModel";
 import { changeAppointmentStatus, saveAppointment } from "./appointments";
 import { insertCategory } from "./categories";
+import { insertExpense } from "./expenses";
+import { assertCashAvailable, assertCashCurrent } from "./lib/cash";
+import { expenseCategory, expenseDocument } from "./schema";
 import { insertProduct, patchProduct } from "./inventory";
 import { changePurchaseDetails, changePurchaseItems, insertPurchase, receivePurchase } from "./purchases";
 import { productFinder } from "./lib/purchaseProducts";
@@ -17,6 +20,7 @@ import { insertService, patchService } from "./services";
 import { listSymptoms } from "./lib/symptoms";
 import { assertValidPerson, insertPerson } from "./clients";
 import * as money from "./lib/money";
+import { isLiveTransaction } from "./lib/transactions";
 import { normalizeSearch } from "./lib/searchText";
 import { STATUS_NAMES } from "./lib/orderLog";
 import { effectiveRoles, hasRole } from "./lib/roles";
@@ -27,7 +31,7 @@ import { limiter } from "./mcpLog";
 import { orderCode, peopleOf, totals, vehicleName } from "./mcpRead";
 import { insertVehicle, patchVehicle } from "./vehicles";
 import {
-  assignOrder, changeOrderItems, changeStatus, convertQuote, insertOrder, insertQuote,
+  addOrderPayment, assignOrder, changeOrderItems, changeStatus, convertQuote, insertOrder, insertQuote,
   setCheckedSymptoms, setInspection, setMileage, setSymptoms,
 } from "./work_orders";
 
@@ -1033,5 +1037,223 @@ export const loadPurchase = internalMutation({
       await receivePurchase(ctx, purchase, { id: purchase._id, newProducts }, session.userId);
       const after = await purchaseAfter(ctx, purchase._id);
       return { hecho: true, ...after, pago: "Queda por pagar: el pago se registra en la app." };
+    }),
+});
+
+// --- Dinero: cobros de órdenes y gastos. Se revisa primero y se registra solo con esa revisión ---
+
+async function assertMoneyOn(ctx: Ctx, orgId: Id<"organizations">) {
+  if (!(await settingsOf(ctx, orgId))?.money) {
+    throw new ConvexError("Registrar dinero desde Claude está apagado. El propietario lo activa en Ajustes → Claude, en la app.");
+  }
+}
+
+/** La caja abierta, para anotar efectivo. */
+async function openCash(ctx: Ctx, orgId: Id<"organizations">) {
+  const session = await ctx.db.query("cash_sessions").withIndex("by_org_and_status", (q) => q.eq("orgId", orgId).eq("status", "open")).first();
+  if (!session) throw new ConvexError("La caja está cerrada: ábrela en la app para registrar efectivo.");
+  await assertCashCurrent(ctx, session._id);
+  return session;
+}
+
+/** Cuenta o red activa por nombre. Si hay una sola y no se dijo cuál, es esa. */
+function pick<T extends { name: string; alias?: string; bankName?: string }>(rows: T[], wanted: string | undefined) {
+  if (!wanted?.trim()) return rows.length === 1 ? rows[0] : undefined;
+  const search = normalizeSearch(wanted);
+  const found = rows.filter((r) => [r.name, r.alias, r.bankName].some((value) => value && normalizeSearch(value) === search));
+  return found.length === 1 ? found[0] : undefined;
+}
+
+const activeBanks = async (ctx: Ctx, orgId: Id<"organizations">) =>
+  (await ctx.db.query("banks").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect()).filter((b) => b.status === "Activo");
+
+async function saveReview(ctx: Ctx, who: { userId: Id<"users">; clientId?: string }, kind: "cobro" | "gasto", data: object) {
+  const code = crypto.randomUUID();
+  await ctx.db.insert("mcpRequests", { userId: who.userId, clientId: who.clientId!, key: `${kind}:${code}`, result: JSON.stringify(data), at: Date.now() });
+  return code;
+}
+
+/** La revisión guardada, si es de esta conexión y taller y no caducó. Sirve una sola vez. */
+async function takeReview<T extends { orgId: string }>(ctx: Ctx, who: { userId: Id<"users">; clientId?: string }, kind: "cobro" | "gasto", code: string, orgId: Id<"organizations">) {
+  const row = await ctx.db
+    .query("mcpRequests")
+    .withIndex("by_connection_and_key", (q) => q.eq("userId", who.userId).eq("clientId", who.clientId!).eq("key", `${kind}:${code.trim()}`))
+    .unique();
+  const saved = row ? (JSON.parse(row.result) as T) : null;
+  if (!row || !saved || saved.orgId !== orgId || Date.now() - row.at > REVIEW_TTL) {
+    throw new ConvexError(`La revisión no existe o caducó. Vuelve a usar revisar_${kind}.`);
+  }
+  await ctx.db.delete(row._id);
+  return { ...saved, code: code.trim() };
+}
+
+const payMethod = v.union(v.literal("Efectivo"), v.literal("Tarjeta"), v.literal("Transferencia"));
+type Collection = {
+  orgId: Id<"organizations">;
+  orderId: Id<"work_orders">;
+  amount: number;
+  method: "Efectivo" | "Tarjeta" | "Transferencia";
+  bankId?: Id<"banks">;
+  networkId?: Id<"payment_networks">;
+  reference?: string;
+  balance: number;
+};
+
+async function orderBalance(ctx: Ctx, orgId: Id<"organizations">, order: Parameters<typeof totals>[0]) {
+  const settings = await ctx.db.query("organization_settings").withIndex("by_org", (q) => q.eq("orgId", orgId)).first();
+  return totals(order, { orgId, name: "", settings });
+}
+
+export const reviewCollection = internalMutation({
+  args: { ...who, order: v.string(), amount: v.optional(v.number()), method: payMethod, account: v.optional(v.string()), network: v.optional(v.string()), reference: v.optional(v.string()) },
+  handler: async (ctx, { userId, clientId, ...data }) =>
+    write(ctx, { userId, clientId }, "revisar_cobro", {}, false, async ({ orgId }) => {
+      await assertMoneyOn(ctx, orgId);
+      const order = await findOrder(ctx, orgId, data.order);
+      const code = orderCode(order);
+      if (order.kind === "cotizacion") throw new ConvexError(`${code} es una cotización: conviértela en orden antes de cobrar.`);
+      if (order.status === "Cancelada") throw new ConvexError(`${code} está anulada: no admite cobros.`);
+      const { total, saldo } = await orderBalance(ctx, orgId, order);
+      if (money.compare(saldo, 0) <= 0) return { hecho: false, motivo: `${code} no tiene saldo pendiente.` };
+      const amount = money.round(data.amount ?? saldo);
+      if (!(amount > 0)) throw new ConvexError("El monto debe ser mayor a cero.");
+      if (money.compare(amount, saldo) > 0) throw new ConvexError(`El cobro (${money.format(amount)}) supera el saldo de ${code} (${money.format(saldo)}).`);
+
+      const review: Collection = { orgId, orderId: order._id, amount, method: data.method, balance: saldo };
+      let destino = "Caja del día";
+      if (data.method === "Efectivo") {
+        await openCash(ctx, orgId);
+      } else {
+        review.reference = text(data.reference);
+        if (!review.reference) return { hecho: false, motivo: "Pide el número de comprobante y repite." };
+        if (data.method === "Transferencia") {
+          const banks = await activeBanks(ctx, orgId);
+          const bank = pick(banks, data.account);
+          if (!bank) return { hecho: false, motivo: "Pregunta a qué cuenta llegó y repite con «cuenta».", cuentas: banks.map((b) => b.name) };
+          review.bankId = bank._id;
+          destino = bank.name;
+        } else {
+          const networks = (await ctx.db.query("payment_networks").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect()).filter((n) => n.status === "Activo");
+          const network = pick(networks, data.network);
+          if (!network) return { hecho: false, motivo: "Pregunta con qué red de tarjeta se cobró y repite con «red».", redes: networks.map((n) => n.name) };
+          review.networkId = network._id;
+          destino = `${network.name} (comisión ${network.commissionRate}%, neto ${money.format(money.sub(amount, money.percent(amount, network.commissionRate)))})`;
+        }
+      }
+      const client = await ctx.db.get(order.clientId);
+      return {
+        hecho: true,
+        aviso: "Todavía NO se ha registrado nada. Muestra esto a la persona y registra solo si lo confirma.",
+        revision: await saveReview(ctx, { userId, clientId }, "cobro", review),
+        orden: code,
+        cliente: client?.name,
+        estado: STATUS_NAMES[order.status],
+        total,
+        saldo,
+        cobro: amount,
+        saldoDespues: money.sub(saldo, amount),
+        metodo: data.method,
+        destino,
+        comprobante: review.reference,
+      };
+    }),
+});
+
+export const collect = internalMutation({
+  args: { ...who, review: v.string() },
+  handler: async (ctx, { userId, clientId, review }) =>
+    write(ctx, { userId, clientId }, "registrar_cobro", {}, false, async ({ orgId }) => {
+      await assertMoneyOn(ctx, orgId);
+      const saved = await takeReview<Collection>(ctx, { userId, clientId }, "cobro", review, orgId);
+      const order = await own(ctx, "work_orders", saved.orderId, orgId, "La orden");
+      const { saldo } = await orderBalance(ctx, orgId, order);
+      if (money.compare(saldo, saved.balance) !== 0) return { hecho: false, motivo: "El saldo cambió desde la revisión. Vuelve a usar revisar_cobro." };
+      if (saved.method === "Efectivo") await openCash(ctx, orgId);
+      await addOrderPayment(
+        ctx,
+        order,
+        { id: saved.code, amount: saved.amount, method: saved.method, bankId: saved.bankId, networkId: saved.networkId, reference: saved.reference, date: Date.now() },
+        userId,
+      );
+      return { hecho: true, id: order._id, orden: orderCode(order), cobrado: saved.amount, saldo: money.sub(saldo, saved.amount) };
+    }),
+});
+
+const expenseFields = {
+  category: expenseCategory,
+  documentType: expenseDocument,
+  documentNumber: v.optional(v.string()),
+  description: v.string(),
+  amount: v.number(),
+};
+
+type Expense = {
+  orgId: Id<"organizations">;
+  category: "Vivienda" | "Alimentación" | "Transporte" | "Combustible" | "Otros";
+  documentType: "Factura" | "Nota de venta" | "DNA";
+  documentNumber?: string;
+  description: string;
+  amount: number;
+  bankId?: Id<"banks">;
+  reference?: string;
+};
+
+export const reviewExpense = internalMutation({
+  args: { ...who, ...expenseFields, account: v.optional(v.string()), reference: v.optional(v.string()) },
+  handler: async (ctx, { userId, clientId, account, reference, ...data }) =>
+    write(ctx, { userId, clientId }, "revisar_gasto", {}, false, async ({ orgId }) => {
+      await assertMoneyOn(ctx, orgId);
+      const amount = money.round(data.amount);
+      const description = data.description.trim();
+      if (!(amount > 0)) throw new ConvexError("El monto debe ser mayor a cero.");
+      if (!description) throw new ConvexError("Escribe el detalle del gasto.");
+      const documentNumber = text(data.documentNumber);
+      if (data.documentType !== "DNA" && !documentNumber) return { hecho: false, motivo: `Pide el número de la ${data.documentType.toLowerCase()} y repite.` };
+
+      const review: Expense = { orgId, category: data.category, documentType: data.documentType, documentNumber, description, amount };
+      let origen = "Caja del día";
+      if (account?.trim()) {
+        const banks = await activeBanks(ctx, orgId);
+        const bank = pick(banks, account);
+        if (!bank) return { hecho: false, motivo: "Esa cuenta no existe. Pregunta de cuál salió y repite con «cuenta».", cuentas: banks.map((b) => b.name) };
+        review.bankId = bank._id;
+        review.reference = text(reference);
+        if (!review.reference) return { hecho: false, motivo: "Pide el número de comprobante del banco y repite." };
+        origen = bank.name;
+      } else {
+        const session = await openCash(ctx, orgId);
+        await assertCashAvailable(ctx, orgId, session._id, amount);
+      }
+
+      // Aviso si ya hay un gasto del mismo monto en las últimas 24 horas
+      const recent = await ctx.db
+        .query("finance_transactions")
+        .withIndex("by_org_and_sourceModule_and_confirmedAt", (q) => q.eq("orgId", orgId).eq("sourceModule", "gastos").gte("confirmedAt", Date.now() - 24 * 3600 * 1000))
+        .take(200);
+      const similar = recent.filter((t) => t.status === "Confirmada" && isLiveTransaction(t) && money.compare(t.amount, amount) === 0);
+      return {
+        hecho: true,
+        aviso: "Todavía NO se ha registrado nada. Muestra esto a la persona y registra solo si lo confirma.",
+        posibleRepetido: similar.length ? similar.map((t) => t.description) : undefined,
+        revision: await saveReview(ctx, { userId, clientId }, "gasto", review),
+        monto: amount,
+        detalle: description,
+        categoria: data.category,
+        documento: documentNumber ? `${data.documentType} ${documentNumber}` : "Sin documento (DNA)",
+        saleDe: origen,
+        comprobante: review.reference,
+      };
+    }),
+});
+
+export const addExpense = internalMutation({
+  args: { ...who, review: v.string() },
+  handler: async (ctx, { userId, clientId, review }) =>
+    write(ctx, { userId, clientId }, "registrar_gasto", {}, false, async ({ orgId }) => {
+      await assertMoneyOn(ctx, orgId);
+      const saved = await takeReview<Expense>(ctx, { userId, clientId }, "gasto", review, orgId);
+      if (!saved.bankId) await openCash(ctx, orgId);
+      const id = await insertExpense(ctx, { ...saved, date: Date.now() }, userId);
+      return { hecho: true, id, monto: saved.amount, detalle: saved.description, nombre: saved.description };
     }),
 });
