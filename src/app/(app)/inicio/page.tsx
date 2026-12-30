@@ -8,6 +8,7 @@ import { RevenueChartWidget } from "@/components/reports/revenue-chart-widget";
 import { OnboardingChecklist } from "@/components/onboarding/onboarding-checklist";
 import { GreetingMessage } from "./greeting";
 import { QuickActions } from "./quick-actions";
+import { StatusBadges } from "./status-badges";
 
 export const metadata: Metadata = {
   title: "Inicio - Autobox",
@@ -23,9 +24,12 @@ export default function InicioPage() {
       <div className="flex-1 overflow-y-auto">
         <div data-tour="inicio-resumen" className="mx-auto w-full max-w-5xl space-y-8 px-6 py-8">
           <section className="flex flex-wrap items-end justify-between gap-4">
-            <h1>
-              <GreetingMessage />
-            </h1>
+            <div className="space-y-3">
+              <h1>
+                <GreetingMessage />
+              </h1>
+              <StatusBadges />
+            </div>
             <QuickActions />
           </section>
 
