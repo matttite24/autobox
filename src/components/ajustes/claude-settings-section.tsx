@@ -85,7 +85,7 @@ function Claude() {
     <section className="mx-auto w-full max-w-3xl space-y-6">
       <div>
         <h2 className="text-lg font-semibold">Claude</h2>
-        <p className="text-sm text-muted-foreground">Consulta este taller desde Claude y crea clientes, vehículos, citas, órdenes y cotizaciones, trabaja las órdenes, el almacén y las compras. No cobra, no paga ni borra.</p>
+        <p className="text-sm text-muted-foreground">Consulta y maneja este taller desde Claude. No anula ni borra, y el dinero y las facturas solo si lo permites.</p>
       </div>
 
       <div className="flex items-center gap-3 rounded-xl border bg-card p-4" role="status">
@@ -133,26 +133,35 @@ function Claude() {
         </div>
       </div>
 
-      <div className="space-y-2">
-        <h3 className="text-sm font-semibold">Qué puedes preguntarle</h3>
-        <div className="divide-y rounded-xl border bg-card">
-          {MCP_GUIDE.map((group) => (
-            <details key={group.group} className="group px-4">
-              <summary className="flex cursor-pointer items-center justify-between gap-3 py-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                {group.group}
-                <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground group-open:rotate-180" aria-hidden="true" />
-              </summary>
-              <ul className="space-y-3 pb-3">
-                {group.tools.map((tool) => (
-                  <li key={tool.name}>
-                    <p className="text-sm">{tool.can}</p>
-                    <p className="text-xs text-muted-foreground">«{tool.example}»</p>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          ))}
-        </div>
+      <div className="space-y-4">
+        {(["Consultar", "Hacer"] as const).map((section) => (
+          <div key={section} className="space-y-2">
+            <h3 className="text-sm font-semibold">{section === "Consultar" ? "Qué puedes preguntarle" : "Qué puede hacer por ti"}</h3>
+            <div className="divide-y rounded-xl border bg-card">
+              {MCP_GUIDE.filter((g) => g.section === section).map((group) => {
+                const off = group.needs === "money" ? moneyAllowed === false : group.needs === "invoicing" ? invoicing === false : false;
+                return (
+                  <details key={group.group} className="group px-4">
+                    <summary className="flex cursor-pointer items-center gap-2 py-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                      <span className="min-w-0 flex-1">{group.group}</span>
+                      {off && <Badge variant="outline" className="shrink-0">Apagado</Badge>}
+                      <span className="shrink-0 text-xs font-normal text-muted-foreground tabular-nums">{group.tools.length}</span>
+                      <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground group-open:rotate-180" aria-hidden="true" />
+                    </summary>
+                    <ul className="space-y-3 pb-3">
+                      {group.tools.map((tool) => (
+                        <li key={tool.name}>
+                          <p className="text-sm">{tool.can}</p>
+                          <p className="text-xs text-muted-foreground">«{tool.example}»</p>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                );
+              })}
+            </div>
+          </div>
+        ))}
         <p className="text-xs text-muted-foreground">
           Versión {MCP_VERSION} · {MCP_UPDATED}. Cuando haya funciones nuevas, actualiza el conector: en Claude desconéctalo,
           vuelve a conectarlo y abre un chat nuevo.
