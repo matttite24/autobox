@@ -28,17 +28,18 @@ export function ClaudeSettingsSection({ visible }: { visible: boolean }) {
 function Claude() {
   const { orgId, role } = useOrg();
   const owner = role === "owner";
-  const connections = useQuery(api.mcp.listConnections, owner ? {} : "skip");
-  const clients = useQuery(api.mcpAccess.workshopClients, orgId && owner ? { orgId } : "skip");
-  const activity = useQuery(api.mcpLog.recent, orgId && owner ? { orgId } : "skip");
+  const allowed = owner || role === "admin";
+  const connections = useQuery(api.mcp.listConnections, allowed ? {} : "skip");
+  const clients = useQuery(api.mcpAccess.workshopClients, orgId && allowed ? { orgId } : "skip");
+  const activity = useQuery(api.mcpLog.recent, orgId && allowed ? { orgId } : "skip");
   const revoke = useMutation(api.mcp.revokeConnection);
-  const invoicing = useQuery(api.mcpAccess.invoicing, orgId && owner ? { orgId } : "skip");
+  const invoicing = useQuery(api.mcpAccess.invoicing, orgId && allowed ? { orgId } : "skip");
   const setInvoicing = useMutation(api.mcpAccess.setInvoicing);
-  const moneyAllowed = useQuery(api.mcpAccess.moneyAllowed, orgId && owner ? { orgId } : "skip");
+  const moneyAllowed = useQuery(api.mcpAccess.moneyAllowed, orgId && allowed ? { orgId } : "skip");
   const setMoney = useMutation(api.mcpAccess.setMoney);
 
-  if (role && !owner) {
-    return <p className="mx-auto w-full max-w-3xl py-10 text-center text-sm text-muted-foreground">Solo el propietario puede conectar el asistente.</p>;
+  if (role && !allowed) {
+    return <p className="mx-auto w-full max-w-3xl py-10 text-center text-sm text-muted-foreground">Solo el propietario o un administrador puede conectar el asistente.</p>;
   }
 
   const mine = connections && clients ? connections.filter((c) => c.clientId && clients.includes(c.clientId)) : undefined;
@@ -105,6 +106,8 @@ function Claude() {
         )}
       </div>
 
+      {!owner && <p className="text-xs text-muted-foreground">Solo el propietario puede cambiar los dos permisos siguientes.</p>}
+
       <label className="flex items-center gap-3 rounded-xl border bg-card p-4">
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-medium">Permitir facturar</span>
@@ -112,7 +115,7 @@ function Claude() {
             Claude muestra la factura y la envía al SRI cuando la confirmas. Una factura enviada no se puede borrar.
           </span>
         </span>
-        <Switch checked={invoicing ?? false} disabled={invoicing === undefined} onCheckedChange={toggleInvoicing} />
+        <Switch checked={invoicing ?? false} disabled={!owner || invoicing === undefined} onCheckedChange={toggleInvoicing} />
       </label>
 
       <label className="flex items-center gap-3 rounded-xl border bg-card p-4">
@@ -122,7 +125,7 @@ function Claude() {
             Cobros, pagos, gastos, crédito y caja. Claude pide confirmación antes de anotar; no mueve dinero real.
           </span>
         </span>
-        <Switch checked={moneyAllowed ?? false} disabled={moneyAllowed === undefined} onCheckedChange={toggleMoney} />
+        <Switch checked={moneyAllowed ?? false} disabled={!owner || moneyAllowed === undefined} onCheckedChange={toggleMoney} />
       </label>
 
       <div className="space-y-2 rounded-xl border bg-card p-4">

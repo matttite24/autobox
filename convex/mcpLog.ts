@@ -26,7 +26,7 @@ export const recent = query({
   args: { orgId: v.id("organizations") },
   handler: async (ctx, { orgId }) => {
     const { membership } = await requireOrgAccess(ctx, orgId);
-    if (membership.role !== "owner") return [];
+    if (membership.role === "member") return [];
     const rows = await ctx.db.query("mcpLog").withIndex("by_org_and_at", (q) => q.eq("orgId", orgId)).order("desc").take(30);
     return rows.map((r) => ({ id: r._id, tool: r.tool, ref: r.ref, at: r.at }));
   },

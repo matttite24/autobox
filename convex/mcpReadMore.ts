@@ -369,7 +369,7 @@ export const workshop = internalQuery({
     const roles = { owner: "propietario", admin: "administrador", member: "miembro" } as const;
     return {
       taller: w.name,
-      rol: "owner",
+      rol: w.role,
       // Solo datos de la empresa: las claves de facturación no se leen
       empresa: s && { nombreComercial: s.commercialName, razonSocial: s.fiscalName, ruc: s.ruc, direccion: s.address, contacto: s.contact, sitioWeb: s.website },
       iva: s?.taxRate ?? 15,

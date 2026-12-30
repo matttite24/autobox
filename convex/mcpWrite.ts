@@ -336,7 +336,7 @@ export async function findOrder(ctx: Ctx, orgId: Id<"organizations">, ref: strin
 async function orderAfter(ctx: Ctx, orgId: Id<"organizations">, id: Id<"work_orders">) {
   const order = (await ctx.db.get(id))!;
   const settings = await ctx.db.query("organization_settings").withIndex("by_org", (q) => q.eq("orgId", orgId)).first();
-  return { id, orden: orderCode(order), estado: STATUS_NAMES[order.status], ...totals(order, { orgId, name: "", settings }) };
+  return { id, orden: orderCode(order), estado: STATUS_NAMES[order.status], ...totals(order, { settings }) };
 }
 
 /** Estados en los que los repuestos de la orden ya salieron del almacén. */
@@ -1100,7 +1100,7 @@ export async function takeReview<T extends { orgId: string }>(ctx: Ctx, who: { u
 
 export async function orderBalance(ctx: Ctx, orgId: Id<"organizations">, order: Parameters<typeof totals>[0]) {
   const settings = await ctx.db.query("organization_settings").withIndex("by_org", (q) => q.eq("orgId", orgId)).first();
-  return totals(order, { orgId, name: "", settings });
+  return totals(order, { settings });
 }
 
 const expenseFields = {

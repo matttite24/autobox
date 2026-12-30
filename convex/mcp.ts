@@ -76,7 +76,7 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
   deviceFlow: false,
   scopes: {
     "taller:leer": "Consultar los datos del taller",
-    "taller:escribir": "Crear y cambiar datos del taller, y facturar si el propietario lo activa",
+    "taller:escribir": "Crear y cambiar datos del taller, y facturar o registrar dinero si el propietario lo activa",
   },
   tools: {
     mi_taller: tool({

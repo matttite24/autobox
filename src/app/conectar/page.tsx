@@ -16,7 +16,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 
-/** Donde el propietario autoriza a Claude a consultar un taller. Claude abre esta página al conectarse. */
+/** Donde el propietario o un administrador autoriza a Claude a consultar un taller. Claude abre esta página al conectarse. */
 function ConnectPage() {
   const requestId = useSearchParams().get("request") ?? "";
   const { isAuthenticated, isLoading } = useConvexAuth();
@@ -33,8 +33,8 @@ function ConnectPage() {
   const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
   const [error, setError] = useState("");
 
-  const owned = (orgs ?? []).filter((o) => o.role === "owner");
-  const orgId = chosen ?? owned.find((o) => o._id === activeOrgId)?._id ?? owned[0]?._id ?? null;
+  const managed = (orgs ?? []).filter((o) => o.role !== "member");
+  const orgId = chosen ?? managed.find((o) => o._id === activeOrgId)?._id ?? managed[0]?._id ?? null;
 
   const decide = async (approve: boolean) => {
     setBusy(approve ? "allow" : "deny");
@@ -79,7 +79,7 @@ function ConnectPage() {
         app={app}
         canWrite={request.scopes.some((scope) => scope.name === "taller:escribir")}
         email={user?.email}
-        workshops={owned.map((o) => ({ id: o._id, name: o.name }))}
+        workshops={managed.map((o) => ({ id: o._id, name: o.name }))}
         workshopId={orgId}
         busy={busy}
         onWorkshop={setChosen}

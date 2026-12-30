@@ -40,7 +40,7 @@ export async function open(ctx: QueryCtx, args: { userId: Id<"users">; clientId?
   const workshop = await connectionWorkshop(ctx, args.userId, args.clientId);
   if (!workshop) throw new ConvexError(NO_WORKSHOP);
   const settings = await ctx.db.query("organization_settings").withIndex("by_org", (q) => q.eq("orgId", workshop.orgId)).first();
-  return { orgId: workshop.orgId, name: workshop.name, settings };
+  return { orgId: workshop.orgId, name: workshop.name, role: workshop.role, settings };
 }
 export type Workshop = Awaited<ReturnType<typeof open>>;
 
@@ -48,7 +48,7 @@ export const day = (at: number | undefined) => (at === undefined ? undefined : c
 export const clip = (text: string | undefined, max = 600) => (text && text.length > max ? `${text.slice(0, max)}… (recortado)` : text || undefined);
 export const maskDocument = (value: string | undefined) => (value ? `…${value.slice(-4)}` : undefined);
 
-export function totals(order: Doc<"work_orders">, w: Workshop) {
+export function totals(order: Doc<"work_orders">, w: Pick<Workshop, "settings">) {
   const { total } = money.withTax(money.sum((order.items ?? []).map((i) => i.total)), docTaxRate(order, w.settings));
   const paid = money.sum((order.payments ?? []).map((p) => p.amount));
   return { total, pagado: paid, saldo: money.sub(total, paid) };

@@ -4,13 +4,17 @@ import { components } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { mutation, query, type QueryCtx } from "./_generated/server";
 
-/** Por ahora solo el propietario puede conectar el asistente. */
-async function ownerMembership(ctx: QueryCtx, userId: Id<"users">, orgId: Id<"organizations">) {
+/** Pueden conectar el asistente el propietario y los administradores; los permisos de dinero y facturar, solo el propietario. */
+async function managerMembership(ctx: QueryCtx, userId: Id<"users">, orgId: Id<"organizations">) {
   const membership = await ctx.db
     .query("memberships")
     .withIndex("by_user_org", (q) => q.eq("userId", userId).eq("orgId", orgId))
     .first();
-  return membership?.role === "owner" ? membership : null;
+  return membership && membership.role !== "member" ? membership : null;
+}
+
+async function isOwner(ctx: QueryCtx, userId: Id<"users">, orgId: Id<"organizations">) {
+  return (await managerMembership(ctx, userId, orgId))?.role === "owner";
 }
 
 const byConnection = (ctx: QueryCtx, userId: Id<"users">, clientId: string) =>
@@ -28,8 +32,8 @@ export const chooseWorkshop = mutation({
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
     if (!userId) throw new ConvexError("Inicia sesión para continuar.");
-    if (!(await ownerMembership(ctx, userId, args.orgId))) {
-      throw new ConvexError("Solo el propietario del taller puede conectar el asistente.");
+    if (!(await managerMembership(ctx, userId, args.orgId))) {
+      throw new ConvexError("Solo el propietario o un administrador puede conectar el asistente.");
     }
     const request = await ctx.runQuery(components.mcp.oauth.getAuthRequest, { requestId: args.requestId });
     if (!request || request.status !== "pending") {
@@ -46,7 +50,7 @@ export async function connectionWorkshop(ctx: QueryCtx, userId: Id<"users">, cli
   if (!clientId) return null;
   const connection = await byConnection(ctx, userId, clientId);
   if (!connection) return null;
-  const membership = await ownerMembership(ctx, userId, connection.orgId);
+  const membership = await managerMembership(ctx, userId, connection.orgId);
   const org = membership && (await ctx.db.get(connection.orgId));
   return org ? { orgId: org._id, name: org.name, role: membership.role } : null;
 }
@@ -58,7 +62,7 @@ export const workshopClients = query({
   args: { orgId: v.id("organizations") },
   handler: async (ctx, { orgId }) => {
     const userId = await getAuthUserId(ctx);
-    if (!userId || !(await ownerMembership(ctx, userId, orgId))) return [];
+    if (!userId || !(await managerMembership(ctx, userId, orgId))) return [];
     const rows = await ctx.db.query("mcpWorkshops").withIndex("by_user_and_client", (q) => q.eq("userId", userId)).take(100);
     return rows.filter((r) => r.orgId === orgId).map((r) => r.clientId);
   },
@@ -72,7 +76,7 @@ export const invoicing = query({
   args: { orgId: v.id("organizations") },
   handler: async (ctx, { orgId }) => {
     const userId = await getAuthUserId(ctx);
-    if (!userId || !(await ownerMembership(ctx, userId, orgId))) return false;
+    if (!userId || !(await managerMembership(ctx, userId, orgId))) return false;
     return (await settingsOf(ctx, orgId))?.invoicing ?? false;
   },
 });
@@ -81,7 +85,7 @@ export const setInvoicing = mutation({
   args: { orgId: v.id("organizations"), enabled: v.boolean() },
   handler: async (ctx, { orgId, enabled }) => {
     const userId = await getAuthUserId(ctx);
-    if (!userId || !(await ownerMembership(ctx, userId, orgId))) throw new ConvexError("Solo el propietario puede cambiar esto.");
+    if (!userId || !(await isOwner(ctx, userId, orgId))) throw new ConvexError("Solo el propietario puede cambiar esto.");
     const current = await settingsOf(ctx, orgId);
     if (current) await ctx.db.patch(current._id, { invoicing: enabled });
     else await ctx.db.insert("mcpSettings", { orgId, invoicing: enabled });
@@ -93,7 +97,7 @@ export const moneyAllowed = query({
   args: { orgId: v.id("organizations") },
   handler: async (ctx, { orgId }) => {
     const userId = await getAuthUserId(ctx);
-    if (!userId || !(await ownerMembership(ctx, userId, orgId))) return false;
+    if (!userId || !(await managerMembership(ctx, userId, orgId))) return false;
     return (await settingsOf(ctx, orgId))?.money ?? false;
   },
 });
@@ -102,7 +106,7 @@ export const setMoney = mutation({
   args: { orgId: v.id("organizations"), enabled: v.boolean() },
   handler: async (ctx, { orgId, enabled }) => {
     const userId = await getAuthUserId(ctx);
-    if (!userId || !(await ownerMembership(ctx, userId, orgId))) throw new ConvexError("Solo el propietario puede cambiar esto.");
+    if (!userId || !(await isOwner(ctx, userId, orgId))) throw new ConvexError("Solo el propietario puede cambiar esto.");
     const current = await settingsOf(ctx, orgId);
     if (current) await ctx.db.patch(current._id, { money: enabled });
     else await ctx.db.insert("mcpSettings", { orgId, invoicing: false, money: enabled });

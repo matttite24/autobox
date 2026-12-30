@@ -46,7 +46,7 @@ export function ConnectForm<T extends string>({
   /** La aplicación pide crear y cambiar, además de consultar. */
   canWrite: boolean;
   email?: string;
-  /** Talleres de los que la persona es propietaria. */
+  /** Talleres que la persona puede conectar: donde es propietaria o administradora. */
   workshops: { id: T; name: string }[];
   workshopId: T | null;
   busy: "allow" | "deny" | null;
@@ -57,7 +57,7 @@ export function ConnectForm<T extends string>({
   return (
     <div className="space-y-5">
       {workshops.length === 0 ? (
-        <p className="text-sm">Solo el propietario de un taller puede conectar el asistente.</p>
+        <p className="text-sm">Solo el propietario o un administrador de un taller puede conectar el asistente.</p>
       ) : workshops.length === 1 ? (
         <div className="space-y-1">
           <p className="text-xs text-muted-foreground">Taller</p>

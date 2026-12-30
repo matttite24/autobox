@@ -10,17 +10,16 @@ import { FileTextIcon } from "@/components/icons";
 import { Badge } from "@/components/ui/badge";
 
 /**
- * Estado de las integraciones del taller, con acceso a su ajuste. Cada indicador sale solo para quien
- * puede cambiarlo: Claude, el propietario; facturación, propietario y administradores.
+ * Estado de las integraciones del taller, con acceso a su ajuste. Salen solo para propietario y
+ * administradores.
  */
 export function StatusBadges() {
-  const { orgId, role, isManager } = useOrg();
+  const { orgId, isManager } = useOrg();
   const { isAuthenticated } = useConvexAuth();
   const ready = isAuthenticated && !!orgId;
-  const owner = role === "owner";
 
-  const connections = useQuery(api.mcp.listConnections, ready && owner ? {} : "skip");
-  const clients = useQuery(api.mcpAccess.workshopClients, ready && owner ? { orgId } : "skip");
+  const connections = useQuery(api.mcp.listConnections, ready && isManager ? {} : "skip");
+  const clients = useQuery(api.mcpAccess.workshopClients, ready && isManager ? { orgId } : "skip");
   const billing = useQuery(api.countelseg.publico.cuentas, ready && isManager ? { orgId } : "skip");
 
   // Mismo criterio que Ajustes → Claude: hay al menos una conexión autorizada para este taller

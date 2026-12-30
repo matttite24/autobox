@@ -130,6 +130,28 @@ describe("asistente (MCP)", () => {
     await expect(s.member.mutation(api.mcpAccess.chooseWorkshop, { requestId, orgId: s.orgId })).rejects.toThrow("propietario");
   });
 
+  test("un administrador conecta, pero no cambia los permisos y pierde el acceso al bajar a miembro", async () => {
+    const s = await setup();
+    const setRole = (role: "admin" | "member") =>
+      s.t.run(async (ctx) => {
+        for (const m of await ctx.db.query("memberships").collect()) {
+          if (m.userId === s.memberId) await ctx.db.patch(m._id, { role });
+        }
+      });
+    await setRole("admin");
+    const c = await startConnection(s.t);
+    await s.member.mutation(api.mcpAccess.chooseWorkshop, { requestId: c.requestId, orgId: s.orgId });
+    const { redirectUrl } = await s.member.action(api.mcp.authorize, { requestId: c.requestId, approve: true });
+    const accessToken = await token(s.t, c, redirectUrl!);
+    expect(JSON.parse((await callMiTaller(s.t, accessToken)).content[0].text)).toMatchObject({ taller: "Taller Uno", rol: "admin" });
+
+    await expect(s.member.mutation(api.mcpAccess.setMoney, { orgId: s.orgId, enabled: true })).rejects.toThrow("propietario");
+    await expect(s.member.mutation(api.mcpAccess.setInvoicing, { orgId: s.orgId, enabled: true })).rejects.toThrow("propietario");
+
+    await setRole("member");
+    expect((await callMiTaller(s.t, accessToken)).isError).toBe(true);
+  });
+
   test("autorizar sin elegir taller no da acceso a ningún dato", async () => {
     const s = await setup();
     const c = await startConnection(s.t);
