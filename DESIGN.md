@@ -28,7 +28,7 @@ pantallas citadas como referencia.
   Contenido centrado con `mx-auto max-w-6xl`. Referencia: `caja/cierres/[id]`, `compras/[id]`.
 - Módulos con secciones (Caja, Bancos): `ModuleTabs` bajo el encabezado.
 
-Pendiente de unificar: Caja, Bancos, Cierres y Conciliación aún usan el encabezado sin `stacked`.
+Todas las pantallas usan `stacked`; el buscador va en `search`, no en un campo propio.
 
 ## Cuándo usar cada contenedor
 

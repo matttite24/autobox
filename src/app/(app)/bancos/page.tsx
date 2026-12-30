@@ -23,7 +23,7 @@ const ACTIVE = "border-transparent bg-foreground text-background hover:border-tr
 
 export default function BancosPage() {
   const { orgId } = useOrg();
-  const { dashboard, rows, query, dateRange, dateLabel, toolbar, calendar } = useMovements();
+  const { dashboard, rows, query, dateRange, dateLabel, searchField, calendar } = useMovements();
   const [selectedBankId, setSelectedBankId] = useState<string | null>(null);
   const [selectedPaymentNetworkId, setSelectedPaymentNetworkId] = useState<string | null>(null);
   const [movementDrawer, setMovementDrawer] = useState(false);
@@ -47,7 +47,7 @@ export default function BancosPage() {
 
   return (
     <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
-      <AppHeader tour={BANK_TOUR} title="Bancos" mobileTitle="Bancos" toolbar={toolbar}>
+      <AppHeader tour={BANK_TOUR} title="Bancos" mobileTitle="Bancos" stacked search={searchField}>
         <Button data-tour="banco-movimiento" onClick={() => setMovementDrawer(true)} size="sm">
           <PlusIcon className="size-4" />
           <span className="hidden sm:inline">Movimiento</span>

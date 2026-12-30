@@ -2,7 +2,6 @@
 
 import { ADJUSTMENTS_TOUR } from "@/lib/tours";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import { Id } from "@convex/_generated/dataModel";
@@ -18,7 +17,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { ChevronLeftIcon, PrinterIcon, HistoryIcon, ChevronDownIcon, ChevronUpIcon } from "@/components/icons";
+import { PrinterIcon, HistoryIcon, ChevronDownIcon, ChevronUpIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
@@ -29,7 +28,6 @@ function formatAdjustmentNumber(n: number) {
 }
 
 export default function AjustesInventarioPage() {
-  const router = useRouter();
   const { orgId } = useOrg();
   const adjustments = useQuery(api.inventory_adjustments.list, orgId ? { orgId } : "skip");
   const [expandedId, setExpandedId] = useState<Id<"inventory_adjustments"> | null>(null);
@@ -38,17 +36,7 @@ export default function AjustesInventarioPage() {
 
   return (
     <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
-      <AppHeader tour={ADJUSTMENTS_TOUR} title="Ajustes de inventario" mobileTitle="Ajustes">
-        <Button
-          variant="outline"
-          size="sm"
-          className="gap-2"
-          onClick={() => router.push("/inventario")}
-        >
-          <ChevronLeftIcon className="size-4" />
-          <span className="hidden sm:inline">Volver al almacén</span>
-        </Button>
-      </AppHeader>
+      <AppHeader tour={ADJUSTMENTS_TOUR} title="Ajustes de inventario" mobileTitle="Ajustes" stacked back={{ href: "/inventario", label: "Volver al almacén" }} />
 
       <main data-tour="ajuste-lista" className="flex-1 min-w-0 overflow-y-auto pb-6">
         <p className="px-6 py-4 text-xs text-muted-foreground">

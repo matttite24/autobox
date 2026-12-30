@@ -46,7 +46,7 @@ export default function PurchaseLoadClientPage() {
   if (!purchase) {
     return (
       <div className="flex h-full flex-col">
-        <AppHeader title="Cargar al inventario" back={back(id)} />
+        <AppHeader title="Cargar al inventario" back={back(id)} stacked />
         <main className="p-6">
           {purchase === null ? <p className="text-sm text-muted-foreground">Esta compra no existe o fue eliminada.</p> : <Skeleton className="h-64 w-full" />}
         </main>

@@ -24,7 +24,7 @@ export default function ConciliacionPage() {
 
   return (
     <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
-      <AppHeader tour={RECONCILIATION_TOUR} title="Conciliación" mobileTitle="Conciliación">
+      <AppHeader tour={RECONCILIATION_TOUR} title="Conciliación" mobileTitle="Conciliación" stacked>
         <Button data-tour="conciliacion-nueva" size="sm" onClick={() => setCreating(true)}>
           <PlusIcon className="size-4" />
           <span className="hidden sm:inline">Nueva conciliación</span>

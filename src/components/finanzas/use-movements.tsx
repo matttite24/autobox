@@ -8,7 +8,6 @@ import { api } from "@convex/_generated/api";
 import { useOrg } from "@/components/providers/org-provider";
 import { useDebounce } from "@/hooks/use-debounce";
 import { useStableQuery } from "@/hooks/use-stable-query";
-import { SearchFilterBar } from "@/components/search-filter-bar";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { CalendarIcon } from "@/components/icons";
@@ -52,17 +51,7 @@ export function useMovements({ openCash = false }: { openCash?: boolean } = {}) 
       : "Caja cerrada"
     : `${formatDay(from)} - ${formatDay(to)}`;
 
-  const toolbar = (
-    <SearchFilterBar
-      value={search}
-      onValueChange={setSearch}
-      onClear={() => {
-        setSearch("");
-        setDateRange(lastWeek());
-      }}
-      placeholder="Buscar transacciones, origen o medio"
-    />
-  );
+  const searchField = { value: search, onChange: setSearch, placeholder: "Buscar transacciones, origen o medio" };
   const calendar = (
     <Popover>
       <PopoverTrigger
@@ -78,5 +67,5 @@ export function useMovements({ openCash = false }: { openCash?: boolean } = {}) 
       </PopoverContent>
     </Popover>
   );
-  return { dashboard, rows, query, dateRange, dateLabel, toolbar, calendar };
+  return { dashboard, rows, query, dateRange, dateLabel, searchField, calendar };
 }

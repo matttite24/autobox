@@ -14,7 +14,6 @@ import { useOrg } from "@/components/providers/org-provider";
 import { AppHeader } from "@/components/app-header";
 import { PaginationBar } from "@/components/pagination-bar";
 import { usePageSize } from "@/hooks/use-page-size";
-import { SearchFilterBar } from "@/components/search-filter-bar";
 import { cn } from "@/lib/utils";
 import { SelectField } from "@/components/ui/select-field";
 import { Button } from "@/components/ui/button";
@@ -203,16 +202,10 @@ export default function NominaPage() {
       <AppHeader tour={PAYROLL_TOUR}
         title="Nómina"
         mobileTitle="Nómina"
-        toolbar={
-          <SearchFilterBar
-            value={searchTerm}
-            onValueChange={setSearchTerm}
-            placeholder="Buscar trabajador o lote..."
-            onClear={() => setSearchTerm("")}
-          />
-        }
-      >
-        <div className="flex w-full items-center justify-end gap-2">
+        stacked
+        inlineFilters
+        search={{ value: searchTerm, onChange: setSearchTerm, placeholder: "Buscar trabajador o lote..." }}
+        filters={
           <Select value={year} onValueChange={(value) => setYear(value as number)} items={yearOptions.map((value) => ({ value, label: String(value) }))}>
             <SelectTrigger className="h-9 w-24" size="sm">
               <SelectValue />
@@ -225,41 +218,45 @@ export default function NominaPage() {
               ))}
             </SelectPopup>
           </Select>
-          <Select value={newMonth} onValueChange={(value) => setNewMonth(value as number)} items={MONTHS.map((label, index) => ({ value: index + 1, label }))}>
-            <SelectTrigger className="h-9 w-32 hidden sm:flex" size="sm">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectPopup>
-              {MONTHS.map((month, index) => (
-                <SelectItem key={month} value={index + 1}>
-                  {month}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-          <Button
-            data-tour="nomina-nuevo"
-            size="sm"
-            onClick={() => orgId && runAction(async () => {
-              if (runExistsForSelection) {
-                toastManager.add({
-                  type: "warning",
-                  title: "Nómina existente",
-                  description: "Ya existe una nómina para este período.",
-                });
-                return;
-              }
-              const runId = await createRun({ orgId, periodYear: year, periodMonth: newMonth });
-              setSelectedRunId(String(runId));
-              setPaymentsPage(1);
-            }, "Nómina creada")}
-            disabled={runExistsForSelection}
-          >
-            <PlusIcon className="size-4" />
-            <span className="hidden sm:inline">Crear</span>
-          </Button>
-        </div>
-      </AppHeader>
+        }
+        view={
+          <>
+            <Select value={newMonth} onValueChange={(value) => setNewMonth(value as number)} items={MONTHS.map((label, index) => ({ value: index + 1, label }))}>
+              <SelectTrigger className="h-9 w-32 hidden sm:flex" size="sm">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectPopup>
+                {MONTHS.map((month, index) => (
+                  <SelectItem key={month} value={index + 1}>
+                    {month}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+            <Button
+              data-tour="nomina-nuevo"
+              size="sm"
+              onClick={() => orgId && runAction(async () => {
+                if (runExistsForSelection) {
+                  toastManager.add({
+                    type: "warning",
+                    title: "Nómina existente",
+                    description: "Ya existe una nómina para este período.",
+                  });
+                  return;
+                }
+                const runId = await createRun({ orgId, periodYear: year, periodMonth: newMonth });
+                setSelectedRunId(String(runId));
+                setPaymentsPage(1);
+              }, "Nómina creada")}
+              disabled={runExistsForSelection}
+            >
+              <PlusIcon className="size-4" />
+              <span className="hidden sm:inline">Crear</span>
+            </Button>
+          </>
+        }
+      />
       <main className="flex min-h-0 min-w-0 flex-1 flex-col xl:flex-row xl:overflow-hidden p-4 sm:p-6 gap-5 overflow-y-auto">
         <aside data-tour="nomina-lotes" className="flex flex-col gap-5 xl:overflow-y-auto w-full xl:w-[25%] xl:shrink-0 pr-1 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
           <section className="space-y-2">

@@ -2,7 +2,6 @@
 
 import { XML_TOUR } from "@/lib/tours";
 import { useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
@@ -17,7 +16,7 @@ import { toastManager } from "@/components/ui/toast";
 import { ClienteForm } from "@/components/clientes/cliente-form";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 import { parseSriXml, codesInText, type SriInvoice } from "@/lib/sri-xml";
-import { AlertCircleIcon, ChevronLeftIcon, FileIcon, UserPlusIcon } from "@/components/icons";
+import { AlertCircleIcon, FileIcon, UserPlusIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import * as money from "@convex/lib/money";
 import { vatFromRate } from "@convex/lib/purchaseTax";
@@ -148,12 +147,8 @@ export default function PurchaseXmlImportPage() {
       <AppHeader tour={XML_TOUR}
         title="Cargar factura XML"
         mobileTitle="Cargar XML"
-        actions={
-          <Button variant="ghost" size="sm" render={<Link href="/compras" />}>
-            <ChevronLeftIcon className="size-4" />
-            Compras
-          </Button>
-        }
+        stacked
+        back={{ href: "/compras", label: "Volver a compras" }}
       />
       <main data-tour="xml-zona" className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
         <input ref={fileInput} type="file" accept=".xml,text/xml,application/xml" className="hidden" onChange={(e) => { void readFile(e.target.files?.[0]); e.target.value = ""; }} />

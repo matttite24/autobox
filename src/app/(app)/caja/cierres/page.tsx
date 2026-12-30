@@ -20,7 +20,7 @@ export default function CajasPage() {
 
   return (
     <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
-      <AppHeader tour={CLOSINGS_TOUR} title="Cierres de caja" mobileTitle="Cierres" />
+      <AppHeader tour={CLOSINGS_TOUR} title="Cierres de caja" mobileTitle="Cierres" stacked />
       <ModuleTabs tabs={CASH_TABS} />
       <main data-tour="cierres-lista" className="min-h-0 flex-1 overflow-auto p-4 sm:p-6">
         {rows === undefined ? (

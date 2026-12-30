@@ -113,7 +113,7 @@ export default function CitasPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <AppHeader tour={CITAS_TOUR} title="Citas">
+      <AppHeader tour={CITAS_TOUR} title="Citas" stacked>
         <Button size="sm" data-tour="cita-nueva" onClick={() => openForm({ date: today() })} aria-label="Nueva cita">
           <PlusIcon className="size-4" />
           <span className="hidden sm:inline">Nueva cita</span>

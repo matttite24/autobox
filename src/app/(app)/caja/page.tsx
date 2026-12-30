@@ -35,7 +35,7 @@ export default function CajaPage() {
   const { orgId, isManager } = useOrg();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { dashboard, rows, query, dateLabel, toolbar } = useMovements({ openCash: true });
+  const { dashboard, rows, query, dateLabel, searchField } = useMovements({ openCash: true });
   const [cashDrawer, setCashDrawer] = useState(false);
   const [closeCashDrawer, setCloseCashDrawer] = useState(false);
   const [movementDrawer, setMovementDrawer] = useState(false);
@@ -136,7 +136,7 @@ export default function CajaPage() {
 
   return (
     <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
-      <AppHeader tour={CASH_TOUR} title="Caja diaria" mobileTitle="Caja" toolbar={toolbar}>
+      <AppHeader tour={CASH_TOUR} title="Caja diaria" mobileTitle="Caja" stacked search={searchField}>
         <Button data-tour="caja-movimiento" onClick={() => setMovementDrawer(true)} size="sm">
           <PlusIcon className="size-4" />
           <span className="hidden sm:inline">Movimiento</span>
