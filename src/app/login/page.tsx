@@ -19,7 +19,12 @@ function LoginPage() {
   const { signIn } = useAuthActions();
   const router = useRouter();
   const invitation = useSearchParams().get("invitacion");
-  const back = invitation ? `/invitacion?token=${encodeURIComponent(invitation)}` : null;
+  const connection = useSearchParams().get("conectar");
+  const back = invitation
+    ? `/invitacion?token=${encodeURIComponent(invitation)}`
+    : connection
+      ? `/conectar?request=${encodeURIComponent(connection)}`
+      : null;
 
   const [mode, setMode] = useState<Mode>(invitation ? "register" : "login");
   const [name, setName] = useState("");

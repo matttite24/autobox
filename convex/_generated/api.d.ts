@@ -70,6 +70,8 @@ import type * as lib_taxes from "../lib/taxes.js";
 import type * as lib_transactions from "../lib/transactions.js";
 import type * as lib_units from "../lib/units.js";
 import type * as maintenance from "../maintenance.js";
+import type * as mcp from "../mcp.js";
+import type * as mcpAccess from "../mcpAccess.js";
 import type * as notifications from "../notifications.js";
 import type * as onboarding from "../onboarding.js";
 import type * as orderHistory from "../orderHistory.js";
@@ -157,6 +159,8 @@ declare const fullApi: ApiFromModules<{
   "lib/transactions": typeof lib_transactions;
   "lib/units": typeof lib_units;
   maintenance: typeof maintenance;
+  mcp: typeof mcp;
+  mcpAccess: typeof mcpAccess;
   notifications: typeof notifications;
   onboarding: typeof onboarding;
   orderHistory: typeof orderHistory;
@@ -202,4 +206,6 @@ export declare const internal: FilterApi<
   FunctionReference<any, "internal">
 >;
 
-export declare const components: {};
+export declare const components: {
+  mcp: import("@convex-dev/mcp/_generated/component.js").ComponentApi<"mcp">;
+};

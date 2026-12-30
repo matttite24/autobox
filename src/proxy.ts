@@ -1,7 +1,7 @@
 import { convexAuthNextjsMiddleware, createRouteMatcher, nextjsMiddlewareRedirect } from "@convex-dev/auth/nextjs/server";
 
-// La invitación se abre con o sin sesión
-const isPublicPage = createRouteMatcher(["/login", "/invitacion"]);
+// La invitación y la autorización del asistente se abren con o sin sesión
+const isPublicPage = createRouteMatcher(["/login", "/invitacion", "/conectar"]);
 
 export default convexAuthNextjsMiddleware(async (request, { convexAuth }) => {
   const isAuth = await convexAuth.isAuthenticated();

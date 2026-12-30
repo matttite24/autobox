@@ -1009,4 +1009,11 @@ export default defineSchema({
       searchField: "supplierName",
       filterFields: ["orgId"],
     }),
+
+  // Taller de cada conexión del asistente (MCP): el cliente OAuth solo ve ese
+  mcpWorkshops: defineTable({
+    userId: v.id("users"),
+    clientId: v.string(),
+    orgId: v.id("organizations"),
+  }).index("by_user_and_client", ["userId", "clientId"]),
 });
