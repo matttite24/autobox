@@ -75,7 +75,7 @@ function Claude() {
     if (!orgId) return;
     try {
       await setMoney({ orgId, enabled });
-      toastManager.add({ type: "success", title: enabled ? "Claude ya puede registrar cobros y gastos" : "Claude ya no puede registrar dinero" });
+      toastManager.add({ type: "success", title: enabled ? "Claude ya puede registrar dinero" : "Claude ya no puede registrar dinero" });
     } catch (error) {
       toastManager.add({ type: "error", title: "No se pudo cambiar", description: errorMessage(error, "Inténtalo de nuevo.") });
     }
@@ -117,9 +117,9 @@ function Claude() {
 
       <label className="flex items-center gap-3 rounded-xl border bg-card p-4">
         <span className="min-w-0 flex-1">
-          <span className="block text-sm font-medium">Permitir registrar cobros y gastos</span>
+          <span className="block text-sm font-medium">Permitir registrar dinero</span>
           <span className="block text-xs text-muted-foreground">
-            Claude muestra el movimiento y lo anota en caja o bancos cuando lo confirmas. Se corrige desde la app.
+            Cobros, pagos, gastos, crédito y caja. Claude pide confirmación antes de anotar; no mueve dinero real.
           </span>
         </span>
         <Switch checked={moneyAllowed ?? false} disabled={moneyAllowed === undefined} onCheckedChange={toggleMoney} />

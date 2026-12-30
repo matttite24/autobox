@@ -1,3 +1,4 @@
+import { recordMovement } from "./finances";
 import { logActivity } from "./lib/activity";
 import { buildPurchaseRow, matchesPurchaseStatus, sortPurchaseRows } from "./lib/purchaseView";
 import { searchMatcher } from "./lib/searchText";
@@ -375,9 +376,9 @@ const purchaseLabel = (purchase: { number?: string; supplierName: string }) =>
 const logPurchase = (ctx: MutationCtx, purchase: Pick<Doc<"purchases">, "_id" | "orgId" | "number" | "supplierName">, text: string, by?: Id<"users">) =>
   logActivity(ctx, { orgId: purchase.orgId, area: "compras", refId: String(purchase._id), label: purchaseLabel(purchase), text }, by);
 
-async function recordPurchasePayment(ctx: MutationCtx, purchase: Doc<"purchases">, payment: PurchasePayment) {
-  await logPurchase(ctx, purchase, `Pago de ${money.format(payment.amount)} (${payment.method})`);
-  await ctx.runMutation(internal.finances.recordAutomaticPayment, {
+async function recordPurchasePayment(ctx: MutationCtx, purchase: Doc<"purchases">, payment: PurchasePayment, by?: Id<"users">) {
+  await logPurchase(ctx, purchase, `Pago de ${money.format(payment.amount)} (${payment.method})`, by);
+  await recordMovement(ctx, {
     orgId: purchase.orgId,
     kind: "Egreso",
     flow: "Salida",
@@ -396,7 +397,7 @@ async function recordPurchasePayment(ctx: MutationCtx, purchase: Doc<"purchases"
 }
 
 /** Agrega un pago a la factura (valida que no supere el saldo), actualiza el estado de pago y registra el egreso. */
-async function applyPayment(ctx: MutationCtx, purchase: Doc<"purchases">, input: Omit<PurchasePayment, "id" | "amount"> & { amount: number }) {
+export async function applyPayment(ctx: MutationCtx, purchase: Doc<"purchases">, input: Omit<PurchasePayment, "id" | "amount"> & { amount: number }, by?: Id<"users">) {
   validatePayment(input);
   const payment: PurchasePayment = {
     ...input,
@@ -414,7 +415,7 @@ async function applyPayment(ctx: MutationCtx, purchase: Doc<"purchases">, input:
     ...(purchase.installments?.length ? { dueDate: planDueDate(purchase.installments, totals.paid) } : {}),
     updatedAt: Date.now(),
   });
-  await recordPurchasePayment(ctx, purchase, payment);
+  await recordPurchasePayment(ctx, purchase, payment, by);
   return payment;
 }
 

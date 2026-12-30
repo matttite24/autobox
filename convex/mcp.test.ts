@@ -694,4 +694,66 @@ describe("asistente (MCP)", () => {
     const again = await ask("revisar_gasto", { monto: 8, detalle: "Taxi", categoria: "Transporte", cuenta: "Pichincha", comprobante: "99" });
     expect(again.data.posibleRepetido).toEqual(["Taxi"]);
   });
+
+  test("vende en mostrador, cobra, paga a proveedores, da crédito y abre y cierra caja", async () => {
+    const s = await setup();
+    const ids = await s.t.run(async (ctx) => {
+      const categoryId = await ctx.db.insert("categories", { orgId: s.orgId, name: "Filtros" });
+      const productId = await ctx.db.insert("inventory", { orgId: s.orgId, name: "Filtro", code: "F1", categoryId, quantity: 5, salePrice: 10, status: "Activo", createdAt: 0, updatedAt: 0 });
+      const clientId = await ctx.db.insert("clients", { orgId: s.orgId, name: "Ana", roles: ["Cliente", "Proveedor"] });
+      const orderId = await ctx.db.insert("work_orders", {
+        orgId: s.orgId, clientId, number: 1, status: "Listo", symptoms: "x", taxRate: 15,
+        items: [{ id: "a", type: "labor", description: "Frenos", quantity: 1, unitPrice: 100, total: 100 }],
+        createdAt: Date.now(), updatedAt: Date.now(),
+      });
+      const purchaseId = await ctx.db.insert("purchases", {
+        orgId: s.orgId, supplierId: clientId, supplierName: "Ana", number: "001-7", status: "Recibida", paymentStatus: "Pendiente", taxRate: 15,
+        items: [{ id: "l", description: "Aceite", quantity: 1, unitCost: 20, total: 20 }],
+        issueDate: Date.now(), createdAt: Date.now(), updatedAt: Date.now(),
+      });
+      return { productId, orderId, purchaseId };
+    });
+    const accessToken = await connect(s);
+    const ask = async (name: string, args: Record<string, unknown>) => {
+      const result = await call(s.t, accessToken, name, args);
+      const raw = result.content[0].text as string;
+      return { error: result.isError === true, raw, data: result.isError ? null : JSON.parse(raw) };
+    };
+    const stock = async () => (await s.t.run((ctx) => ctx.db.get(ids.productId)))?.quantity;
+
+    // Vender mueve stock pero no dinero: no pide el permiso
+    const sale = await ask("crear_venta", { lineas: [{ producto_id: ids.productId, cantidad: 2 }] });
+    expect(sale.data, sale.raw).toMatchObject({ hecho: true, orden: "VTA-0001", total: 23, cliente: "Consumidor Final" });
+    expect(await stock()).toBe(3);
+    expect((await ask("crear_venta", { lineas: [{ producto_id: ids.productId, cantidad: 9 }] })).error).toBe(true);
+    expect(await s.t.run((ctx) => ctx.db.query("sales").collect())).toHaveLength(1);
+
+    expect((await ask("abrir_caja", { monto_inicial: 50 })).raw).toContain("apagado");
+    expect((await ask("cambiar_estado_orden", { orden: "ORD-0001", estado: "completada", credito_vence: "2099-01-01" })).raw).toContain("apagado");
+    await s.owner.mutation(api.mcpAccess.setMoney, { orgId: s.orgId, enabled: true });
+    expect((await ask("abrir_caja", { monto_inicial: 50 })).data).toMatchObject({ hecho: true });
+
+    const charge = await ask("revisar_cobro", { documento: "VTA-0001", metodo: "Efectivo" });
+    expect(charge.data, charge.raw).toMatchObject({ hecho: true, cobro: 23, alRegistrar: "La venta quedará completada." });
+    const charged = await ask("registrar_cobro", { revision: charge.data.revision });
+    expect(charged.data, charged.raw).toMatchObject({ hecho: true, saldo: 0, venta: "Completada" });
+
+    const pay = await ask("revisar_pago", { compra: "001-7", metodo: "Efectivo", monto: 10 });
+    expect(pay.data, pay.raw).toMatchObject({ hecho: true, saldo: 23, pago: 10, saldoDespues: 13 });
+    const paid = await ask("registrar_pago", { revision: pay.data.revision });
+    expect(paid.data, paid.raw).toMatchObject({ hecho: true, saldo: 13 });
+    expect((await s.t.run((ctx) => ctx.db.get(ids.purchaseId)))?.paymentStatus).toBe("Parcial");
+
+    const credit = await ask("cambiar_estado_orden", { orden: "ORD-0001", estado: "completada", credito_vence: "2099-01-01" });
+    expect(credit.data, credit.raw).toMatchObject({ hecho: true, estado: "Completada" });
+    expect((await s.t.run((ctx) => ctx.db.get(ids.orderId)))?.credit).toBeDefined();
+
+    // 50 + 23 - 10 = 63
+    const closing = await ask("revisar_cierre", { contado: 60 });
+    expect(closing.data, closing.raw).toMatchObject({ hecho: true, esperado: 63, contado: 60 });
+    expect(closing.data.diferencia).toContain("Faltante");
+    const closed = await ask("cerrar_caja", { revision: closing.data.revision });
+    expect(closed.data, closed.raw).toMatchObject({ hecho: true, contado: 60 });
+    expect(await s.t.run((ctx) => ctx.db.query("cash_sessions").withIndex("by_org_and_status", (q) => q.eq("orgId", s.orgId).eq("status", "open")).first())).toBeNull();
+  });
 });

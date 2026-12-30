@@ -804,6 +804,48 @@ export const cashSummary = query({
   },
 });
 
+export async function insertCashSession(ctx: MutationCtx, args: { orgId: Id<"organizations">; openingAmount: number; openingDate: number; openedBy: string }, by?: Id<"users">) {
+  const existing = await ctx.db
+    .query("cash_sessions")
+    .withIndex("by_org_and_status", (q) => q.eq("orgId", args.orgId).eq("status", "open"))
+    .first();
+  if (existing) throw new ConvexError("Ya existe una caja abierta.");
+  if (!(args.openingAmount >= 0)) throw new ConvexError("El monto inicial no puede ser negativo.");
+  const openingAmount = money.round(args.openingAmount);
+
+  const now = Date.now();
+  const sessionId = await ctx.db.insert("cash_sessions", {
+    orgId: args.orgId,
+    openingAmount,
+    openingDate: args.openingDate,
+    openedBy: args.openedBy,
+    openedAt: now,
+    status: "open",
+  });
+
+  if (openingAmount > 0) {
+    await ctx.db.insert("finance_transactions", {
+      orgId: args.orgId,
+      sessionId,
+      kind: "Ajuste",
+      flow: "Ingreso",
+      method: "Efectivo",
+      amount: openingAmount,
+      description: "Apertura de caja",
+      source: "Caja diaria",
+      sourceModule: "manual",
+      sourceId: String(sessionId),
+      confirmedAt: now,
+      createdAt: now,
+      updatedAt: now,
+      status: "Confirmada",
+    });
+  }
+
+  await logActivity(ctx, { orgId: args.orgId, area: "caja", refId: String(sessionId), text: `Caja abierta con ${money.format(openingAmount)}` }, by);
+  return sessionId;
+}
+
 export const openCashSession = mutation({
   args: {
     orgId: v.id("organizations"),
@@ -813,47 +855,92 @@ export const openCashSession = mutation({
   },
   handler: async (ctx, args) => {
     await requireOrgAccess(ctx, args.orgId);
-    const existing = await ctx.db
-      .query("cash_sessions")
-      .withIndex("by_org_and_status", (q) => q.eq("orgId", args.orgId).eq("status", "open"))
-      .first();
-    if (existing) throw new ConvexError("Ya existe una caja abierta.");
-    if (!(args.openingAmount >= 0)) throw new ConvexError("El monto inicial no puede ser negativo.");
-    const openingAmount = money.round(args.openingAmount);
-
-    const now = Date.now();
-    const sessionId = await ctx.db.insert("cash_sessions", {
-      orgId: args.orgId,
-      openingAmount,
-      openingDate: args.openingDate,
-      openedBy: args.openedBy,
-      openedAt: now,
-      status: "open",
-    });
-
-    if (openingAmount > 0) {
-      await ctx.db.insert("finance_transactions", {
-        orgId: args.orgId,
-        sessionId,
-        kind: "Ajuste",
-        flow: "Ingreso",
-        method: "Efectivo",
-        amount: openingAmount,
-        description: "Apertura de caja",
-        source: "Caja diaria",
-        sourceModule: "manual",
-        sourceId: String(sessionId),
-        confirmedAt: now,
-        createdAt: now,
-        updatedAt: now,
-        status: "Confirmada",
-      });
-    }
-
-    await logActivity(ctx, { orgId: args.orgId, area: "caja", refId: String(sessionId), text: `Caja abierta con ${money.format(openingAmount)}` });
-    return sessionId;
+    return insertCashSession(ctx, args);
   },
 });
+
+export async function finishCashSession(ctx: MutationCtx, args: { orgId: Id<"organizations">; countedAmount?: number; notes?: string }, by?: Id<"users">) {
+  const session = await ctx.db
+    .query("cash_sessions")
+    .withIndex("by_org_and_status", (q) => q.eq("orgId", args.orgId).eq("status", "open"))
+    .first();
+  if (!session) throw new ConvexError("No hay una caja abierta.");
+
+  const now = Date.now();
+  if (args.countedAmount !== undefined && !(args.countedAmount >= 0)) throw new ConvexError("El efectivo contado no puede ser negativo.");
+  const expectedAmount = cashBalance(await sessionMovements(ctx, args.orgId, session._id));
+  const closingAmount = money.round(args.countedAmount ?? Math.max(expectedAmount, 0));
+  const difference = args.countedAmount === undefined ? undefined : money.sub(closingAmount, expectedAmount);
+  const userId = by ?? (await getAuthUserId(ctx));
+  const closedBy = userId ? (await ctx.db.get(userId))?.name : undefined;
+
+  // Faltante o sobrante: queda como movimiento, para que la caja cierre en cero y se vea en gastos o ingresos
+  if (difference) {
+    await ctx.db.insert("finance_transactions", {
+      orgId: args.orgId,
+      sessionId: session._id,
+      kind: "Ajuste",
+      flow: difference > 0 ? "Ingreso" : "Salida",
+      method: "Efectivo",
+      amount: Math.abs(difference),
+      description: difference > 0 ? "Sobrante de caja" : "Faltante de caja",
+      source: "Arqueo de caja",
+      sourceModule: "manual",
+      sourceId: String(session._id),
+      confirmedAt: now,
+      createdAt: now,
+      updatedAt: now,
+      status: "Confirmada",
+    });
+  }
+
+  // Registrar retiro del saldo final como egreso de efectivo
+  if (closingAmount > 0) {
+    await ctx.db.insert("finance_transactions", {
+      orgId: args.orgId,
+      sessionId: session._id,
+      kind: "Egreso",
+      flow: "Salida",
+      method: "Efectivo",
+      amount: closingAmount,
+      description: "Retiro de caja al cierre",
+      source: "Caja diaria",
+      sourceModule: "manual",
+      sourceId: String(session._id),
+      confirmedAt: now,
+      createdAt: now,
+      updatedAt: now,
+      status: "Confirmada",
+    });
+  }
+
+  // Antes de marcarla cerrada: la función busca el cierre anterior
+  const { collections, orphanIds } = await sessionCollections(ctx, session);
+  for (const id of orphanIds) await ctx.db.patch(id, { sessionId: session._id });
+
+  // Las listas van aparte: así el listado de cierres no las lee
+  await ctx.db.insert("cash_closing_details", {
+    orgId: args.orgId,
+    sessionId: session._id,
+    movements: await cashMovements(ctx, args.orgId, session._id),
+    collections,
+  });
+  await ctx.db.patch(session._id, {
+    totals: collectionTotals(collections),
+    closedAt: now,
+    closingAmount,
+    expectedAmount,
+    difference,
+    closedBy,
+    closingNotes: args.notes?.trim() || undefined,
+    status: "closed",
+  });
+  await logActivity(ctx, {
+    orgId: args.orgId, area: "caja", refId: String(session._id),
+    text: `Caja cerrada con ${money.format(closingAmount)}${difference ? ` (${difference > 0 ? "sobrante" : "faltante"} de ${money.format(Math.abs(difference))})` : ""}`,
+  }, by);
+  return session._id;
+}
 
 export const closeCashSession = mutation({
   args: {
@@ -866,86 +953,7 @@ export const closeCashSession = mutation({
   },
   handler: async (ctx, args) => {
     await requireManager(ctx, args.orgId, "Solo el propietario o un administrador puede cerrar la caja.");
-    const session = await ctx.db
-      .query("cash_sessions")
-      .withIndex("by_org_and_status", (q) => q.eq("orgId", args.orgId).eq("status", "open"))
-      .first();
-    if (!session) throw new ConvexError("No hay una caja abierta.");
-
-    const now = Date.now();
-    if (args.countedAmount !== undefined && !(args.countedAmount >= 0)) throw new ConvexError("El efectivo contado no puede ser negativo.");
-    const expectedAmount = cashBalance(await sessionMovements(ctx, args.orgId, session._id));
-    const closingAmount = money.round(args.countedAmount ?? Math.max(expectedAmount, 0));
-    const difference = args.countedAmount === undefined ? undefined : money.sub(closingAmount, expectedAmount);
-    const userId = await getAuthUserId(ctx);
-    const closedBy = userId ? (await ctx.db.get(userId))?.name : undefined;
-
-    // Faltante o sobrante: queda como movimiento, para que la caja cierre en cero y se vea en gastos o ingresos
-    if (difference) {
-      await ctx.db.insert("finance_transactions", {
-        orgId: args.orgId,
-        sessionId: session._id,
-        kind: "Ajuste",
-        flow: difference > 0 ? "Ingreso" : "Salida",
-        method: "Efectivo",
-        amount: Math.abs(difference),
-        description: difference > 0 ? "Sobrante de caja" : "Faltante de caja",
-        source: "Arqueo de caja",
-        sourceModule: "manual",
-        sourceId: String(session._id),
-        confirmedAt: now,
-        createdAt: now,
-        updatedAt: now,
-        status: "Confirmada",
-      });
-    }
-
-    // Registrar retiro del saldo final como egreso de efectivo
-    if (closingAmount > 0) {
-      await ctx.db.insert("finance_transactions", {
-        orgId: args.orgId,
-        sessionId: session._id,
-        kind: "Egreso",
-        flow: "Salida",
-        method: "Efectivo",
-        amount: closingAmount,
-        description: "Retiro de caja al cierre",
-        source: "Caja diaria",
-        sourceModule: "manual",
-        sourceId: String(session._id),
-        confirmedAt: now,
-        createdAt: now,
-        updatedAt: now,
-        status: "Confirmada",
-      });
-    }
-
-    // Antes de marcarla cerrada: la función busca el cierre anterior
-    const { collections, orphanIds } = await sessionCollections(ctx, session);
-    for (const id of orphanIds) await ctx.db.patch(id, { sessionId: session._id });
-
-    // Las listas van aparte: así el listado de cierres no las lee
-    await ctx.db.insert("cash_closing_details", {
-      orgId: args.orgId,
-      sessionId: session._id,
-      movements: await cashMovements(ctx, args.orgId, session._id),
-      collections,
-    });
-    await ctx.db.patch(session._id, {
-      totals: collectionTotals(collections),
-      closedAt: now,
-      closingAmount,
-      expectedAmount,
-      difference,
-      closedBy,
-      closingNotes: args.notes?.trim() || undefined,
-      status: "closed",
-    });
-    await logActivity(ctx, {
-      orgId: args.orgId, area: "caja", refId: String(session._id),
-      text: `Caja cerrada con ${money.format(closingAmount)}${difference ? ` (${difference > 0 ? "sobrante" : "faltante"} de ${money.format(Math.abs(difference))})` : ""}`,
-    });
-    return session._id;
+    return finishCashSession(ctx, args);
   },
 });
 

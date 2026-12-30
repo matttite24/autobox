@@ -31,15 +31,15 @@ import { limiter } from "./mcpLog";
 import { orderCode, peopleOf, totals, vehicleName } from "./mcpRead";
 import { insertVehicle, patchVehicle } from "./vehicles";
 import {
-  addOrderPayment, assignOrder, changeOrderItems, changeStatus, convertQuote, insertOrder, insertQuote,
+  assignOrder, changeOrderItems, changeStatus, convertQuote, insertOrder, insertQuote,
   setCheckedSymptoms, setInspection, setMileage, setSymptoms,
 } from "./work_orders";
 
-const who = { userId: v.id("users"), clientId: v.optional(v.string()) };
+export const who = { userId: v.id("users"), clientId: v.optional(v.string()) };
 /** Una petición idéntica dentro de este plazo es un reintento. */
 const RETRY_WINDOW = 10 * 60 * 1000;
 
-type Ctx = MutationCtx;
+export type Ctx = MutationCtx;
 type Result = Record<string, unknown> & { hecho: boolean };
 type Session = { orgId: Id<"organizations">; userId: Id<"users"> };
 
@@ -47,7 +47,7 @@ type Session = { orgId: Id<"organizations">; userId: Id<"users"> };
  * Envuelve cada escritura: taller y rol, límite, registro y, en las altas (`once`), que un reintento no duplique.
  * Si no llega a hacer nada (`hecho: false`, p. ej. hay uno parecido) no se anota.
  */
-async function write(
+export async function write(
   ctx: Ctx,
   who: { userId: Id<"users">; clientId?: string },
   tool: string,
@@ -85,7 +85,7 @@ async function write(
 }
 
 /** El documento del id, solo si es del taller conectado. */
-async function own<T extends Exclude<TableNames, "users" | "organizations">>(ctx: Ctx, table: T, id: string, orgId: Id<"organizations">, label: string) {
+export async function own<T extends Exclude<TableNames, "users" | "organizations">>(ctx: Ctx, table: T, id: string, orgId: Id<"organizations">, label: string) {
   const normalized = ctx.db.normalizeId(table, id);
   const doc = normalized ? await ctx.db.get(normalized) : null;
   if (!doc || (doc as { orgId?: Id<"organizations"> }).orgId !== orgId) throw new ConvexError(`${label} no existe en este taller.`);
@@ -93,7 +93,7 @@ async function own<T extends Exclude<TableNames, "users" | "organizations">>(ctx
 }
 
 const OWNER = { membership: { role: "owner" as const } };
-const text = (value: string | undefined) => value?.trim() || undefined;
+export const text = (value: string | undefined) => value?.trim() || undefined;
 const digits = (value: string | undefined) => value?.replace(/\D/g, "") || undefined;
 
 export const createClient = internalMutation({
@@ -324,7 +324,7 @@ export const createQuote = internalMutation({
 });
 
 /** La orden o cotización del taller, por id o por número (ORD-0012, COT-0003). */
-async function findOrder(ctx: Ctx, orgId: Id<"organizations">, ref: string) {
+export async function findOrder(ctx: Ctx, orgId: Id<"organizations">, ref: string) {
   const number = /^(?:ORD|COT)?[\s-]*0*(\d{1,7})$/i.exec(ref.trim())?.[1];
   if (!number) return own(ctx, "work_orders", ref, orgId, "La orden");
   const order = await ctx.db.query("work_orders").withIndex("by_org_number", (q) => q.eq("orgId", orgId).eq("number", Number(number))).first();
@@ -417,6 +417,8 @@ export const setStatus = internalMutation({
     ...who,
     order: v.string(),
     status: v.union(v.literal("Pendiente"), v.literal("En Progreso"), v.literal("Listo"), v.literal("Entregado"), v.literal("Completada")),
+    creditDue: v.optional(v.number()),
+    creditNote: v.optional(v.string()),
   },
   handler: async (ctx, { userId, clientId, ...data }) =>
     write(ctx, { userId, clientId }, "cambiar_estado_orden", {}, false, async (session) => {
@@ -424,7 +426,13 @@ export const setStatus = internalMutation({
       if (order.status === data.status) return { hecho: false, motivo: `La orden ya está en ${STATUS_NAMES[order.status]}.` };
       // Reabrir borra el crédito y cambia el cierre: se decide en la app
       if (order.status === "Completada") throw new ConvexError("La orden está completada: devuélvela al tablero desde la app.");
-      await changeStatus(ctx, order, { id: order._id, status: data.status }, session.userId);
+      // Dejar una deuda es cosa de dinero: pide el mismo permiso
+      if (data.creditDue !== undefined) {
+        if (data.status !== "Completada") throw new ConvexError("El crédito solo se indica al completar la orden.");
+        await assertMoneyOn(ctx, session.orgId);
+      }
+      const credit = data.creditDue === undefined ? undefined : { dueDate: data.creditDue, note: text(data.creditNote) };
+      await changeStatus(ctx, order, { id: order._id, status: data.status, credit }, session.userId);
       const took = !TAKES_STOCK.has(order.status) && TAKES_STOCK.has(data.status);
       const returned = TAKES_STOCK.has(order.status) && !TAKES_STOCK.has(data.status);
       const parts = (order.items ?? []).some((i) => i.inventoryId);
@@ -432,6 +440,7 @@ export const setStatus = internalMutation({
         hecho: true,
         ...(await orderAfter(ctx, session.orgId, order._id)),
         antes: STATUS_NAMES[order.status],
+        credito: data.creditDue === undefined ? undefined : `Vence el ${new Date(data.creditDue).toISOString().slice(0, 10)}`,
         stock: parts && took ? "Se descontaron los repuestos." : parts && returned ? "Se devolvieron los repuestos al almacén." : undefined,
       };
     }),
@@ -1042,14 +1051,14 @@ export const loadPurchase = internalMutation({
 
 // --- Dinero: cobros de órdenes y gastos. Se revisa primero y se registra solo con esa revisión ---
 
-async function assertMoneyOn(ctx: Ctx, orgId: Id<"organizations">) {
+export async function assertMoneyOn(ctx: Ctx, orgId: Id<"organizations">) {
   if (!(await settingsOf(ctx, orgId))?.money) {
     throw new ConvexError("Registrar dinero desde Claude está apagado. El propietario lo activa en Ajustes → Claude, en la app.");
   }
 }
 
 /** La caja abierta, para anotar efectivo. */
-async function openCash(ctx: Ctx, orgId: Id<"organizations">) {
+export async function openCash(ctx: Ctx, orgId: Id<"organizations">) {
   const session = await ctx.db.query("cash_sessions").withIndex("by_org_and_status", (q) => q.eq("orgId", orgId).eq("status", "open")).first();
   if (!session) throw new ConvexError("La caja está cerrada: ábrela en la app para registrar efectivo.");
   await assertCashCurrent(ctx, session._id);
@@ -1057,24 +1066,26 @@ async function openCash(ctx: Ctx, orgId: Id<"organizations">) {
 }
 
 /** Cuenta o red activa por nombre. Si hay una sola y no se dijo cuál, es esa. */
-function pick<T extends { name: string; alias?: string; bankName?: string }>(rows: T[], wanted: string | undefined) {
+export function pick<T extends { name: string; alias?: string; bankName?: string }>(rows: T[], wanted: string | undefined) {
   if (!wanted?.trim()) return rows.length === 1 ? rows[0] : undefined;
   const search = normalizeSearch(wanted);
   const found = rows.filter((r) => [r.name, r.alias, r.bankName].some((value) => value && normalizeSearch(value) === search));
   return found.length === 1 ? found[0] : undefined;
 }
 
-const activeBanks = async (ctx: Ctx, orgId: Id<"organizations">) =>
+export const activeBanks = async (ctx: Ctx, orgId: Id<"organizations">) =>
   (await ctx.db.query("banks").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect()).filter((b) => b.status === "Activo");
 
-async function saveReview(ctx: Ctx, who: { userId: Id<"users">; clientId?: string }, kind: "cobro" | "gasto", data: object) {
+type ReviewKind = "cobro" | "gasto" | "pago" | "cierre";
+
+export async function saveReview(ctx: Ctx, who: { userId: Id<"users">; clientId?: string }, kind: ReviewKind, data: object) {
   const code = crypto.randomUUID();
   await ctx.db.insert("mcpRequests", { userId: who.userId, clientId: who.clientId!, key: `${kind}:${code}`, result: JSON.stringify(data), at: Date.now() });
   return code;
 }
 
 /** La revisión guardada, si es de esta conexión y taller y no caducó. Sirve una sola vez. */
-async function takeReview<T extends { orgId: string }>(ctx: Ctx, who: { userId: Id<"users">; clientId?: string }, kind: "cobro" | "gasto", code: string, orgId: Id<"organizations">) {
+export async function takeReview<T extends { orgId: string }>(ctx: Ctx, who: { userId: Id<"users">; clientId?: string }, kind: ReviewKind, code: string, orgId: Id<"organizations">) {
   const row = await ctx.db
     .query("mcpRequests")
     .withIndex("by_connection_and_key", (q) => q.eq("userId", who.userId).eq("clientId", who.clientId!).eq("key", `${kind}:${code.trim()}`))
@@ -1087,97 +1098,10 @@ async function takeReview<T extends { orgId: string }>(ctx: Ctx, who: { userId: 
   return { ...saved, code: code.trim() };
 }
 
-const payMethod = v.union(v.literal("Efectivo"), v.literal("Tarjeta"), v.literal("Transferencia"));
-type Collection = {
-  orgId: Id<"organizations">;
-  orderId: Id<"work_orders">;
-  amount: number;
-  method: "Efectivo" | "Tarjeta" | "Transferencia";
-  bankId?: Id<"banks">;
-  networkId?: Id<"payment_networks">;
-  reference?: string;
-  balance: number;
-};
-
-async function orderBalance(ctx: Ctx, orgId: Id<"organizations">, order: Parameters<typeof totals>[0]) {
+export async function orderBalance(ctx: Ctx, orgId: Id<"organizations">, order: Parameters<typeof totals>[0]) {
   const settings = await ctx.db.query("organization_settings").withIndex("by_org", (q) => q.eq("orgId", orgId)).first();
   return totals(order, { orgId, name: "", settings });
 }
-
-export const reviewCollection = internalMutation({
-  args: { ...who, order: v.string(), amount: v.optional(v.number()), method: payMethod, account: v.optional(v.string()), network: v.optional(v.string()), reference: v.optional(v.string()) },
-  handler: async (ctx, { userId, clientId, ...data }) =>
-    write(ctx, { userId, clientId }, "revisar_cobro", {}, false, async ({ orgId }) => {
-      await assertMoneyOn(ctx, orgId);
-      const order = await findOrder(ctx, orgId, data.order);
-      const code = orderCode(order);
-      if (order.kind === "cotizacion") throw new ConvexError(`${code} es una cotización: conviértela en orden antes de cobrar.`);
-      if (order.status === "Cancelada") throw new ConvexError(`${code} está anulada: no admite cobros.`);
-      const { total, saldo } = await orderBalance(ctx, orgId, order);
-      if (money.compare(saldo, 0) <= 0) return { hecho: false, motivo: `${code} no tiene saldo pendiente.` };
-      const amount = money.round(data.amount ?? saldo);
-      if (!(amount > 0)) throw new ConvexError("El monto debe ser mayor a cero.");
-      if (money.compare(amount, saldo) > 0) throw new ConvexError(`El cobro (${money.format(amount)}) supera el saldo de ${code} (${money.format(saldo)}).`);
-
-      const review: Collection = { orgId, orderId: order._id, amount, method: data.method, balance: saldo };
-      let destino = "Caja del día";
-      if (data.method === "Efectivo") {
-        await openCash(ctx, orgId);
-      } else {
-        review.reference = text(data.reference);
-        if (!review.reference) return { hecho: false, motivo: "Pide el número de comprobante y repite." };
-        if (data.method === "Transferencia") {
-          const banks = await activeBanks(ctx, orgId);
-          const bank = pick(banks, data.account);
-          if (!bank) return { hecho: false, motivo: "Pregunta a qué cuenta llegó y repite con «cuenta».", cuentas: banks.map((b) => b.name) };
-          review.bankId = bank._id;
-          destino = bank.name;
-        } else {
-          const networks = (await ctx.db.query("payment_networks").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect()).filter((n) => n.status === "Activo");
-          const network = pick(networks, data.network);
-          if (!network) return { hecho: false, motivo: "Pregunta con qué red de tarjeta se cobró y repite con «red».", redes: networks.map((n) => n.name) };
-          review.networkId = network._id;
-          destino = `${network.name} (comisión ${network.commissionRate}%, neto ${money.format(money.sub(amount, money.percent(amount, network.commissionRate)))})`;
-        }
-      }
-      const client = await ctx.db.get(order.clientId);
-      return {
-        hecho: true,
-        aviso: "Todavía NO se ha registrado nada. Muestra esto a la persona y registra solo si lo confirma.",
-        revision: await saveReview(ctx, { userId, clientId }, "cobro", review),
-        orden: code,
-        cliente: client?.name,
-        estado: STATUS_NAMES[order.status],
-        total,
-        saldo,
-        cobro: amount,
-        saldoDespues: money.sub(saldo, amount),
-        metodo: data.method,
-        destino,
-        comprobante: review.reference,
-      };
-    }),
-});
-
-export const collect = internalMutation({
-  args: { ...who, review: v.string() },
-  handler: async (ctx, { userId, clientId, review }) =>
-    write(ctx, { userId, clientId }, "registrar_cobro", {}, false, async ({ orgId }) => {
-      await assertMoneyOn(ctx, orgId);
-      const saved = await takeReview<Collection>(ctx, { userId, clientId }, "cobro", review, orgId);
-      const order = await own(ctx, "work_orders", saved.orderId, orgId, "La orden");
-      const { saldo } = await orderBalance(ctx, orgId, order);
-      if (money.compare(saldo, saved.balance) !== 0) return { hecho: false, motivo: "El saldo cambió desde la revisión. Vuelve a usar revisar_cobro." };
-      if (saved.method === "Efectivo") await openCash(ctx, orgId);
-      await addOrderPayment(
-        ctx,
-        order,
-        { id: saved.code, amount: saved.amount, method: saved.method, bankId: saved.bankId, networkId: saved.networkId, reference: saved.reference, date: Date.now() },
-        userId,
-      );
-      return { hecho: true, id: order._id, orden: orderCode(order), cobrado: saved.amount, saldo: money.sub(saldo, saved.amount) };
-    }),
-});
 
 const expenseFields = {
   category: expenseCategory,

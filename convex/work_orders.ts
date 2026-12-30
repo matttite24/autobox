@@ -505,7 +505,7 @@ export async function changeStatus(ctx: MutationCtx, order: Doc<"work_orders">, 
       credit = {
         dueDate,
         grantedAt: current?.grantedAt ?? Date.now(),
-        grantedBy: current?.grantedBy ?? (await getAuthUserId(ctx)) ?? undefined,
+        grantedBy: current?.grantedBy ?? by ?? (await getAuthUserId(ctx)) ?? undefined,
         note: args.credit.note?.trim() || undefined,
       };
       creditLog = current

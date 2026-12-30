@@ -506,15 +506,16 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
     cambiar_estado_orden: tool({
       title: "Cambiar estado de una orden",
       description:
-        "Mueve una orden en el tablero. Al pasar a en_reparacion o después se descuentan los repuestos del almacén; al volver a recepcion se devuelven. «completada» exige que no tenga saldo. No anula ni reabre órdenes. Confirma antes con la persona.",
+        "Mueve una orden en el tablero. Para completarla con saldo (a crédito) indica credito_vence (aaaa-mm-dd), solo si la persona lo pide. Al pasar a en_reparacion o después se descuentan los repuestos del almacén; al volver a recepcion se devuelven. «completada» exige que no tenga saldo. No anula ni reabre órdenes. Confirma antes con la persona.",
       args: {
         orden: v.string(),
         estado: v.union(v.literal("recepcion"), v.literal("en_reparacion"), v.literal("terminado"), v.literal("entregado"), v.literal("completada")),
+        credito_vence: text, credito_nota: text,
       },
       ...change,
       handler: async (ctx, args, user): Promise<unknown> => {
         const status = ({ recepcion: "Pendiente", en_reparacion: "En Progreso", terminado: "Listo", entregado: "Entregado", completada: "Completada" } as const)[args.estado];
-        return ctx.runMutation(internal.mcpWrite.setStatus, { ...who(user), order: args.orden, status });
+        return ctx.runMutation(internal.mcpWrite.setStatus, { ...who(user), order: args.orden, status, creditDue: dayStart(args.credito_vence), creditNote: args.credito_nota });
       },
     }),
     corregir_linea: tool({
@@ -781,12 +782,12 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
     revisar_cobro: tool({
       title: "Revisar un cobro antes de registrarlo",
       description:
-        "Primer paso para cobrar una orden (ORD-0012). Sin monto, cobra todo el saldo. Transferencia necesita cuenta y comprobante; Tarjeta, red y comprobante; Efectivo, caja abierta. NO registra nada: muestra el resultado y espera la confirmación de la persona.",
+        "Primer paso para cobrar una orden (ORD-0012) o una venta (VTA-0003). Sin monto, cobra todo el saldo. Una venta pagada por completo queda completada. Transferencia necesita cuenta y comprobante; Tarjeta, red y comprobante; Efectivo, caja abierta. NO registra nada: muestra el resultado y espera la confirmación de la persona.",
       args: { documento: v.string(), metodo: v.union(v.literal("Efectivo"), v.literal("Tarjeta"), v.literal("Transferencia")), monto: number, cuenta: text, red: text, comprobante: text },
       ...create,
       handler: async (ctx, args, user): Promise<unknown> =>
-        ctx.runMutation(internal.mcpWrite.reviewCollection, {
-          ...who(user), order: args.documento, method: args.metodo, amount: args.monto, account: args.cuenta, network: args.red, reference: args.comprobante,
+        ctx.runMutation(internal.mcpMoney.reviewCollection, {
+          ...who(user), document: args.documento, method: args.metodo, amount: args.monto, account: args.cuenta, network: args.red, reference: args.comprobante,
         }),
     }),
     registrar_cobro: tool({
@@ -795,7 +796,7 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
         "Anota en Autobox el cobro ya revisado. Úsala solo después de que la persona vea la revisión y confirme en su mensaje; nunca en la misma respuesta que revisar_cobro. No cobra dinero real: registra que se recibió.",
       args: { revision: v.string() },
       ...change,
-      handler: async (ctx, args, user): Promise<unknown> => ctx.runMutation(internal.mcpWrite.collect, { ...who(user), review: args.revision }),
+      handler: async (ctx, args, user): Promise<unknown> => ctx.runMutation(internal.mcpMoney.collect, { ...who(user), review: args.revision }),
     }),
     revisar_gasto: tool({
       title: "Revisar un gasto antes de registrarlo",
@@ -821,6 +822,65 @@ export const mcp: McpServer<Id<"users">> = new McpServer(components.mcp, {
       args: { revision: v.string() },
       ...change,
       handler: async (ctx, args, user): Promise<unknown> => ctx.runMutation(internal.mcpWrite.addExpense, { ...who(user), review: args.revision }),
+    }),
+    crear_venta: tool({
+      title: "Vender en mostrador",
+      description:
+        "Crea una venta de repuestos o servicios sin orden de trabajo y descuenta el stock. cliente_id es opcional (sin él, Consumidor Final). precio es unitario sin IVA; sin él se usa el del catálogo. Después se cobra con revisar_cobro. No repitas la llamada si ya se creó.",
+      args: {
+        cliente_id: text,
+        lineas: v.array(v.object({ producto_id: text, servicio_id: text, descripcion: text, cantidad: v.number(), precio: number })),
+        repetir: v.optional(v.boolean()),
+      },
+      ...create,
+      handler: async (ctx, args, user): Promise<unknown> =>
+        ctx.runMutation(internal.mcpMoney.createSale, {
+          ...who(user),
+          clientRef: args.cliente_id,
+          lines: args.lineas.map((l) => ({ productId: l.producto_id, serviceId: l.servicio_id, description: l.descripcion, quantity: l.cantidad, price: l.precio })),
+          again: args.repetir,
+        }),
+    }),
+    revisar_pago: tool({
+      title: "Revisar un pago a proveedor antes de registrarlo",
+      description:
+        "Primer paso para pagar o abonar una compra (id o número de factura; búscala con ver_compras). Sin monto, paga todo el saldo. Efectivo sale de la caja; Transferencia y Cheque necesitan cuenta y número. NO registra nada: espera la confirmación.",
+      args: { compra: v.string(), metodo: v.union(v.literal("Efectivo"), v.literal("Transferencia"), v.literal("Cheque")), monto: number, cuenta: text, comprobante: text },
+      ...create,
+      handler: async (ctx, args, user): Promise<unknown> =>
+        ctx.runMutation(internal.mcpMoney.reviewSupplierPayment, {
+          ...who(user), purchase: args.compra, method: args.metodo, amount: args.monto, account: args.cuenta, reference: args.comprobante,
+        }),
+    }),
+    registrar_pago: tool({
+      title: "Registrar pago a proveedor",
+      description:
+        "Anota en Autobox el pago ya revisado. Úsala solo después de que la persona vea la revisión y confirme en su mensaje; nunca en la misma respuesta que revisar_pago. No transfiere dinero real.",
+      args: { revision: v.string() },
+      ...change,
+      handler: async (ctx, args, user): Promise<unknown> => ctx.runMutation(internal.mcpMoney.paySupplier, { ...who(user), review: args.revision }),
+    }),
+    abrir_caja: tool({
+      title: "Abrir la caja",
+      description: "Abre la caja del día con el efectivo inicial. Confirma el monto con la persona antes.",
+      args: { monto_inicial: v.number() },
+      ...change,
+      handler: async (ctx, args, user): Promise<unknown> => ctx.runMutation(internal.mcpMoney.openRegister, { ...who(user), amount: args.monto_inicial }),
+    }),
+    revisar_cierre: tool({
+      title: "Revisar el cierre de caja",
+      description:
+        "Primer paso para cerrar la caja. «contado» es el efectivo que la persona contó: pregúntalo, nunca lo supongas. Muestra lo esperado y la diferencia. NO cierra nada.",
+      args: { contado: v.number(), notas: text },
+      ...create,
+      handler: async (ctx, args, user): Promise<unknown> => ctx.runMutation(internal.mcpMoney.reviewClosing, { ...who(user), counted: args.contado, notes: args.notas }),
+    }),
+    cerrar_caja: tool({
+      title: "Cerrar la caja",
+      description: "Cierra la caja ya revisada. No se puede deshacer. Úsala solo tras la confirmación de la persona en su mensaje; nunca en la misma respuesta que revisar_cierre.",
+      args: { revision: v.string() },
+      ...change,
+      handler: async (ctx, args, user): Promise<unknown> => ctx.runMutation(internal.mcpMoney.closeRegister, { ...who(user), review: args.revision }),
     }),
   },
 });

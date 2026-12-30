@@ -74,6 +74,7 @@ import type * as maintenance from "../maintenance.js";
 import type * as mcp from "../mcp.js";
 import type * as mcpAccess from "../mcpAccess.js";
 import type * as mcpLog from "../mcpLog.js";
+import type * as mcpMoney from "../mcpMoney.js";
 import type * as mcpRead from "../mcpRead.js";
 import type * as mcpReadMore from "../mcpReadMore.js";
 import type * as mcpWrite from "../mcpWrite.js";
@@ -168,6 +169,7 @@ declare const fullApi: ApiFromModules<{
   mcp: typeof mcp;
   mcpAccess: typeof mcpAccess;
   mcpLog: typeof mcpLog;
+  mcpMoney: typeof mcpMoney;
   mcpRead: typeof mcpRead;
   mcpReadMore: typeof mcpReadMore;
   mcpWrite: typeof mcpWrite;

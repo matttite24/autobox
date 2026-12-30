@@ -2,7 +2,7 @@
  * Lo que puede hacer el asistente, contado a la persona. Alimenta la guía de Ajustes → Claude y el registro de
  * consultas. Al añadir o cambiar una herramienta en `mcp.ts`: actualizarla aquí y subir `MCP_VERSION`.
  */
-export const MCP_VERSION = "0.9.0";
+export const MCP_VERSION = "0.10.0";
 export const MCP_UPDATED = "31/12/2026";
 
 type Tool = { name: string; can: string; example: string; log: string };
@@ -34,8 +34,14 @@ export const MCP_GUIDE: { group: string; tools: Tool[] }[] = [
     ],
   },
   {
-    group: "Cobros y gastos (si lo activas)",
+    group: "Dinero y ventas (el dinero, si lo activas)",
     tools: [
+      { name: "crear_venta", can: "Vender en mostrador", example: "Vende 2 filtros a Ana", log: "Creó una venta" },
+      { name: "revisar_pago", can: "Ver un pago a proveedor antes de registrarlo", example: "Abona 100 a la factura 001-002", log: "Revisó un pago" },
+      { name: "registrar_pago", can: "Anotarlo cuando lo confirmes", example: "Sí, regístralo", log: "Registró un pago" },
+      { name: "abrir_caja", can: "Abrir la caja del día", example: "Abre la caja con 50", log: "Abrió la caja" },
+      { name: "revisar_cierre", can: "Comparar lo contado con lo esperado", example: "Cierra la caja, conté 180", log: "Revisó un cierre" },
+      { name: "cerrar_caja", can: "Cerrarla cuando lo confirmes", example: "Sí, ciérrala", log: "Cerró la caja" },
       { name: "revisar_cobro", can: "Ver cómo quedaría un cobro, sin registrarlo", example: "Cobra 50 en efectivo de la ORD-0012", log: "Revisó un cobro" },
       { name: "registrar_cobro", can: "Anotarlo cuando lo confirmes", example: "Sí, regístralo", log: "Registró un cobro" },
       { name: "revisar_gasto", can: "Ver un gasto antes de registrarlo", example: "Gasté 8 en transporte", log: "Revisó un gasto" },
