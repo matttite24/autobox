@@ -119,7 +119,7 @@ export default function ServiciosPage() {
       >
       </AppHeader>
 
-      <main data-tour="lista" className="flex-1 min-w-0 flex flex-col overflow-hidden">
+      <main data-tour="lista" className="@container flex-1 min-w-0 flex flex-col overflow-hidden">
         <div className={cn("flex-1 overflow-y-auto pb-6", view === "cards" && "pt-4")}>
           {view === "cards" ? (
             <div className="grid grid-cols-1 gap-4 px-6 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
@@ -155,8 +155,8 @@ export default function ServiciosPage() {
                   <TableHead>Servicio</TableHead>
                   <TableHead className="hidden sm:table-cell">Cobro</TableHead>
                   <TableHead className="text-right">Venta</TableHead>
-                  <TableHead className="hidden text-right md:table-cell">Costo</TableHead>
-                  <TableHead className="hidden text-right md:table-cell">Margen</TableHead>
+                  <TableHead className="hidden text-right @2xl:table-cell">Costo</TableHead>
+                  <TableHead className="hidden text-right @2xl:table-cell">Margen</TableHead>
                   <TableHead className="w-24"><span className="sr-only">Acciones</span></TableHead>
                 </TableRow>
               </TableHeader>
@@ -173,20 +173,20 @@ export default function ServiciosPage() {
                     const marginPct = service.costPrice > 0 ? Math.round((margin / service.costPrice) * 100) : null;
                     return (
                       <TableRow key={service._id} className="cursor-pointer hover:bg-muted/50">
-                        <TableCell>
+                        <TableCell className="min-w-40 whitespace-normal break-words leading-snug">
                           <div className="flex min-w-0 flex-col">
                             {/* El botón se estira sobre la fila: toda la fila abre la edición y es operable con teclado */}
                             <button
                               type="button"
                               onClick={() => setEditing(service)}
                               aria-haspopup="dialog"
-                              className="flex w-fit items-center gap-2 rounded-sm text-left font-medium outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/50"
+                              className="flex w-fit max-w-full flex-wrap items-center gap-2 rounded-sm text-left font-medium outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/50"
                             >
                               {service.name}
                               {service.status === "Inactivo" && <Badge variant="secondary" size="sm">Inactivo</Badge>}
                             </button>
                             {service.description && (
-                              <span className="max-w-xs truncate text-xs text-muted-foreground">{service.description}</span>
+                              <span className="line-clamp-2 text-xs text-muted-foreground">{service.description}</span>
                             )}
                           </div>
                         </TableCell>
@@ -194,8 +194,8 @@ export default function ServiciosPage() {
                           {service.billingType === "unit" ? "Por unidad" : "Por hora"}
                         </TableCell>
                         <TableCell className="text-right font-semibold tabular-nums">{money.format(service.salePrice)}</TableCell>
-                        <TableCell className="hidden text-right tabular-nums text-muted-foreground md:table-cell">{money.format(service.costPrice)}</TableCell>
-                        <TableCell className={`hidden text-right tabular-nums md:table-cell ${margin < 0 ? "text-warning-foreground" : "text-muted-foreground"}`}>
+                        <TableCell className="hidden text-right tabular-nums text-muted-foreground @2xl:table-cell">{money.format(service.costPrice)}</TableCell>
+                        <TableCell className={`hidden text-right tabular-nums @2xl:table-cell ${margin < 0 ? "text-warning-foreground" : "text-muted-foreground"}`}>
                           {money.format(margin)}
                           {marginPct !== null && <span className="ml-1 text-xs">({marginPct}%)</span>}
                         </TableCell>

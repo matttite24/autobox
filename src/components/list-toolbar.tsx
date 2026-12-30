@@ -18,6 +18,8 @@ export type ChipOption<T extends string> = {
   /** Punto de color con significado (clase de fondo del token). */
   dot?: string;
   icon?: ComponentType<{ className?: string }>;
+  /** Color del icono mientras la opción no está activa (clase de texto del token). */
+  iconClass?: string;
 };
 
 type ChipsProps<T extends string> = {
@@ -77,7 +79,7 @@ export function FilterChips<T extends string>(props: ChipsProps<T>) {
             )}
           >
             {option.dot && <span className={cn("size-1.5 shrink-0 rounded-full", on ? "bg-background" : option.dot)} aria-hidden="true" />}
-            {option.icon && <option.icon className="size-3.5 shrink-0" aria-hidden="true" />}
+            {option.icon && <option.icon className={cn("size-3.5 shrink-0", !on && option.iconClass)} aria-hidden="true" />}
             {option.label}
             {option.count !== undefined && option.count > 0 && (
               <span className={cn("text-xs tabular-nums", on ? "text-background/70" : "text-muted-foreground")}>{option.count}</span>

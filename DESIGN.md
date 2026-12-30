@@ -71,6 +71,9 @@ y `DrawerFooter` con «Cancelar» (`outline`) y la acción. Referencia: `gastos/
 
 - Tabla dentro de `rounded-xl border bg-card`; montos a la derecha con `tabular-nums`.
 - En el teléfono: `MobileList`/`MobileCard`, u ocultar columnas y resumirlas bajo el texto principal.
+- Sin scroll horizontal: los textos largos (cliente, vehículo, estado) pasan a otra línea (`whitespace-normal break-words leading-snug`,
+  porque `TableCell` no parte texto). Si aún no caben, las columnas secundarias se ocultan según el ancho del contenido
+  (`@container`, no `md:`: el menú lateral resta espacio). Referencia: `ordenes/order-history-list.tsx`.
 - Estado vacío: una frase que diga qué hacer. Cargando: `Skeleton`, no «Cargando…» suelto en páginas.
 - Filtro activo: tiene que notarse. Chips con relleno sólido; en tarjetas seleccionables, relleno y check.
 - Rango de fechas: junto al texto del rango, botón «Filtrar fechas».

@@ -57,7 +57,7 @@ export default function ConciliacionPage() {
                     <TableCell className="font-medium">
                       <button type="button" className="text-left">{monthLabel(row.year, row.month)}</button>
                     </TableCell>
-                    <TableCell>{row.bankName}</TableCell>
+                    <TableCell className="min-w-32 whitespace-normal break-words leading-snug">{row.bankName}</TableCell>
                     <TableCell className="text-right tabular-nums">{money.format(row.closingBalance)}</TableCell>
                     <TableCell className="text-right tabular-nums">{money.format(row.difference)}</TableCell>
                     <TableCell className="text-right">

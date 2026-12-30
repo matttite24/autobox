@@ -121,7 +121,7 @@ export default function CierrePage() {
                           <TableRow key={c.id}>
                             <TableCell className="text-muted-foreground tabular-nums">{hour(c.at)}</TableCell>
                             <TableCell className="whitespace-normal">{c.description}</TableCell>
-                            <TableCell className="hidden sm:table-cell">{c.target ?? c.method}</TableCell>
+                            <TableCell className="hidden whitespace-normal break-words leading-snug sm:table-cell">{c.target ?? c.method}</TableCell>
                             <TableCell className="text-right font-medium tabular-nums">{money.format(c.amount)}</TableCell>
                           </TableRow>
                         ))}

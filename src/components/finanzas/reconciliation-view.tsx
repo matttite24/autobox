@@ -143,7 +143,7 @@ export function ReconciliationView({ id, onBack }: { id: Id<"bank_reconciliation
                   {formatDay(item.confirmedAt)}
                   {item.confirmedAt < data.from && <span className="block text-xs text-muted-foreground">mes anterior</span>}
                 </TableCell>
-                <TableCell>
+                <TableCell className="min-w-32 whitespace-normal break-words leading-snug">
                   <span className="block">{item.description || item.kind}</span>
                   <span className="block text-xs text-muted-foreground">{item.kind} · {item.source}</span>
                 </TableCell>

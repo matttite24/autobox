@@ -66,10 +66,10 @@ const payTone = (row: PurchaseRow) => (row.payState === "Pagada" ? "success" : r
 /** Dónde está la compra: borrador, cargada o anulada. */
 const statusLabel = (row: PurchaseRow) => (row.purchase.status === "Recibida" ? "Cargada" : row.purchase.status === "Cancelada" ? "Anulada" : "Borrador");
 
-function SortHead({ label, k, sort, onSort, align }: { label: string; k: SortKey; sort: Sort; onSort: (key: SortKey) => void; align?: "right" }) {
+function SortHead({ label, k, sort, onSort, align, className }: { label: string; k: SortKey; sort: Sort; onSort: (key: SortKey) => void; align?: "right"; className?: string }) {
   const active = sort.key === k;
   return (
-    <TableHead className={align === "right" ? "text-right" : undefined} aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
+    <TableHead className={cn(align === "right" && "text-right", className)} aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
       <button
         type="button"
         onClick={() => onSort(k)}
@@ -215,7 +215,7 @@ export default function ComprasPage() {
         }
       />
 
-      <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <main className="@container flex min-w-0 flex-1 flex-col overflow-hidden">
         <div className="flex-1 overflow-y-auto">
           {/* Resumen que también filtra: pulsar una tarjeta lleva a las compras que la componen */}
           <div data-tour="compra-resumen" className="grid grid-cols-2 gap-3 px-4 pt-4 sm:px-6 lg:grid-cols-4">
@@ -262,10 +262,10 @@ export default function ComprasPage() {
                       <TableRow>
                         <TableHead>Documento</TableHead>
                         <TableHead>Proveedor</TableHead>
-                        <SortHead label="Fecha" k="fecha" sort={sort} onSort={cycleSort} />
-                        <TableHead>Estado</TableHead>
+                        <SortHead className="hidden @4xl:table-cell" label="Fecha" k="fecha" sort={sort} onSort={cycleSort} />
+                        <TableHead className="hidden @3xl:table-cell">Estado</TableHead>
                         <TableHead>Pago</TableHead>
-                        <SortHead label="Vence" k="vence" sort={sort} onSort={cycleSort} />
+                        <SortHead className="hidden @5xl:table-cell" label="Vence" k="vence" sort={sort} onSort={cycleSort} />
                         <SortHead label="Total" k="total" sort={sort} onSort={cycleSort} align="right" />
                         <SortHead label="Saldo" k="saldo" sort={sort} onSort={cycleSort} align="right" />
                       </TableRow>
@@ -281,19 +281,32 @@ export default function ComprasPage() {
                           const canceled = purchase.status === "Cancelada";
                           return (
                             <TableRow key={purchase._id} className={cn("relative cursor-pointer hover:bg-muted/50", canceled && "text-muted-foreground")}>
-                              <TableCell className="font-medium">
+                              <TableCell className="whitespace-normal break-words leading-snug font-medium">
                                 {/* El enlace se estira sobre la fila: toda la fila abre la compra y es operable con teclado */}
                                 <Link href={`/compras/${purchase._id}`} className="rounded-sm outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/50">
                                   {documentLabel(purchase.documentType, purchase.number)}
                                 </Link>
+                                <span className="block text-xs font-normal text-muted-foreground @4xl:hidden">{shortDate(purchase.issueDate)}</span>
                               </TableCell>
-                              <TableCell className="max-w-48 truncate" title={purchase.supplierName}>{purchase.supplierName}</TableCell>
-                              <TableCell className="text-muted-foreground">{shortDate(purchase.issueDate)}</TableCell>
-                              <TableCell>
+                              <TableCell className="min-w-32 whitespace-normal break-words leading-snug">
+                                {purchase.supplierName}
+                                <span className="mt-1 block @3xl:hidden">
+                                  <StateDot tone={purchase.status === "Recibida" ? "success" : canceled ? "destructive" : "muted"}>{statusLabel(row)}</StateDot>
+                                </span>
+                              </TableCell>
+                              <TableCell className="hidden text-muted-foreground @4xl:table-cell">{shortDate(purchase.issueDate)}</TableCell>
+                              <TableCell className="hidden whitespace-normal break-words leading-snug @3xl:table-cell">
                                 <StateDot tone={purchase.status === "Recibida" ? "success" : canceled ? "destructive" : "muted"}>{statusLabel(row)}</StateDot>
                               </TableCell>
-                              <TableCell>{row.payState ? <StateDot tone={payTone(row)}>{row.payState}</StateDot> : <span className="text-muted-foreground">—</span>}</TableCell>
-                              <TableCell className="whitespace-nowrap">
+                              <TableCell className="whitespace-normal break-words leading-snug">
+                                {row.payState ? <StateDot tone={payTone(row)}>{row.payState}</StateDot> : <span className="text-muted-foreground">—</span>}
+                                {row.dueDate !== undefined && (
+                                  <span className={cn("block text-xs @5xl:hidden", row.overdue ? "font-medium text-destructive-foreground" : row.dueSoon ? "text-warning-foreground" : "text-muted-foreground")}>
+                                    Vence {shortDate(row.dueDate)}
+                                  </span>
+                                )}
+                              </TableCell>
+                              <TableCell className="hidden whitespace-nowrap @5xl:table-cell">
                                 {row.dueDate !== undefined ? (
                                   <span className={cn("text-sm", row.overdue ? "font-medium text-destructive-foreground" : row.dueSoon ? "text-warning-foreground" : "")}>
                                     {shortDate(row.dueDate)}

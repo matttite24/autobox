@@ -154,7 +154,7 @@ export function LegacyOrderList({ origin }: { origin: ReactNode }) {
         view={orgId ? <ImportLegacyDialog orgId={orgId} hasOrders={Boolean(summary?.length)} /> : null}
       />
 
-      <main data-tour="lista" className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <main data-tour="lista" className="@container flex min-w-0 flex-1 flex-col overflow-hidden">
         <div className="flex-1 overflow-auto">
           <MobileList
             loading={visible === undefined}
@@ -193,8 +193,10 @@ export function LegacyOrderList({ origin }: { origin: ReactNode }) {
           <Table>
             <TableHeader className="[&_th]:bg-muted/72 [&_th:first-child]:pl-6 [&_th:last-child]:pr-6">
               <TableRow>
-                {["Orden #", "Fecha", "Cliente"].map((label) => <TableHead key={label} className="h-9 text-xs font-semibold text-foreground/80">{label}</TableHead>)}
-                <TableHead className="hidden h-9 text-xs font-semibold text-foreground/80 md:table-cell">{assetConfig.assetLabel}</TableHead>
+                <TableHead className="h-9 text-xs font-semibold text-foreground/80">Orden #</TableHead>
+                <TableHead className="hidden h-9 text-xs font-semibold text-foreground/80 @2xl:table-cell">Fecha</TableHead>
+                <TableHead className="h-9 text-xs font-semibold text-foreground/80">Cliente</TableHead>
+                <TableHead className="hidden h-9 text-xs font-semibold text-foreground/80 @4xl:table-cell">{assetConfig.assetLabel}</TableHead>
                 <TableHead className="h-9 text-xs font-semibold text-foreground/80">Estado</TableHead>
                 <TableHead className="h-9 text-right text-xs font-semibold text-foreground/80">Total</TableHead>
                 <TableHead className="hidden h-9 text-right text-xs font-semibold text-foreground/80 sm:table-cell">Saldo</TableHead>
@@ -223,11 +225,15 @@ export function LegacyOrderList({ origin }: { origin: ReactNode }) {
                         <button type="button" onClick={() => setOpenId(order._id)} aria-haspopup="dialog" className="rounded-sm outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/50">
                           {order.number}
                         </button>
+                        <span className="mt-1 block text-xs font-normal text-muted-foreground @2xl:hidden">{format(order.date, "d MMM yy", { locale: es })}</span>
                       </TableCell>
-                      <TableCell className="whitespace-nowrap text-muted-foreground">{format(order.date, "d MMM, yyyy", { locale: es })}</TableCell>
-                      <TableCell>{order.customerName || "Sin cliente"}</TableCell>
-                      <TableCell className="hidden text-muted-foreground md:table-cell">{[order.vehicleName, order.plate].filter(Boolean).join(" · ")}</TableCell>
-                      <TableCell>
+                      <TableCell className="hidden text-muted-foreground @2xl:table-cell">{format(order.date, "d MMM, yyyy", { locale: es })}</TableCell>
+                      <TableCell className="min-w-32 whitespace-normal break-words leading-snug">
+                        {order.customerName || "Sin cliente"}
+                        <span className="block text-xs text-muted-foreground @4xl:hidden">{[order.vehicleName, order.plate].filter(Boolean).join(" · ")}</span>
+                      </TableCell>
+                      <TableCell className="hidden whitespace-normal leading-snug text-muted-foreground @4xl:table-cell">{[order.vehicleName, order.plate].filter(Boolean).join(" · ")}</TableCell>
+                      <TableCell className="whitespace-normal leading-snug">
                         <span className="inline-flex items-center gap-2 text-sm">
                           <span className={`size-1.5 shrink-0 rounded-full ${order.closed ? "bg-success" : "bg-warning"}`} aria-hidden="true" />
                           {order.replacedBy !== undefined ? `Pasó a #${order.replacedBy}` : order.status}

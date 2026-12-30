@@ -156,7 +156,7 @@ export default function VentasPage() {
         />
       </AppHeader>
 
-      <main data-tour="lista" className="flex-1 min-w-0 flex flex-col overflow-hidden">
+      <main data-tour="lista" className="@container flex-1 min-w-0 flex flex-col overflow-hidden">
         <div className="flex-1 overflow-y-auto pb-6">
           <MobileList
             loading={rows === undefined}
@@ -199,10 +199,10 @@ export default function VentasPage() {
               <TableHeader className="[&_th]:bg-muted/72 [&_th]:font-semibold [&_th]:text-foreground/80 [&_th:first-child]:pl-6 [&_th:last-child]:pr-6">
                 <TableRow>
                   <TableHead className="w-[110px]">Venta</TableHead>
-                  <TableHead>Fecha</TableHead>
+                  <TableHead className="hidden @2xl:table-cell">Fecha</TableHead>
                   <TableHead>Cliente</TableHead>
                   <TableHead>Estado</TableHead>
-                  <TableHead>Factura</TableHead>
+                  <TableHead className="hidden @3xl:table-cell">Factura</TableHead>
                   <TableHead className="text-right">Total</TableHead>
                   <TableHead className="hidden text-right sm:table-cell">Saldo</TableHead>
                 </TableRow>
@@ -230,12 +230,13 @@ export default function VentasPage() {
                           >
                             {docLabel("VTA", sale.number)}
                           </button>
+                          <span className="mt-1 block text-xs font-normal text-muted-foreground @2xl:hidden">{format(new Date(sale._creationTime), "d MMM yy", { locale: es })}</span>
                         </TableCell>
-                        <TableCell className="text-muted-foreground">
+                        <TableCell className="hidden text-muted-foreground @2xl:table-cell">
                           {format(new Date(sale._creationTime), "d MMM, yyyy", { locale: es })}
                         </TableCell>
-                        <TableCell>{sale.clientName || "Sin cliente"}</TableCell>
-                        <TableCell>
+                        <TableCell className="min-w-32 whitespace-normal break-words leading-snug">{sale.clientName || "Sin cliente"}</TableCell>
+                        <TableCell className="whitespace-normal break-words leading-snug">
                           {/* Estado como punto de color y texto: en una lista larga una pastilla por fila domina más que el dato */}
                           <span className={`inline-flex items-center gap-2 text-sm ${sale.status === "Cancelada" ? "text-muted-foreground" : ""}`}>
                             <span
@@ -244,8 +245,11 @@ export default function VentasPage() {
                             />
                             {sale.status === "Cancelada" ? "Anulada" : sale.status}
                           </span>
+                          {(sale.status === "Completada" || sale.facturacionStatus === "enviada" || sale.facturacionStatus === "enviando") && (
+                            <span className="mt-1 block @3xl:hidden"><InvoiceStatus doc={sale} test={tests.get(sale._id)} /></span>
+                          )}
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="hidden whitespace-normal break-words leading-snug @3xl:table-cell">
                           <InvoiceStatus doc={sale} test={tests.get(sale._id)} />
                         </TableCell>
                         <TableCell className="text-right font-medium tabular-nums">{money.format(total)}</TableCell>

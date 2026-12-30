@@ -12,7 +12,7 @@ import { OrderDetailsDrawer } from "@/components/ordenes/order-details-drawer";
 import { CotizacionDetailsDrawer } from "@/components/ordenes/cotizacion-details-drawer";
 import { type Doc, type Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
-import { CalendarIcon, CloseIcon, FilePenIcon, PlusIcon, ClipboardListIcon } from "@/components/icons";
+import { CalendarIcon, CloseIcon, FilePenIcon, PlusIcon, ClipboardListIcon, CheckCircleIcon, ReceiptIcon, CreditCardIcon } from "@/components/icons";
 import { useAssetConfig } from "@/hooks/use-asset-config";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
@@ -69,11 +69,11 @@ function StatusLabel({ status, label }: { status: string; label?: string }) {
 type StatusFilter = "Todas" | "Completada" | "SinFacturar" | "Credito" | "Cancelada";
 
 const STATUS_OPTIONS: ChipOption<StatusFilter>[] = [
-  { value: "Todas", label: "Todas" },
-  { value: "Completada", label: "Completadas", dot: "bg-success" },
-  { value: "SinFacturar", label: "Sin facturar", dot: "bg-muted-foreground" },
-  { value: "Credito", label: "A crédito", dot: "bg-warning" },
-  { value: "Cancelada", label: "Canceladas", dot: "bg-destructive" },
+  { value: "Todas", label: "Todas", icon: ClipboardListIcon },
+  { value: "Completada", label: "Completadas", icon: CheckCircleIcon, iconClass: "text-success-foreground" },
+  { value: "SinFacturar", label: "Sin facturar", icon: ReceiptIcon },
+  { value: "Credito", label: "A crédito", icon: CreditCardIcon, iconClass: "text-warning-foreground" },
+  { value: "Cancelada", label: "Canceladas", icon: CloseIcon, iconClass: "text-destructive-foreground" },
 ];
 
 export type HistoryView = "historial" | "cotizaciones";
@@ -213,7 +213,7 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
         <OrdenForm open={newCotizacionOpen} onOpenChange={setNewCotizacionOpen} kind="cotizacion" />
       </AppHeader>
 
-      <main data-tour="lista" className="flex-1 min-w-0 flex flex-col overflow-hidden">
+      <main data-tour="lista" className="@container flex-1 min-w-0 flex flex-col overflow-hidden">
 
         <div className="flex-1 overflow-y-auto">
           <MobileList
@@ -267,11 +267,11 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
               <TableHeader className="[&_th]:bg-muted/72 [&_th:first-child]:pl-6 [&_th:last-child]:pr-6">
                 <TableRow>
                   <TableHead className="w-[110px] h-9 text-xs font-semibold text-foreground/80">{activeTab === "cotizaciones" ? "Cotización #" : "Orden #"}</TableHead>
-                  <TableHead className="h-9 text-xs font-semibold text-foreground/80">{activeTab === "cotizaciones" ? "Creada" : "Cierre"}</TableHead>
+                  <TableHead className="hidden @2xl:table-cell h-9 text-xs font-semibold text-foreground/80">{activeTab === "cotizaciones" ? "Creada" : "Cierre"}</TableHead>
                   <TableHead className="h-9 text-xs font-semibold text-foreground/80">Cliente</TableHead>
-                  <TableHead className="hidden md:table-cell h-9 text-xs font-semibold text-foreground/80">{assetConfig.assetLabel}</TableHead>
+                  <TableHead className="hidden @4xl:table-cell h-9 text-xs font-semibold text-foreground/80">{assetConfig.assetLabel}</TableHead>
                   <TableHead className="h-9 text-xs font-semibold text-foreground/80">Estado</TableHead>
-                  {activeTab === "historial" && <TableHead className="h-9 text-xs font-semibold text-foreground/80">Factura</TableHead>}
+                  {activeTab === "historial" && <TableHead className="hidden @3xl:table-cell h-9 text-xs font-semibold text-foreground/80">Factura</TableHead>}
                   <TableHead className="text-right h-9 text-xs font-semibold text-foreground/80">Total</TableHead>
                   {activeTab === "historial" && <TableHead className="hidden text-right sm:table-cell h-9 text-xs font-semibold text-foreground/80">Saldo</TableHead>}
                 </TableRow>
@@ -334,18 +334,27 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
                           >
                             {docNum}
                           </button>
+                          <span className="mt-1 block text-xs font-normal text-muted-foreground @2xl:hidden">
+                            {format(new Date(docDate(order)), "d MMM yy", { locale: es })}
+                          </span>
                         </TableCell>
-                        <TableCell className="text-muted-foreground">
+                        <TableCell className="hidden text-muted-foreground @2xl:table-cell">
                           {format(new Date(docDate(order)), "d MMM, yyyy", { locale: es })}
                         </TableCell>
-                        <TableCell>{view.clientName || "Sin cliente"}</TableCell>
-                        <TableCell className="hidden text-muted-foreground md:table-cell">{vehicleLabel}</TableCell>
-                        <TableCell>
+                        <TableCell className="min-w-32 whitespace-normal break-words leading-snug">
+                          {view.clientName || "Sin cliente"}
+                          <span className="block text-xs text-muted-foreground @4xl:hidden">{vehicleLabel}</span>
+                        </TableCell>
+                        <TableCell className="hidden whitespace-normal leading-snug text-muted-foreground @4xl:table-cell">{vehicleLabel}</TableCell>
+                        <TableCell className="whitespace-normal leading-snug">
                           {isCot ? <StatusLabel status="Pendiente" label="Cotización" /> : <StatusLabel status={order.status} />}
                           {order.credit && balance > 0 && order.status === "Completada" && <CreditLabel credit={order.credit} className="block" />}
+                          {activeTab === "historial" && (order.status === "Completada" || order.facturacionStatus === "enviada" || order.facturacionStatus === "enviando") && (
+                            <span className="mt-1 block @3xl:hidden"><InvoiceStatus doc={order} test={tests.get(order._id)} /></span>
+                          )}
                         </TableCell>
                         {activeTab === "historial" && (
-                          <TableCell>
+                          <TableCell className="hidden whitespace-normal leading-snug @3xl:table-cell">
                             <InvoiceStatus doc={order} test={tests.get(order._id)} />
                           </TableCell>
                         )}

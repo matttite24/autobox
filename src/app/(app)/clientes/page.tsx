@@ -105,7 +105,7 @@ export default function ClientesPage() {
       >
         <ClienteForm open={newFormOpen} onOpenChange={setNewFormOpen} />
       </AppHeader>
-      <main data-tour="lista" className="flex-1 flex flex-col overflow-hidden min-w-0">
+      <main data-tour="lista" className="@container flex-1 flex flex-col overflow-hidden min-w-0">
         <div className="flex-1 overflow-auto">
           <MobileList
             loading={clients === undefined}
@@ -136,9 +136,9 @@ export default function ClientesPage() {
             <TableRow>
               <TableHead>Nombre</TableHead>
               <TableHead>Tipo</TableHead>
-              <TableHead className="hidden md:table-cell">Correo</TableHead>
-              <TableHead className="hidden sm:table-cell">Teléfono</TableHead>
-              <TableHead className="hidden lg:table-cell">Empresa</TableHead>
+              <TableHead className="hidden @3xl:table-cell">Correo</TableHead>
+              <TableHead className="hidden @2xl:table-cell">Teléfono</TableHead>
+              <TableHead className="hidden @5xl:table-cell">Empresa</TableHead>
               <TableHead className="w-[60px]"><span className="sr-only">Acciones</span></TableHead>
             </TableRow>
           </TableHeader>
@@ -148,9 +148,9 @@ export default function ClientesPage() {
                 <TableRow key={i}>
                   <TableCell><Skeleton className="h-4 w-32" /></TableCell>
                   <TableCell><Skeleton className="h-4 w-20" /></TableCell>
-                  <TableCell className="hidden md:table-cell"><Skeleton className="h-4 w-40" /></TableCell>
-                  <TableCell className="hidden sm:table-cell"><Skeleton className="h-4 w-24" /></TableCell>
-                  <TableCell className="hidden lg:table-cell"><Skeleton className="h-4 w-32" /></TableCell>
+                  <TableCell className="hidden @3xl:table-cell"><Skeleton className="h-4 w-40" /></TableCell>
+                  <TableCell className="hidden @2xl:table-cell"><Skeleton className="h-4 w-24" /></TableCell>
+                  <TableCell className="hidden @5xl:table-cell"><Skeleton className="h-4 w-32" /></TableCell>
                   <TableCell><div className="flex justify-end"><Skeleton className="h-8 w-8 rounded-md" /></div></TableCell>
                 </TableRow>
               ))
@@ -179,7 +179,7 @@ export default function ClientesPage() {
                   key={client._id}
                   className="cursor-pointer hover:bg-muted/50 transition-colors"
                 >
-                  <TableCell className="font-medium">
+                  <TableCell className="min-w-32 whitespace-normal break-words leading-snug font-medium">
                     {/* El botón se estira sobre la fila: toda la fila abre el perfil y es operable con teclado */}
                     <button
                       type="button"
@@ -189,6 +189,9 @@ export default function ClientesPage() {
                     >
                       {client.name}
                     </button>
+                    {client.phone && <span className="block text-xs font-normal tabular-nums text-muted-foreground @2xl:hidden">{client.phone}</span>}
+                    {client.email && <span className="block text-xs font-normal wrap-anywhere text-muted-foreground @3xl:hidden">{client.email}</span>}
+                    {client.company && <span className="block text-xs font-normal text-muted-foreground @5xl:hidden">{client.company}</span>}
                   </TableCell>
                   <TableCell>
                     <div className="flex flex-wrap gap-1">
@@ -197,9 +200,9 @@ export default function ClientesPage() {
                       ))}
                     </div>
                   </TableCell>
-                  <TableCell className="hidden text-muted-foreground md:table-cell">{client.email || "—"}</TableCell>
-                  <TableCell className="hidden tabular-nums sm:table-cell">{client.phone || "—"}</TableCell>
-                  <TableCell className="hidden text-muted-foreground lg:table-cell">{client.company || "—"}</TableCell>
+                  <TableCell className="hidden min-w-32 whitespace-normal break-words leading-snug wrap-anywhere text-muted-foreground @3xl:table-cell">{client.email || "—"}</TableCell>
+                  <TableCell className="hidden tabular-nums @2xl:table-cell">{client.phone || "—"}</TableCell>
+                  <TableCell className="hidden whitespace-normal break-words leading-snug text-muted-foreground @5xl:table-cell">{client.company || "—"}</TableCell>
                   <TableCell className="relative z-10 text-right">
                     <ClienteForm
                       client={client}

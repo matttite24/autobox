@@ -38,7 +38,7 @@ export default function AjustesInventarioPage() {
     <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
       <AppHeader tour={ADJUSTMENTS_TOUR} title="Ajustes de inventario" mobileTitle="Ajustes" stacked back={{ href: "/inventario", label: "Volver al almacén" }} />
 
-      <main data-tour="ajuste-lista" className="flex-1 min-w-0 overflow-y-auto pb-6">
+      <main data-tour="ajuste-lista" className="@container flex-1 min-w-0 overflow-y-auto pb-6">
         <p className="px-6 py-4 text-xs text-muted-foreground">
           Cada ajuste queda registrado de forma permanente con usuario, fecha, motivo y las cantidades
           antes y después del cambio. Los ajustes no se pueden editar ni eliminar.
@@ -50,9 +50,9 @@ export default function AjustesInventarioPage() {
               <TableRow>
                 <TableHead className="w-24">Nº</TableHead>
                 <TableHead>Fecha</TableHead>
-                <TableHead>Usuario</TableHead>
+                <TableHead className="hidden @3xl:table-cell">Usuario</TableHead>
                 <TableHead>Motivo</TableHead>
-                <TableHead className="text-center">Productos</TableHead>
+                <TableHead className="hidden text-center @2xl:table-cell">Productos</TableHead>
                 <TableHead className="text-right">Δ unidades</TableHead>
                 <TableHead className="text-right">Impacto costo</TableHead>
                 <TableHead className="w-24"><span className="sr-only">Acciones</span></TableHead>
@@ -91,10 +91,13 @@ export default function AjustesInventarioPage() {
                           {formatAdjustmentNumber(adj.number)}
                         </button>
                       </TableCell>
-                      <TableCell className="text-sm">{format(new Date(adj.createdAt), "d MMM yyyy, HH:mm", { locale: es })}</TableCell>
-                      <TableCell className="text-sm">{adj.userName}</TableCell>
-                      <TableCell className="text-sm">{adj.reason}</TableCell>
-                      <TableCell className="text-center text-sm">{adj.items.length}</TableCell>
+                      <TableCell className="whitespace-normal break-words leading-snug text-sm">{format(new Date(adj.createdAt), "d MMM yyyy, HH:mm", { locale: es })}</TableCell>
+                      <TableCell className="hidden whitespace-normal break-words leading-snug text-sm @3xl:table-cell">{adj.userName}</TableCell>
+                      <TableCell className="min-w-32 whitespace-normal break-words leading-snug text-sm">
+                        {adj.reason}
+                        <span className="block text-xs text-muted-foreground @3xl:hidden">{adj.userName}</span>
+                      </TableCell>
+                      <TableCell className="hidden text-center text-sm @2xl:table-cell">{adj.items.length}</TableCell>
                       <TableCell
                         className={cn(
                           "text-right font-medium tabular-nums",

@@ -190,7 +190,7 @@ export default function GastosPage() {
         }
       />
 
-      <main data-tour="gasto-lista" className="min-h-0 flex-1 overflow-auto p-4 sm:p-6">
+      <main data-tour="gasto-lista" className="@container min-h-0 flex-1 overflow-auto p-4 sm:p-6">
         <div className="rounded-xl border bg-card">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
             <p className="text-sm">
@@ -225,8 +225,8 @@ export default function GastosPage() {
                 <TableRow>
                   <TableHead className="hidden sm:table-cell">Fecha</TableHead>
                   <TableHead>Gasto</TableHead>
-                  <TableHead className="hidden md:table-cell">Documento</TableHead>
-                  <TableHead className="hidden md:table-cell">Pagado con</TableHead>
+                  <TableHead className="hidden @3xl:table-cell">Documento</TableHead>
+                  <TableHead className="hidden @3xl:table-cell">Pagado con</TableHead>
                   <TableHead className="text-right">Monto</TableHead>
                   {isManager && <TableHead className="w-20" />}
                 </TableRow>
@@ -237,18 +237,18 @@ export default function GastosPage() {
                   return (
                     <TableRow key={expense.id}>
                       <TableCell className="hidden text-muted-foreground tabular-nums sm:table-cell">{formatDay(expense.confirmedAt)}</TableCell>
-                      <TableCell className="whitespace-normal">
+                      <TableCell className="min-w-40 whitespace-normal break-words leading-snug">
                         <span className="flex items-center gap-2 font-medium">
                           <Icon size={16} className="shrink-0 text-muted-foreground" aria-hidden="true" />
                           {expense.description}
                         </span>
                         <span className="block pl-6 text-xs text-muted-foreground">
                           {expense.category}
-                          <span className="md:hidden"> · {formatDay(expense.confirmedAt)} · {expense.documentType} {expense.documentNumber}</span>
+                          <span className="@3xl:hidden"> · {formatDay(expense.confirmedAt)} · {expense.documentType} {expense.documentNumber}</span>
                         </span>
                       </TableCell>
-                      <TableCell className="hidden md:table-cell">{expense.documentType} {expense.documentNumber}</TableCell>
-                      <TableCell className="hidden md:table-cell">
+                      <TableCell className="hidden whitespace-normal break-words leading-snug @3xl:table-cell">{expense.documentType} {expense.documentNumber}</TableCell>
+                      <TableCell className="hidden whitespace-normal break-words leading-snug @3xl:table-cell">
                         {expense.method === "Efectivo" ? "Caja diaria" : `${expense.bankName ?? "Banco"}${expense.reference ? ` · ${expense.reference}` : ""}`}
                       </TableCell>
                       <TableCell className="text-right font-semibold tabular-nums">{money.format(expense.amount)}</TableCell>

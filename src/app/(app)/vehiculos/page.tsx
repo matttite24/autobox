@@ -188,7 +188,7 @@ function VehiculosPageContent() {
           <VehiculoForm open={newFormOpen} onOpenChange={setNewFormOpen} />
         </AppHeader>
 
-        <main data-tour="lista" className="flex-1 min-w-0 flex flex-col overflow-hidden">
+        <main data-tour="lista" className="@container flex-1 min-w-0 flex flex-col overflow-hidden">
           <div className={cn("flex-1 overflow-y-auto pb-6", view === "cards" && "pt-4")}>
             {view === "cards" ? (
               <div className="grid grid-cols-1 gap-4 px-6 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
@@ -217,9 +217,9 @@ function VehiculosPageContent() {
                     <TableHead>{config.assetLabel}</TableHead>
                     {config.useIdentifier && <TableHead>{config.identifierLabel}</TableHead>}
                     <TableHead>Propietario</TableHead>
-                    <TableHead className="hidden md:table-cell">Estado</TableHead>
-                    {config.useVIN && <TableHead className="hidden lg:table-cell">VIN</TableHead>}
-                    <TableHead className="hidden text-right md:table-cell">Por cobrar</TableHead>
+                    <TableHead className="hidden @3xl:table-cell">Estado</TableHead>
+                    {config.useVIN && <TableHead className="hidden @5xl:table-cell">VIN</TableHead>}
+                    <TableHead className="hidden text-right @2xl:table-cell">Por cobrar</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody className="[&_td]:py-3.5 [&_td:first-child]:pl-6 [&_td:last-child]:pr-6">
@@ -232,7 +232,7 @@ function VehiculosPageContent() {
                   ) : (
                     (rows ?? []).map((v) => (
                       <TableRow key={v._id} className="cursor-pointer hover:bg-muted/50">
-                        <TableCell className="font-medium">
+                        <TableCell className="min-w-32 whitespace-normal break-words leading-snug font-medium">
                           <button
                             type="button"
                             onClick={() => openDetails(v._id)}
@@ -245,8 +245,12 @@ function VehiculosPageContent() {
                         {config.useIdentifier && (
                           <TableCell><span className="rounded border bg-muted px-2 py-0.5 font-mono text-xs uppercase tracking-widest">{v.plate || "Sin placa"}</span></TableCell>
                         )}
-                        <TableCell className={cn(!v.clientId && "text-warning-foreground")}>{v.clientId ? v.clientName : `Pendiente${v.pendingOwner ? `: ${v.pendingOwner}` : ""}`}</TableCell>
-                        <TableCell className="hidden md:table-cell">
+                        <TableCell className={cn("min-w-32 whitespace-normal break-words leading-snug", !v.clientId && "text-warning-foreground")}>
+                          {v.clientId ? v.clientName : `Pendiente${v.pendingOwner ? `: ${v.pendingOwner}` : ""}`}
+                          {v.active && <span className="block text-xs text-muted-foreground @3xl:hidden">{ORDER_STATUS_LABELS[v.active.status] ?? v.active.status} #{v.active.number ?? "?"}</span>}
+                          {v.balance > 0 && <span className="block text-xs tabular-nums text-warning-foreground @2xl:hidden">Por cobrar {money.format(v.balance)}</span>}
+                        </TableCell>
+                        <TableCell className="hidden whitespace-normal break-words leading-snug @3xl:table-cell">
                           {v.active ? (
                             <span className="inline-flex items-center gap-2 text-sm">
                               <span className={cn("size-1.5 shrink-0 rounded-full", ORDER_STATUS_ACCENT[v.active.status] ?? "bg-muted-foreground")} aria-hidden="true" />
@@ -258,9 +262,9 @@ function VehiculosPageContent() {
                           )}
                         </TableCell>
                         {config.useVIN && (
-                          <TableCell className="hidden lg:table-cell">{v.vin ? <span className="font-mono text-xs">{v.vin}</span> : "—"}</TableCell>
+                          <TableCell className="hidden @5xl:table-cell">{v.vin ? <span className="font-mono text-xs">{v.vin}</span> : "—"}</TableCell>
                         )}
-                        <TableCell className={cn("hidden text-right tabular-nums md:table-cell", v.balance > 0 ? "text-warning-foreground" : "text-muted-foreground")}>
+                        <TableCell className={cn("hidden text-right tabular-nums @2xl:table-cell", v.balance > 0 ? "text-warning-foreground" : "text-muted-foreground")}>
                           {v.balance > 0 ? money.format(v.balance) : "—"}
                         </TableCell>
                       </TableRow>
