@@ -3,8 +3,12 @@
 import { useEffect, useRef, type ElementType } from "react";
 import Link from "next/link";
 import { BankIcon, CircleUserIcon, FileTextIcon, HistoryIcon, PackageIcon, PrinterIcon, StoreIcon, UsersIcon } from "@/components/icons";
+import { ClaudeLogo } from "@/components/auth/claude-logo";
 import { useAssetConfig } from "@/hooks/use-asset-config";
 import { cn } from "@/lib/utils";
+
+/** El logo de la marca no tiene versión rellena ni tamaño propio como los iconos del kit. */
+const ClaudeIcon = ({ className }: { className?: string }) => <ClaudeLogo className={cn("size-[18px]", className)} />;
 
 /** Secciones de Ajustes. «general» es la que se abre sin `?section=`. */
 export function SettingsNav({ section }: { section: string }) {
@@ -23,6 +27,7 @@ export function SettingsNav({ section }: { section: string }) {
     ] },
     { title: "Cuenta", items: [
       { id: "equipo", label: "Equipo", icon: UsersIcon },
+      { id: "claude", label: "Claude", icon: ClaudeIcon },
       { id: "bitacora", label: "Bitácora", icon: HistoryIcon },
       { id: "perfil", label: "Perfil", icon: CircleUserIcon },
     ] },

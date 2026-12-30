@@ -1,7 +1,9 @@
 import mcp from "@convex-dev/mcp/convex.config.js";
+import rateLimiter from "@convex-dev/rate-limiter/convex.config.js";
 import { defineApp } from "convex/server";
 
 const app = defineApp();
 app.use(mcp);
+app.use(rateLimiter);
 
 export default app;

@@ -1,0 +1,146 @@
+"use client";
+
+import { useMutation } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache";
+import { api } from "@convex/_generated/api";
+import { useOrg } from "@/components/providers/org-provider";
+import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
+import { ClaudeLogo } from "@/components/auth/claude-logo";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { ConfirmDeleteButton } from "@/components/ui/confirm-delete-button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { toastManager } from "@/components/ui/toast";
+import { formatDayTime } from "@/lib/format-day";
+
+/** La dirección que se pega en Claude: las acciones HTTP de Convex viven en `.convex.site`. */
+const MCP_URL = `${(process.env.NEXT_PUBLIC_CONVEX_URL ?? "").replace(".convex.cloud", ".convex.site")}/mcp`;
+
+const TOOLS: Record<string, string> = {
+  revisar_taller: "Revisó los pendientes",
+  buscar: "Buscó",
+  ver_cliente: "Abrió un cliente",
+  ver_vehiculo: "Abrió un vehículo",
+  listar_ordenes: "Listó órdenes",
+  ver_orden: "Abrió una orden",
+  ver_almacen: "Consultó el almacén",
+  resumen_ventas: "Consultó las ventas",
+  ver_caja_y_bancos: "Consultó caja y bancos",
+};
+
+export function ClaudeSettingsSection({ visible }: { visible: boolean }) {
+  return visible ? <Claude /> : null;
+}
+
+function Claude() {
+  const { orgId, role } = useOrg();
+  const owner = role === "owner";
+  const connections = useQuery(api.mcp.listConnections, owner ? {} : "skip");
+  const clients = useQuery(api.mcpAccess.workshopClients, orgId && owner ? { orgId } : "skip");
+  const activity = useQuery(api.mcpLog.recent, orgId && owner ? { orgId } : "skip");
+  const revoke = useMutation(api.mcp.revokeConnection);
+
+  if (role && !owner) {
+    return <p className="mx-auto w-full max-w-3xl py-10 text-center text-sm text-muted-foreground">Solo el propietario puede conectar el asistente.</p>;
+  }
+
+  const mine = connections && clients ? connections.filter((c) => c.clientId && clients.includes(c.clientId)) : undefined;
+
+  // Activa = hay al menos una conexión autorizada para este taller
+  const active = mine === undefined ? undefined : mine.length > 0;
+  const lastUse = Math.max(0, ...(mine ?? []).map((c) => c.lastUsedAt ?? 0));
+
+  const copy = async () => {
+    await navigator.clipboard.writeText(MCP_URL);
+    toastManager.add({ type: "success", title: "Dirección copiada" });
+  };
+
+  const disconnect = async (id: string) => {
+    try {
+      await revoke({ id });
+      toastManager.add({ type: "success", title: "Conexión desconectada" });
+    } catch (error) {
+      toastManager.add({ type: "error", title: "No se pudo desconectar", description: errorMessage(error, "Inténtalo de nuevo.") });
+    }
+  };
+
+  return (
+    <section className="mx-auto w-full max-w-3xl space-y-6">
+      <div>
+        <h2 className="text-lg font-semibold">Claude</h2>
+        <p className="text-sm text-muted-foreground">Consulta este taller desde Claude. No puede crear, cambiar ni borrar nada.</p>
+      </div>
+
+      <div className="flex items-center gap-3 rounded-xl border bg-card p-4" role="status">
+        <ClaudeLogo className="size-8 shrink-0" />
+        {active === undefined ? (
+          <Skeleton className="h-10 flex-1" />
+        ) : (
+          <>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium">Integración con Claude (MCP)</p>
+              <p className="text-xs text-muted-foreground">
+                {!active ? "Este taller no está conectado." : lastUse ? `Último uso ${formatDayTime(lastUse)}` : "Conectada, todavía sin consultas."}
+              </p>
+            </div>
+            <Badge variant={active ? "success" : "outline"} className="shrink-0">{active ? "Activa" : "Inactiva"}</Badge>
+          </>
+        )}
+      </div>
+
+      <div className="space-y-2 rounded-xl border bg-card p-4">
+        <p className="text-sm">En claude.ai: Personalizar → Conectores → añadir conector personalizado, con esta dirección.</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <code className="min-w-0 flex-1 break-all rounded-lg bg-muted px-3 py-2 text-xs">{MCP_URL}</code>
+          <Button type="button" size="sm" variant="outline" onClick={copy}>Copiar</Button>
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        <h3 className="text-sm font-semibold">Conexiones</h3>
+        <div className="divide-y rounded-xl border bg-card">
+          {mine === undefined ? (
+            <Skeleton className="m-4 h-10" />
+          ) : mine.length === 0 ? (
+            <p className="px-4 py-6 text-center text-sm text-muted-foreground">Todavía no hay conexiones.</p>
+          ) : (
+            mine.map((c) => (
+              <div key={c.id} className="flex items-center gap-3 px-4 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium">{c.name}</p>
+                  <p className="text-xs text-muted-foreground">
+                    Conectada el {formatDayTime(c.createdAt)}
+                    {c.lastUsedAt ? ` · último uso ${formatDayTime(c.lastUsedAt)}` : ""}
+                  </p>
+                </div>
+                <ConfirmDeleteButton label={`Desconectar ${c.name}`} hint="Pulsa de nuevo para desconectar" onConfirm={() => disconnect(c.id)} />
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        <h3 className="text-sm font-semibold">Últimas consultas</h3>
+        <div className="divide-y rounded-xl border bg-card">
+          {activity === undefined ? (
+            <Skeleton className="m-4 h-10" />
+          ) : activity.length === 0 ? (
+            <p className="px-4 py-6 text-center text-sm text-muted-foreground">Aún no ha consultado nada.</p>
+          ) : (
+            activity.map((row) => (
+              <div key={row.id} className="flex items-baseline justify-between gap-3 px-4 py-2 text-sm">
+                <span className="min-w-0 break-words">
+                  {TOOLS[row.tool] ?? row.tool}
+                  {/* Los identificadores internos no dicen nada a la persona */}
+                  {row.ref && row.ref.length < 30 ? <span className="text-muted-foreground"> · {row.ref}</span> : null}
+                </span>
+                <span className="shrink-0 text-xs text-muted-foreground">{formatDayTime(row.at)}</span>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}

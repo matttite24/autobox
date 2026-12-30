@@ -2,7 +2,7 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError, v } from "convex/values";
 import { components } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { internalQuery, mutation, type QueryCtx } from "./_generated/server";
+import { internalQuery, mutation, query, type QueryCtx } from "./_generated/server";
 
 /** Por ahora solo el propietario puede conectar el asistente. */
 async function ownerMembership(ctx: QueryCtx, userId: Id<"users">, orgId: Id<"organizations">) {
@@ -42,14 +42,32 @@ export const chooseWorkshop = mutation({
 });
 
 /** Taller de una conexión. El rol se comprueba en cada llamada: perderlo corta el acceso. */
+export async function connectionWorkshop(ctx: QueryCtx, userId: Id<"users">, clientId: string | undefined) {
+  if (!clientId) return null;
+  const connection = await byConnection(ctx, userId, clientId);
+  if (!connection) return null;
+  const membership = await ownerMembership(ctx, userId, connection.orgId);
+  const org = membership && (await ctx.db.get(connection.orgId));
+  return org ? { orgId: org._id, name: org.name, role: membership.role } : null;
+}
+
+export const NO_WORKSHOP = "Esta conexión no tiene un taller autorizado. Vuelve a conectar Autobox y elige el taller.";
+
 export const miTaller = internalQuery({
   args: { userId: v.id("users"), clientId: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    if (!args.clientId) return null;
-    const connection = await byConnection(ctx, args.userId, args.clientId);
-    if (!connection) return null;
-    const membership = await ownerMembership(ctx, args.userId, connection.orgId);
-    const org = membership && (await ctx.db.get(connection.orgId));
-    return org ? { taller: org.name, rol: membership.role } : null;
+    const workshop = await connectionWorkshop(ctx, args.userId, args.clientId);
+    return workshop ? { taller: workshop.name, rol: workshop.role } : null;
+  },
+});
+
+/** Qué conexiones (por cliente OAuth) de la persona apuntan a este taller. */
+export const workshopClients = query({
+  args: { orgId: v.id("organizations") },
+  handler: async (ctx, { orgId }) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId || !(await ownerMembership(ctx, userId, orgId))) return [];
+    const rows = await ctx.db.query("mcpWorkshops").withIndex("by_user_and_client", (q) => q.eq("userId", userId)).take(100);
+    return rows.filter((r) => r.orgId === orgId).map((r) => r.clientId);
   },
 });

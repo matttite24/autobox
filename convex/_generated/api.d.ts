@@ -72,6 +72,8 @@ import type * as lib_units from "../lib/units.js";
 import type * as maintenance from "../maintenance.js";
 import type * as mcp from "../mcp.js";
 import type * as mcpAccess from "../mcpAccess.js";
+import type * as mcpLog from "../mcpLog.js";
+import type * as mcpRead from "../mcpRead.js";
 import type * as notifications from "../notifications.js";
 import type * as onboarding from "../onboarding.js";
 import type * as orderHistory from "../orderHistory.js";
@@ -161,6 +163,8 @@ declare const fullApi: ApiFromModules<{
   maintenance: typeof maintenance;
   mcp: typeof mcp;
   mcpAccess: typeof mcpAccess;
+  mcpLog: typeof mcpLog;
+  mcpRead: typeof mcpRead;
   notifications: typeof notifications;
   onboarding: typeof onboarding;
   orderHistory: typeof orderHistory;
@@ -208,4 +212,5 @@ export declare const internal: FilterApi<
 
 export declare const components: {
   mcp: import("@convex-dev/mcp/_generated/component.js").ComponentApi<"mcp">;
+  rateLimiter: import("@convex-dev/rate-limiter/_generated/component.js").ComponentApi<"rateLimiter">;
 };

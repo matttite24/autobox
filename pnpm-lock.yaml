@@ -197,6 +197,9 @@ importers:
       '@convex-dev/mcp':
         specifier: 0.1.0
         version: 0.1.0(@standard-schema/spec@1.1.0)(convex@1.52.0(react@19.2.4))(prettier@3.10.2)(react@19.2.4)(typescript@5.9.3)(zod@4.6.7)
+      '@convex-dev/rate-limiter':
+        specifier: ^0.4.3
+        version: 0.4.3(@standard-schema/spec@1.1.0)(convex@1.52.0(react@19.2.4))(prettier@3.10.2)(react@19.2.4)(typescript@5.9.3)(zod@4.6.7)
       '@formkit/auto-animate':
         specifier: ^0.9.0
         version: 0.9.0

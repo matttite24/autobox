@@ -1016,4 +1016,13 @@ export default defineSchema({
     clientId: v.string(),
     orgId: v.id("organizations"),
   }).index("by_user_and_client", ["userId", "clientId"]),
+
+  // Qué consultó el asistente, cuándo y con qué conexión (ver mcpLog.ts)
+  mcpLog: defineTable({
+    orgId: v.id("organizations"),
+    userId: v.id("users"),
+    tool: v.string(),
+    ref: v.optional(v.string()), // documento o texto consultado
+    at: v.number(),
+  }).index("by_org_and_at", ["orgId", "at"]),
 });

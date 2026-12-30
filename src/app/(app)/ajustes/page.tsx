@@ -16,6 +16,7 @@ import { InventarioSettingsSection } from "@/components/ajustes/inventario-setti
 import { FinanzasSettingsSection } from "@/components/ajustes/finanzas-settings-section";
 import { EquipoSettingsSection } from "@/components/ajustes/equipo-settings-section";
 import { PerfilSettingsSection } from "@/components/ajustes/perfil-settings-section";
+import { ClaudeSettingsSection } from "@/components/ajustes/claude-settings-section";
 import { BitacoraSettingsSection } from "@/components/ajustes/bitacora-settings-section";
 import { ActivoSettingsSection } from "@/components/ajustes/activo-settings-section";
 import { ImpresionSettingsSection } from "@/components/ajustes/impresion-settings-section";
@@ -260,6 +261,7 @@ function AjustesPage() {
         )}
         <ImpresionSettingsSection visible={section === "impresion"} />
         <EquipoSettingsSection visible={section === "equipo"} />
+        <ClaudeSettingsSection visible={section === "claude"} />
         <BitacoraSettingsSection visible={section === "bitacora"} />
         <PerfilSettingsSection visible={section === "perfil"} />
       </div>
