@@ -321,7 +321,7 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
               <DropdownMenuTrigger
                 render={
                   <button type="button" className={cn(getButtonClass(false), "relative")} aria-label={`Taller ${org?.name ?? ""}. Cambiar de taller`}>
-                    <BrandMark className="-mx-1 size-6" />
+                    <BrandMark className="-mx-0.5 size-6" />
                     <span className="min-w-0 flex-1 truncate pr-5 text-left font-semibold text-[14px] transition-[max-width,opacity] duration-200 ease-out group-data-[collapsible=icon]:duration-100 whitespace-nowrap overflow-hidden max-w-40 group-data-[collapsible=icon]:max-w-0 group-data-[collapsible=icon]:opacity-0">
                       {org?.name ?? "Autobox"}
                     </span>
@@ -368,9 +368,8 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
           <SidebarGroupContent>
             <SidebarMenu>
 
-              {renderLink("/inicio", "Inicio", pathname === "/inicio")}
-
               {renderSection("Taller")}
+              {renderLink("/inicio", "Inicio", pathname === "/inicio")}
               {renderLink("/ordenes", "Tablero", pathname === "/ordenes")}
               {renderSubmenuItem({
                 label: "Historial",
