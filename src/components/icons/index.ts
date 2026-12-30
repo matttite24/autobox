@@ -100,6 +100,7 @@ export {
   Undo as UndoIcon,
   Upload as UploadIcon,
   User as UserIcon,
+  UserCoin as UserCoinIcon,
   UserPlus as UserPlusIcon,
   UserSettings as UserSettingsIcon,
   Users as UsersIcon,

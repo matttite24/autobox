@@ -47,13 +47,13 @@ export default function BancosPage() {
 
   return (
     <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
-      <AppHeader tour={BANK_TOUR} title="Bancos" mobileTitle="Bancos" stacked search={searchField}>
-        <Button data-tour="banco-movimiento" onClick={() => setMovementDrawer(true)} size="sm">
+      <AppHeader tour={BANK_TOUR} title="Bancos" mobileTitle="Bancos" stacked search={searchField} />
+      <ModuleTabs tabs={BANK_TABS}>
+        <Button data-tour="banco-movimiento" onClick={() => setMovementDrawer(true)} size="sm" aria-label="Nuevo movimiento">
           <PlusIcon className="size-4" />
           <span className="hidden sm:inline">Movimiento</span>
         </Button>
-      </AppHeader>
-      <ModuleTabs tabs={BANK_TABS} />
+      </ModuleTabs>
 
       <main className="flex min-w-0 flex-1 flex-col gap-5 overflow-y-auto p-4 sm:p-6 xl:flex-row xl:overflow-hidden">
         {/* En pantallas chicas las cuentas son una fila que se desliza, para dejar el alto a los movimientos */}

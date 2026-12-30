@@ -24,13 +24,13 @@ export default function ConciliacionPage() {
 
   return (
     <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
-      <AppHeader tour={RECONCILIATION_TOUR} title="Conciliación" mobileTitle="Conciliación" stacked>
-        <Button data-tour="conciliacion-nueva" size="sm" onClick={() => setCreating(true)}>
+      <AppHeader tour={RECONCILIATION_TOUR} title="Conciliación" mobileTitle="Conciliación" stacked />
+      <ModuleTabs tabs={BANK_TABS}>
+        <Button data-tour="conciliacion-nueva" size="sm" onClick={() => setCreating(true)} aria-label="Nueva conciliación">
           <PlusIcon className="size-4" />
           <span className="hidden sm:inline">Nueva conciliación</span>
         </Button>
-      </AppHeader>
-      <ModuleTabs tabs={BANK_TABS} />
+      </ModuleTabs>
 
       <main data-tour="conciliacion-lista" className="min-h-0 flex-1 overflow-auto p-4 sm:p-6">
         {selected ? (

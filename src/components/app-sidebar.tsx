@@ -31,7 +31,7 @@ import {
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { BellIcon, BriefcaseIcon, CalendarIcon, ChevronDownIcon, CircleUserIcon, ClockIcon, HomeIcon, KanbanIcon, MonitorIcon, MoonIcon, PackageIcon, ReceiptIcon, SettingsIcon, ShoppingCartPlusIcon, SunIcon, UsersIcon, WalletIcon, type IconComponent, BankIcon, BanknoteDownIcon, BanknoteIcon } from "@/components/icons";
+import { BellIcon, BriefcaseIcon, CalendarIcon, ChevronDownIcon, CircleUserIcon, ClockIcon, HomeIcon, KanbanIcon, MonitorIcon, MoonIcon, PackageIcon, ReceiptIcon, SettingsIcon, ShoppingCartPlusIcon, SunIcon, UsersIcon, WalletIcon, type IconComponent, BankIcon, BanknoteDownIcon, UserCoinIcon } from "@/components/icons";
 import Link from "next/link";
 import { NEW_SHORTCUT_EVENT } from "@/lib/shortcuts";
 import { useOrg } from "@/components/providers/org-provider";
@@ -39,6 +39,7 @@ import { CreateOrgDialog } from "@/components/create-org-dialog";
 import { useTheme } from "@/components/theme-provider";
 import { flushSync } from "react-dom";
 import { NotificationsSheet, useNotificationCount } from "@/components/notifications/notifications-sheet";
+import { BrandMark } from "@/components/brand-mark";
 import { useAssetConfig } from "@/hooks/use-asset-config";
 
 const NAV_ICONS: Record<string, IconComponent> = {
@@ -53,7 +54,7 @@ const NAV_ICONS: Record<string, IconComponent> = {
   "/caja": WalletIcon,
   "/bancos": BankIcon,
   "/gastos": BanknoteDownIcon,
-  "/nomina": BanknoteIcon,
+  "/nomina": UserCoinIcon,
   "/ajustes": SettingsIcon,
 };
 
@@ -320,9 +321,7 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
               <DropdownMenuTrigger
                 render={
                   <button type="button" className={cn(getButtonClass(false), "relative")} aria-label={`Taller ${org?.name ?? ""}. Cambiar de taller`}>
-                    <div className="relative m-px flex aspect-square size-[18px] shrink-0 items-center justify-center rounded-md bg-red-600 text-white">
-                      <SettingsIcon size={10} />
-                    </div>
+                    <BrandMark className="-mx-1 size-6" />
                     <span className="min-w-0 flex-1 truncate pr-5 text-left font-semibold text-[14px] transition-[max-width,opacity] duration-200 ease-out group-data-[collapsible=icon]:duration-100 whitespace-nowrap overflow-hidden max-w-40 group-data-[collapsible=icon]:max-w-0 group-data-[collapsible=icon]:opacity-0">
                       {org?.name ?? "Autobox"}
                     </span>

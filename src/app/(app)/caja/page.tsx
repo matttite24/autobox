@@ -136,13 +136,13 @@ export default function CajaPage() {
 
   return (
     <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
-      <AppHeader tour={CASH_TOUR} title="Caja diaria" mobileTitle="Caja" stacked search={searchField}>
-        <Button data-tour="caja-movimiento" onClick={() => setMovementDrawer(true)} size="sm">
+      <AppHeader tour={CASH_TOUR} title="Caja diaria" mobileTitle="Caja" stacked search={searchField} />
+      <ModuleTabs tabs={CASH_TABS}>
+        <Button data-tour="caja-movimiento" onClick={() => setMovementDrawer(true)} size="sm" aria-label="Nuevo movimiento">
           <PlusIcon className="size-4" />
           <span className="hidden sm:inline">Movimiento</span>
         </Button>
-      </AppHeader>
-      <ModuleTabs tabs={CASH_TABS} />
+      </ModuleTabs>
 
       <main className="flex min-w-0 flex-1 flex-col gap-5 overflow-y-auto p-4 sm:p-6 xl:flex-row xl:overflow-hidden">
         <aside className="flex w-full flex-col gap-5 xl:w-[25%] xl:shrink-0 xl:overflow-y-auto">

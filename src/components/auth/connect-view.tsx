@@ -1,5 +1,6 @@
+import { BrandMark } from "@/components/brand-mark";
 import { ClaudeLogo } from "@/components/auth/claude-logo";
-import { ArrowLeftRightIcon, CheckIcon, SettingsIcon } from "@/components/icons";
+import { ArrowLeftRightIcon, CheckIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { SelectField } from "@/components/ui/select-field";
@@ -18,9 +19,7 @@ export function ConnectHeader({ app }: { app: ConnectionApp }) {
   return (
     <div className="space-y-4 text-center">
       <div className="flex items-center justify-center gap-3">
-        <span className="flex size-14 items-center justify-center rounded-2xl bg-red-600 text-white">
-          <SettingsIcon className="size-7" />
-        </span>
+        <BrandMark className="size-16" />
         <ArrowLeftRightIcon className="size-5 text-muted-foreground" aria-hidden="true" />
         <span className="flex size-14 items-center justify-center rounded-2xl border bg-background text-lg font-semibold">
           {app.isClaude ? <ClaudeLogo className="size-8" /> : app.name.slice(0, 1).toUpperCase()}

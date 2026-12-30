@@ -26,7 +26,8 @@ pantallas citadas como referencia.
 - El botón principal lleva `PlusIcon` y en el teléfono se queda solo con el icono (`aria-label` obligatorio).
 - Pantallas de detalle: página propia (no modal) con «Volver» (`ChevronLeftIcon`, `variant="ghost"`).
   Contenido centrado con `mx-auto max-w-6xl`. Referencia: `caja/cierres/[id]`, `compras/[id]`.
-- Módulos con secciones (Caja, Bancos): `ModuleTabs` bajo el encabezado.
+- Módulos con secciones (Caja, Bancos): `ModuleTabs` bajo el encabezado; la acción principal de la pantalla va
+  como `children`, al final de esa fila, no en la barra superior.
 
 Todas las pantallas usan `stacked`; el buscador va en `search`, no en un campo propio.
 

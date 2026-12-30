@@ -1,4 +1,5 @@
-import { FileTextIcon, PackageIcon, SettingsIcon, ShoppingCartPlusIcon, ClipboardListIcon, UsersIcon, WalletIcon } from "@/components/icons";
+import { BrandMark } from "@/components/brand-mark";
+import { FileTextIcon, PackageIcon, ShoppingCartPlusIcon, ClipboardListIcon, UsersIcon, WalletIcon } from "@/components/icons";
 
 const MODULES = [
   { icon: ClipboardListIcon, label: "Órdenes" },
@@ -26,9 +27,7 @@ function Pattern() {
 function Brand() {
   return (
     <div className="flex items-center gap-3.5">
-      <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-red-600 text-white">
-        <SettingsIcon className="size-6" />
-      </span>
+      <BrandMark className="size-14" />
       <div>
         <p className="text-2xl font-semibold leading-tight tracking-tight">Autobox</p>
         <p className="text-sm text-muted-foreground">Sistema de gestión de talleres</p>
