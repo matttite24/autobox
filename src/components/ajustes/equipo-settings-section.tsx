@@ -85,7 +85,7 @@ export function EquipoSettingsSection({ visible }: { visible: boolean }) {
               <Label htmlFor="invite-email">Correo</Label>
               <Input id="invite-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="persona@correo.com" />
             </div>
-            <div className="space-y-2">
+            <div className="grid gap-2">
               <Label htmlFor="invite-role">Rol</Label>
               <SelectField
                 id="invite-role"

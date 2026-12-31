@@ -6,6 +6,7 @@ import { useDebounce } from "@/hooks/use-debounce";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { CategoryForm, CategoryDoc } from "./category-form";
+import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import {
   Drawer,
@@ -33,7 +34,8 @@ export function CategorySidebar({
   selectedCategoryId: string;
   supplierFilter: Id<"clients"> | "all";
   suppliers: Supplier[];
-  categories: CategoryDoc[];
+  /** Sin definir mientras cargan. */
+  categories: CategoryDoc[] | undefined;
   onSelectCategory: (id: string) => void;
   onSelectSupplier: (id: Id<"clients"> | "all") => void;
 }) {
@@ -172,7 +174,8 @@ function CategoriesList({
   selectedCategoryId,
   onSelectCategory,
 }: {
-  categories: CategoryDoc[];
+  /** Sin definir mientras cargan. */
+  categories: CategoryDoc[] | undefined;
   selectedCategoryId: string;
   onSelectCategory: (id: string) => void;
 }) {
@@ -183,7 +186,7 @@ function CategoriesList({
 
   // El árbol en una sola lista (cada padre seguido de sus hijas), ya filtrado por la búsqueda
   const rows = useMemo(() => {
-    const byName = [...categories].sort((a, b) => a.name.localeCompare(b.name, "es"));
+    const byName = [...(categories ?? [])].sort((a, b) => a.name.localeCompare(b.name, "es"));
     const children = new Map<string, CategoryDoc[]>();
     for (const c of byName) if (c.parentId) children.set(c.parentId, [...(children.get(c.parentId) ?? []), c]);
     const matches = searchMatcher(term);
@@ -271,7 +274,9 @@ function CategoriesList({
           <div className="p-0.5 ml-1"><PackageIcon className="size-4" /></div>
           <span>Todos</span>
         </button>
-        {rows.length === 0 ? (
+        {categories === undefined ? (
+          Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="mx-2 my-1.5 h-5" />)
+        ) : rows.length === 0 ? (
           <div className="text-center py-4 text-xs text-muted-foreground">{term ? "Sin coincidencias." : "No hay categorías."}</div>
         ) : (
           rows.slice(0, shown.count).map(renderRow)

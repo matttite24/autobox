@@ -144,7 +144,7 @@ export default function CitasPage() {
         {rows === undefined ? (
           <Skeleton className="h-64 w-full rounded-xl" />
         ) : (
-          <div className="grid gap-3 md:grid-cols-[repeat(var(--days),minmax(10rem,1fr))]" style={{ "--days": visibleDays.length } as React.CSSProperties}>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-[repeat(var(--days),minmax(10rem,1fr))]" style={{ "--days": visibleDays.length } as React.CSSProperties}>
             {visibleDays.map((date) => {
               const day = toDay(date);
               const items = rows.filter((row) => row.date === day);
@@ -156,7 +156,7 @@ export default function CitasPage() {
                     <p className="truncate text-sm font-semibold capitalize">{format(date, "EEE d", { locale: es })}</p>
                     <div className="flex items-center gap-1">
                       {pending > 0 && <span className="text-xs tabular-nums">{pending}</span>}
-                      <Button size="icon-xs" variant="ghost" aria-label={`Agendar el ${format(date, "d 'de' MMMM", { locale: es })}`} onClick={() => openForm({ date: day })}><PlusIcon /></Button>
+                      <Button size="icon-xs" variant="ghost" className={cn(isToday && "text-primary-foreground hover:bg-primary-foreground/15 hover:text-primary-foreground")} aria-label={`Agendar el ${format(date, "d 'de' MMMM", { locale: es })}`} onClick={() => openForm({ date: day })}><PlusIcon /></Button>
                     </div>
                   </header>
                   {items.map(card)}

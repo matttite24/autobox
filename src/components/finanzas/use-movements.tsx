@@ -41,12 +41,15 @@ export function useMovements({ openCash = false }: { openCash?: boolean } = {}) 
         : { orgId, from: new Date(from).setHours(0, 0, 0, 0), to: new Date(to).setHours(23, 59, 59, 999) },
   );
   const matches = searchMatcher(query);
-  const rows = ((dashboard?.transactions ?? []) as FinanceTransaction[]).filter((tx) =>
+  const all = (dashboard?.transactions ?? []) as FinanceTransaction[];
+  const rows = all.filter((tx) =>
     matches(tx.description, tx.source, tx.kind, tx.method, tx.sourceModule),
   );
   const opened = dashboard?.session?.openedAt;
   const dateLabel = openCash
-    ? opened
+    ? dashboard === undefined
+      ? ""
+      : opened
       ? `Desde la apertura del ${formatDay(opened)}`
       : "Caja cerrada"
     : `${formatDay(from)} - ${formatDay(to)}`;
@@ -67,5 +70,5 @@ export function useMovements({ openCash = false }: { openCash?: boolean } = {}) 
       </PopoverContent>
     </Popover>
   );
-  return { dashboard, rows, query, dateRange, dateLabel, searchField, calendar };
+  return { dashboard, loading: dashboard === undefined, all, rows, query, dateRange, dateLabel, searchField, calendar };
 }

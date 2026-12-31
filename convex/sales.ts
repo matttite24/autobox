@@ -198,6 +198,7 @@ export const create = mutation({
 export async function changeSaleStatus(ctx: MutationCtx, sale: Doc<"sales">, args: { status: "Pendiente" | "Completada" | "Cancelada" }, by?: Id<"users">) {
   if (sale.status === "Cancelada" && args.status !== "Cancelada") throw new ConvexError("La venta está anulada: no se puede reactivar.");
   if (args.status === "Completada") {
+    if (!sale.items?.length) throw new ConvexError("La venta está vacía: añade al menos un producto o servicio.");
     const { balance } = await getSaleTotals(ctx, sale, sale.items ?? [], sale.payments ?? []);
     if (money.compare(balance, 0) > 0) {
       throw new ConvexError(`No se puede cerrar la venta: saldo pendiente de ${money.format(balance)}.`);

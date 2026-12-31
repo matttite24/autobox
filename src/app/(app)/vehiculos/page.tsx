@@ -276,7 +276,7 @@ function VehiculosPageContent() {
           </div>
           <div className="border-t bg-background px-6 py-4 shrink-0">
             {result?.capped && <p className="pb-2 text-xs text-muted-foreground">Hay más registros de los que se pueden revisar a la vez.</p>}
-            <PaginationBar page={page} totalPages={totalPages} onPageChange={setPage} total={total} pageSize={basePageSize} />
+            <PaginationBar page={page} totalPages={totalPages} onPageChange={setPage} total={result?.total} pageSize={basePageSize} />
           </div>
         </main>
       </div>

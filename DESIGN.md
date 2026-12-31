@@ -75,6 +75,12 @@ y `DrawerFooter` con «Cancelar» (`outline`) y la acción. Referencia: `gastos/
   porque `TableCell` no parte texto). Si aún no caben, las columnas secundarias se ocultan según el ancho del contenido
   (`@container`, no `md:`: el menú lateral resta espacio). Referencia: `ordenes/order-history-list.tsx`.
 - Estado vacío: una frase que diga qué hacer. Cargando: `Skeleton`, no «Cargando…» suelto en páginas.
+- Mientras carga nunca se afirma nada: ni `$0.00`, ni «0 resultados», ni «no hay…», ni «caja cerrada». `undefined` (cargando) y vacío
+  son casos distintos: importes y contadores con `Skeleton`; a `PaginationBar` se le pasa `total={result?.total}`, sin `?? 0`.
+- Tabla con campos editables o muchas columnas: tabla si hay ancho y ficha apilada si no, con el mismo código (`@max-2xl:grid` en la fila y
+  la etiqueta del dato con `@2xl:hidden`). Referencia: `compras/purchase-lines-table.tsx`.
+- `Skeleton` es un `div`: no puede ir dentro de un `<p>`.
+- Lo que solo aparece al pasar el ratón también debe verse en pantallas táctiles (`pointer-coarse:opacity-100`).
 - Filtro activo: tiene que notarse. Chips con relleno sólido; en tarjetas seleccionables, relleno y check.
 - Rango de fechas: junto al texto del rango, botón «Filtrar fechas».
 
@@ -167,3 +173,8 @@ eligen tocándolos: Enter y las flechas no llegan a ellos, para no meter un repu
 
 Un cliente se busca en el servidor mientras se escribe: `usePeopleSearch` o `PersonSelect` (`components/clientes/person-select.tsx`).
 `usePeople` es para proveedores y trabajadores, que son pocos. `useAllPeople` lee la lista entera: solo al importar un archivo.
+
+## Si algo falla
+
+`src/app/(app)/error.tsx` recoge cualquier fallo de una pantalla sin quitar el menú. Un id que llega por la URL se valida en el
+servidor con `ctx.db.normalizeId` y devuelve `null`: la pantalla dice que no existe.

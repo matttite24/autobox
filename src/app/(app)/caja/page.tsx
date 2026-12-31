@@ -20,11 +20,12 @@ import { Drawer, DrawerClose, DrawerDescription, DrawerFooter, DrawerHeader, Dra
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Skeleton } from "@/components/ui/skeleton";
 import { toastManager } from "@/components/ui/toast";
 import { ArrowLeftRightIcon, BanknoteIcon, CalendarIcon, CreditCardIcon, PlusIcon } from "@/components/icons";
 import { CollectionTotals } from "@/components/finanzas/collection-totals";
 import { MovementDrawer } from "@/components/finanzas/movement-drawer";
-import { MovementsList } from "@/components/finanzas/movements-list";
+import { MovementsList, type FinanceTransaction } from "@/components/finanzas/movements-list";
 import { CASH_TABS, ModuleTabs } from "@/components/finanzas/module-tabs";
 import { useMovements } from "@/components/finanzas/use-movements";
 import { cn } from "@/lib/utils";
@@ -35,7 +36,7 @@ export default function CajaPage() {
   const { orgId, isManager } = useOrg();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { dashboard, rows, query, dateLabel, searchField } = useMovements({ openCash: true });
+  const { dashboard, loading, all, rows, query, dateLabel, searchField } = useMovements({ openCash: true });
   const [cashDrawer, setCashDrawer] = useState(false);
   const [closeCashDrawer, setCloseCashDrawer] = useState(false);
   const [movementDrawer, setMovementDrawer] = useState(false);
@@ -56,12 +57,13 @@ export default function CajaPage() {
   }, [router, searchParams]);
 
   // La caja muestra el efectivo y lo cobrado por banco desde órdenes y ventas
-  const cashRows = rows.filter(
-    (tx) => tx.method === "Efectivo" || (tx.method !== "Banco" && tx.flow === "Ingreso" && (tx.sourceModule === "ordenes" || tx.sourceModule === "ventas")),
-  );
+  const inCash = (tx: FinanceTransaction) =>
+    tx.method === "Efectivo" || (tx.method !== "Banco" && tx.flow === "Ingreso" && (tx.sourceModule === "ordenes" || tx.sourceModule === "ventas"));
+  const cashRows = rows.filter(inCash);
   cashRows.sort((a, b) => b.createdAt - a.createdAt);
+  // Los saldos son de toda la caja: buscar en la lista no los cambia
   const collectedBy = (method: "Transferencia" | "Tarjeta") =>
-    money.sum(cashRows.filter((tx) => tx.method === method && !tx.reversal && !tx.reversed).map((tx) => tx.grossAmount ?? tx.amount));
+    money.sum(all.filter((tx) => inCash(tx) && tx.method === method && !tx.reversal && !tx.reversed).map((tx) => tx.grossAmount ?? tx.amount));
 
   const summary = dashboard?.totals ?? { closing: 0, openingAmount: 0, sessionIn: 0, sessionOut: 0 };
   const cashSessionState = dashboard?.session
@@ -147,6 +149,9 @@ export default function CajaPage() {
       <main className="flex min-w-0 flex-1 flex-col gap-5 overflow-y-auto p-4 sm:p-6 xl:flex-row xl:overflow-hidden">
         <aside className="flex w-full flex-col gap-5 xl:w-[25%] xl:shrink-0 xl:overflow-y-auto">
           <section data-tour="caja-estado">
+            {loading ? (
+              <Skeleton className="h-28 rounded-3xl" />
+            ) : (
               <div
               className={cn(
                 "flex flex-col gap-2 rounded-3xl border p-3 sm:p-4 transition-colors",
@@ -171,8 +176,7 @@ export default function CajaPage() {
               </div>
               {cashSessionState.openingDate ? (
                 <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-                  <span>Fecha {formatDay(cashSessionState.openingDate)}</span>
-                  {cashSessionState.openedBy ? <span>· {cashSessionState.openedBy}</span> : null}
+                  <span>Fecha {formatDay(cashSessionState.openingDate)}{cashSessionState.openedBy ? ` · ${cashSessionState.openedBy}` : ""}</span>
                 </div>
               ) : null}
 
@@ -197,6 +201,7 @@ export default function CajaPage() {
                 </dl>
               ) : null}
             </div>
+            )}
           </section>
 
           <section data-tour="caja-saldos" className="space-y-2">
@@ -212,7 +217,7 @@ export default function CajaPage() {
                     <Icon size={16} aria-hidden="true" />
                     {label}
                   </dt>
-                  <dd className="text-base font-semibold tabular-nums">{formatMoney(value)}</dd>
+                  <dd className="text-base font-semibold tabular-nums">{loading ? <Skeleton className="h-5 w-16" /> : formatMoney(value)}</dd>
                 </div>
               ))}
             </dl>
@@ -221,8 +226,9 @@ export default function CajaPage() {
         <MovementsList
           title="Movimientos de caja"
           dateLabel={dateLabel}
-          emptyText={dashboard?.session ? "Todavía no hay movimientos en esta caja." : "Abre la caja para ver sus movimientos. Los días anteriores están en Cierres y en Bancos."}
+          emptyText={query ? "Ningún movimiento coincide con la búsqueda." : dashboard?.session ? "Todavía no hay movimientos en esta caja." : "Abre la caja para ver sus movimientos. Los días anteriores están en Cierres y en Bancos."}
           rows={cashRows}
+          loading={loading}
           balanceOf={(tx) => tx.cashBalance}
           resetKey={[query, dashboard?.session?._id]}
         />
@@ -347,7 +353,7 @@ export default function CajaPage() {
         </DrawerPopup>
       </Drawer>
 
-      <MovementDrawer scope="caja" cashOpen={cashSessionState.open} open={movementDrawer} onClose={() => setMovementDrawer(false)} />
+      <MovementDrawer scope="caja" cashOpen={loading || cashSessionState.open} open={movementDrawer} onClose={() => setMovementDrawer(false)} />
     </div>
   );
 }

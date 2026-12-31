@@ -196,11 +196,12 @@ export const page = query({
 });
 
 export const getById = query({
-  args: { id: v.id("purchases") },
+  args: { id: v.string() },
   handler: async (ctx, args) => {
-    // Recién eliminada o enlace viejo: no es un error, la pantalla dice que no existe
-    if (!(await ctx.db.get(args.id))) return null;
-    const { doc: purchase } = await requireDocAccess(ctx, "purchases", args.id);
+    // El id viene de la URL. Mal copiado, recién eliminada o enlace viejo: no es un error, la pantalla dice que no existe
+    const id = ctx.db.normalizeId("purchases", args.id);
+    if (!id || !(await ctx.db.get(id))) return null;
+    const { doc: purchase } = await requireDocAccess(ctx, "purchases", id);
     if (!purchase) return null;
     const supplier = await ctx.db.get(purchase.supplierId);
     return {

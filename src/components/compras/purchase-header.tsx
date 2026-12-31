@@ -20,7 +20,7 @@ function Inline({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="flex min-w-0 items-center gap-2">
       <dt className="text-muted-foreground">{label}</dt>
-      <dd className="font-medium">{value}</dd>
+      <dd className="min-w-0 break-words font-medium">{value}</dd>
     </div>
   );
 }
@@ -58,17 +58,17 @@ export function PurchaseHeader({ purchase, actions, taxRate, zeroTaxRate, onEdit
         inlineFilters
         actions={actions}
         filters={
-          <div className="flex min-w-0 items-center gap-4 text-sm">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1.5 text-sm">
             <span className="shrink-0 font-semibold">{documentLabel(purchase.documentType, purchase.number)}</span>
-            <span aria-hidden className="h-5 w-px shrink-0 bg-border" />
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold text-muted-foreground">
+            <span aria-hidden className="hidden h-5 w-px shrink-0 bg-border sm:block" />
+            <span aria-hidden className="hidden size-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold text-muted-foreground sm:flex">
               {purchase.supplierName[0]?.toUpperCase()}
             </span>
-            <span className="shrink-0 font-semibold">{purchase.supplierName}</span>
+            <span className="min-w-0 break-words font-semibold">{purchase.supplierName}</span>
             {supplier?.documentId && <span className="shrink-0 text-muted-foreground">RUC/CI {supplier.documentId}</span>}
             {supplier?.phone && <a href={`tel:${supplier.phone}`} className="shrink-0 text-muted-foreground hover:text-foreground">{supplier.phone}</a>}
-            {supplier?.email && <a href={`mailto:${supplier.email}`} className="shrink-0 text-muted-foreground hover:text-foreground">{supplier.email}</a>}
-            {supplier?.address && <span className="max-w-64 truncate text-muted-foreground" title={supplier.address}>{supplier.address}</span>}
+            {supplier?.email && <a href={`mailto:${supplier.email}`} className="min-w-0 break-all text-muted-foreground hover:text-foreground">{supplier.email}</a>}
+            {supplier?.address && <span className="max-w-full truncate text-muted-foreground sm:max-w-64" title={supplier.address}>{supplier.address}</span>}
             {!supplier && <span className="text-muted-foreground">Proveedor sin ficha</span>}
             {onEdit && (
               <Button variant="ghost" size="icon-sm" className="shrink-0 text-muted-foreground" aria-label="Editar datos de la compra" title="Editar datos de la compra" onClick={onEdit}>

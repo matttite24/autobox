@@ -232,7 +232,7 @@ export default function InventarioPage() {
               selectedCategoryId={categoryFilter}
               supplierFilter={supplierFilter}
               suppliers={suppliers ?? []}
-              categories={categories ?? []}
+              categories={categories}
               onSelectCategory={setCategoryFilter}
               onSelectSupplier={setSupplierFilter}
             />
@@ -413,7 +413,7 @@ export default function InventarioPage() {
           </Button>
         )}
         <div className="border-t bg-background px-6 py-4 shrink-0">
-          <PaginationBar page={page} totalPages={totalPages} onPageChange={setPage} total={total} pageSize={20} />
+          <PaginationBar page={page} totalPages={totalPages} onPageChange={setPage} total={result?.total} pageSize={20} />
         </div>
       </main>
 

@@ -39,26 +39,26 @@ export default function AjustesInventarioPage() {
       <AppHeader tour={ADJUSTMENTS_TOUR} title="Ajustes de inventario" mobileTitle="Ajustes" stacked back={{ href: "/inventario", label: "Volver al almacén" }} />
 
       <main data-tour="ajuste-lista" className="@container flex-1 min-w-0 overflow-y-auto pb-6">
-        <p className="px-6 py-4 text-xs text-muted-foreground">
+        <p className="px-4 py-4 text-xs sm:px-6 text-muted-foreground">
           Cada ajuste queda registrado de forma permanente con usuario, fecha, motivo y las cantidades
           antes y después del cambio. Los ajustes no se pueden editar ni eliminar.
         </p>
 
         <div className="overflow-auto">
           <Table>
-            <TableHeader className="[&_th]:bg-muted/72 [&_th]:font-semibold [&_th]:text-foreground/80 [&_th:first-child]:pl-6 [&_th:last-child]:pr-6">
+            <TableHeader className="[&_th]:bg-muted/72 [&_th]:font-semibold [&_th]:text-foreground/80 [&_th:first-child]:pl-4 [&_th:last-child]:pr-3 sm:[&_th:first-child]:pl-6 sm:[&_th:last-child]:pr-6">
               <TableRow>
                 <TableHead className="w-24">Nº</TableHead>
-                <TableHead>Fecha</TableHead>
+                <TableHead className="hidden @2xl:table-cell">Fecha</TableHead>
                 <TableHead className="hidden @3xl:table-cell">Usuario</TableHead>
                 <TableHead>Motivo</TableHead>
                 <TableHead className="hidden text-center @2xl:table-cell">Productos</TableHead>
-                <TableHead className="text-right">Δ unidades</TableHead>
-                <TableHead className="text-right">Impacto costo</TableHead>
-                <TableHead className="w-24"><span className="sr-only">Acciones</span></TableHead>
+                <TableHead className="text-right"><span className="@2xl:hidden">Cambio</span><span className="hidden @2xl:inline">Δ unidades</span></TableHead>
+                <TableHead className="hidden text-right @2xl:table-cell">Impacto costo</TableHead>
+                <TableHead className="w-10 @2xl:w-24"><span className="sr-only">Acciones</span></TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody className="[&_td]:py-3 [&_td:first-child]:pl-6 [&_td:last-child]:pr-6">
+            <TableBody className="[&_td]:py-3 [&_td:first-child]:pl-4 [&_td:last-child]:pr-3 sm:[&_td:first-child]:pl-6 sm:[&_td:last-child]:pr-6">
               {adjustments === undefined ? (
                 Array.from({ length: 5 }).map((_, i) => (
                   <TableRow key={i}>
@@ -91,10 +91,11 @@ export default function AjustesInventarioPage() {
                           {formatAdjustmentNumber(adj.number)}
                         </button>
                       </TableCell>
-                      <TableCell className="whitespace-normal break-words leading-snug text-sm">{format(new Date(adj.createdAt), "d MMM yyyy, HH:mm", { locale: es })}</TableCell>
+                      <TableCell className="hidden whitespace-normal break-words leading-snug text-sm @2xl:table-cell">{format(new Date(adj.createdAt), "d MMM yyyy, HH:mm", { locale: es })}</TableCell>
                       <TableCell className="hidden whitespace-normal break-words leading-snug text-sm @3xl:table-cell">{adj.userName}</TableCell>
-                      <TableCell className="min-w-32 whitespace-normal break-words leading-snug text-sm">
+                      <TableCell className="whitespace-normal break-words leading-snug text-sm">
                         {adj.reason}
+                        <span className="block text-xs text-muted-foreground @2xl:hidden">{format(new Date(adj.createdAt), "d MMM yyyy, HH:mm", { locale: es })}</span>
                         <span className="block text-xs text-muted-foreground @3xl:hidden">{adj.userName}</span>
                       </TableCell>
                       <TableCell className="hidden text-center text-sm @2xl:table-cell">{adj.items.length}</TableCell>
@@ -105,17 +106,18 @@ export default function AjustesInventarioPage() {
                         )}
                       >
                         {adj.totalDelta > 0 ? `+${adj.totalDelta}` : adj.totalDelta}
+                        <span className="block text-xs font-normal text-muted-foreground @2xl:hidden">{money.format(adj.totalCostImpact)}</span>
                       </TableCell>
                       <TableCell
                         className={cn(
-                          "text-right tabular-nums",
+                          "hidden text-right tabular-nums @2xl:table-cell",
                           adj.totalCostImpact > 0 ? "text-success-foreground" : adj.totalCostImpact < 0 ? "text-destructive-foreground" : "text-muted-foreground"
                         )}
                       >
                         {money.format(adj.totalCostImpact)}
                       </TableCell>
                       <TableCell className="relative z-10 text-right">
-                        <div className="flex items-center justify-end gap-1">
+                        <div className="flex items-center justify-end @2xl:gap-1">
                           <Button
                             variant="ghost"
                             size="icon-sm"
@@ -134,7 +136,7 @@ export default function AjustesInventarioPage() {
                     </TableRow>,
                     expanded ? (
                       <TableRow key={`${adj._id}-detail`} className="bg-muted/30 hover:bg-muted/30">
-                        <TableCell colSpan={8} className="px-6 py-4">
+                        <TableCell colSpan={8} className="whitespace-normal px-4 py-4 sm:px-6">
                           {adj.note && (
                             <p className="mb-3 text-xs text-muted-foreground">
                               <span className="font-medium text-foreground">Observaciones:</span> {adj.note}
@@ -144,19 +146,22 @@ export default function AjustesInventarioPage() {
                             <table className="w-full text-xs">
                               <thead className="border-b">
                                 <tr>
-                                  <th className="px-3 py-2 text-left font-medium text-muted-foreground">Producto</th>
-                                  <th className="px-3 py-2 text-left font-medium text-muted-foreground">SKU</th>
-                                  <th className="px-3 py-2 text-right font-medium text-muted-foreground">Anterior</th>
-                                  <th className="px-3 py-2 text-right font-medium text-muted-foreground">Nueva</th>
-                                  <th className="px-3 py-2 text-right font-medium text-muted-foreground">Diferencia</th>
-                                  <th className="px-3 py-2 text-right font-medium text-muted-foreground">Impacto costo</th>
+                                  <th className="py-2 text-left font-medium text-muted-foreground @2xl:px-3">Producto</th>
+                                  <th className="hidden px-3 py-2 text-left font-medium text-muted-foreground @2xl:table-cell">SKU</th>
+                                  <th className="px-2 py-2 text-right font-medium text-muted-foreground @2xl:px-3">Anterior</th>
+                                  <th className="px-2 py-2 text-right font-medium text-muted-foreground @2xl:px-3">Nueva</th>
+                                  <th className="py-2 pl-2 text-right font-medium text-muted-foreground @2xl:px-3">Diferencia</th>
+                                  <th className="hidden px-3 py-2 text-right font-medium text-muted-foreground @2xl:table-cell">Impacto costo</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-border">
                                 {adj.items.map((item) => (
                                   <tr key={item.inventoryId}>
-                                    <td className="px-3 py-2 font-medium">{item.name}</td>
-                                    <td className="px-3 py-2 font-mono text-muted-foreground">{item.sku ?? item.code}</td>
+                                    <td className="break-words py-2 font-medium @2xl:px-3">
+                                      {item.name}
+                                      <span className="block break-all font-mono font-normal text-muted-foreground @2xl:hidden">{item.sku ?? item.code}</span>
+                                    </td>
+                                    <td className="hidden px-3 py-2 font-mono @2xl:table-cell text-muted-foreground">{item.sku ?? item.code}</td>
                                     <td className="px-3 py-2 text-right tabular-nums">{item.previousQuantity}</td>
                                     <td className="px-3 py-2 text-right tabular-nums">{item.newQuantity}</td>
                                     <td
@@ -167,7 +172,7 @@ export default function AjustesInventarioPage() {
                                     >
                                       {item.delta > 0 ? `+${item.delta}` : item.delta}
                                     </td>
-                                    <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">
+                                    <td className="hidden px-3 py-2 text-right tabular-nums text-muted-foreground @2xl:table-cell">
                                       {item.costPrice !== undefined
                                         ? money.format(money.mul(item.costPrice, item.delta))
                                         : "—"}

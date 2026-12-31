@@ -64,3 +64,9 @@ test("la lista filtra las que faltan facturar y encuentra por número", async ()
   expect((await list("SinFacturar")).total).toBe(1);
   for (const search of ["1", "#1", "VTA-0001", "trabajo"]) expect((await list("Todas", search)).total).toBe(1);
 });
+
+test("una venta sin productos no se puede completar", async () => {
+  const { as, orgId } = await paidSale();
+  const empty = await as.mutation(api.sales.create, { orgId, clientName: "Consumidor Final" });
+  await expect(as.mutation(api.sales.updateStatus, { id: empty, status: "Completada" })).rejects.toThrow("vacía");
+});

@@ -153,7 +153,7 @@ export default function ComprasPage() {
     dueSoon: money.sum(owed.map((row) => dueWithinWeek(row, now))),
   };
   const cards: { id: StatusFilter; label: string; value: string; hint?: string; icon: React.ReactNode; tone?: "danger" }[] = [
-    { id: "borradores", label: "Por cargar", value: String(drafts), hint: drafts === 1 ? "borrador sin cargar" : "borradores sin cargar", icon: <PackageDownIcon className="size-5" /> },
+    { id: "borradores", label: "Por cargar", value: String(drafts), hint: !rows ? undefined : drafts === 1 ? "borrador sin cargar" : "borradores sin cargar", icon: <PackageDownIcon className="size-5" /> },
     { id: "porpagar", label: "Deuda con proveedores", value: money.format(totals.balance), hint: rows ? `${suppliersOwed} ${suppliersOwed === 1 ? "proveedor" : "proveedores"}` : undefined, icon: <MoneyBagIcon className="size-5" /> },
     { id: "porvencer", label: "Vence en 7 días", value: money.format(totals.dueSoon), icon: <ClockIcon className="size-5 text-warning-foreground" /> },
     { id: "vencidas", label: "Deuda vencida", value: money.format(totals.overdue), icon: <AlertCircleIcon className="size-5" />, tone: "danger" },
@@ -202,7 +202,8 @@ export default function ComprasPage() {
         }
         view={
           <>
-            {section === "compras" && <ViewToggle value={view} onChange={setView} />}
+            {/* En el teléfono siempre son tarjetas */}
+            {section === "compras" && <div className="hidden md:contents"><ViewToggle value={view} onChange={setView} /></div>}
             <Button data-tour="compra-xml" size="sm" variant="outline" className="shrink-0" render={<Link href="/compras/importar" />} aria-label="Importar factura XML">
               <FileIcon className="size-4" />
               <span className="hidden sm:inline">Importar XML</span>
@@ -237,7 +238,7 @@ export default function ComprasPage() {
                     {card.label}
                     {card.icon}
                   </span>
-                  <span className={cn("text-2xl font-bold tabular-nums", card.tone === "danger" && "text-destructive-foreground")}>{card.value}</span>
+                  <span className={cn("text-2xl font-bold tabular-nums", card.tone === "danger" && "text-destructive-foreground")}>{rows ? card.value : <Skeleton className="h-8 w-24 max-w-full" />}</span>
                   <span className="mt-0.5 min-h-4 text-xs text-muted-foreground">{card.hint ?? " "}</span>
                 </button>
               );
@@ -255,7 +256,7 @@ export default function ComprasPage() {
             {section === "agenda" && (rows ? <PurchaseAgendaView rows={rows} search={debouncedSearch} now={now} /> : <Skeleton className="h-40 w-full" />)}
 
             {section === "compras" && view === "table" && (
-              <div className="overflow-hidden rounded-xl border bg-card">
+              <div className="hidden overflow-hidden rounded-xl border bg-card md:block">
                 <div className="overflow-x-auto">
                   <Table>
                     <TableHeader className="[&_th]:bg-muted/72 [&_th]:font-semibold [&_th]:text-foreground/80">
@@ -336,8 +337,8 @@ export default function ComprasPage() {
               </div>
             )}
 
-            {section === "compras" && view === "cards" && (
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {section === "compras" && (
+              <div className={cn("grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4", view === "table" && "md:hidden")}>
                 {paginatedItems === undefined ? (
                   Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-32 w-full rounded-xl" />)
                 ) : paginatedItems.length > 0 ? (
@@ -379,9 +380,9 @@ export default function ComprasPage() {
                     );
                   })
                 ) : (
-                  <div className="col-span-full flex flex-col items-center justify-center rounded-xl border border-dashed bg-card py-12 text-muted-foreground">
+                  <div className="col-span-full flex flex-col items-center justify-center rounded-xl border border-dashed bg-card px-6 py-12 text-center text-muted-foreground">
                     <ShoppingCartIcon className="mb-3 size-12 opacity-20" />
-                    <p>{filtering ? "No hay compras con estos filtros." : "Aún no hay compras."}</p>
+                    <p>{filtering ? "No hay compras con estos filtros." : "Aún no hay compras. Crea la primera con «Nueva compra»."}</p>
                   </div>
                 )}
               </div>
@@ -389,8 +390,8 @@ export default function ComprasPage() {
           </div>
         </div>
         {section === "compras" && (
-          <div className="shrink-0 border-t bg-background px-6 py-4">
-            <PaginationBar page={page} totalPages={totalPages} onPageChange={setPage} total={total} pageSize={PAGE_SIZE} />
+          <div className="shrink-0 border-t bg-background px-4 py-3 sm:px-6 sm:py-4">
+            <PaginationBar page={page} totalPages={totalPages} onPageChange={setPage} total={listed?.total} pageSize={PAGE_SIZE} />
           </div>
         )}
       </main>

@@ -97,7 +97,7 @@ export function AssignmentFields({
   ];
 
   return (
-    <div className="grid gap-4 sm:grid-cols-[1fr_1fr_9rem]">
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_1fr_9rem]">
       <Field>
         <FieldLabel>Técnico asignado</FieldLabel>
         <Select

@@ -41,7 +41,7 @@ const back = (id: string) => ({ href: `/compras/${id}`, label: "Volver a la comp
 
 export default function PurchaseLoadClientPage() {
   const { id } = useParams<{ id: string }>();
-  const purchase = useQuery(api.purchases.getById, { id: id as Id<"purchases"> });
+  const purchase = useQuery(api.purchases.getById, { id });
 
   if (!purchase) {
     return (
@@ -212,21 +212,22 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
               </p>
             </div>
 
-            <div data-tour="carga-tabla" className="overflow-x-auto rounded-xl border bg-card">
-              <Table className="min-w-[72rem]">
-                <TableHeader>
+            {/* Con ancho es una tabla; sin él (teléfono), cada producto se apila en su propia ficha */}
+            <div data-tour="carga-tabla" className="@container rounded-xl border bg-card">
+              <Table className="@max-4xl:block">
+                <TableHeader className="@max-4xl:hidden">
                   <TableRow>
-                    <TableHead className="w-16">Entra</TableHead>
-                    <TableHead className="w-60">Código</TableHead>
+                    <TableHead className="w-14">Entra</TableHead>
+                    <TableHead className="w-40 @6xl:w-60">Código</TableHead>
                     <TableHead>Producto</TableHead>
-                    <TableHead className="w-56">Categoría</TableHead>
+                    <TableHead className="w-36 @6xl:w-56">Categoría</TableHead>
                     <TableHead className="w-16 text-right">Cant.</TableHead>
-                    <TableHead className="w-32 text-right">Costo</TableHead>
-                    <TableHead className="w-28 text-right">Stock</TableHead>
-                    <TableHead className="w-32 text-right">Venta sin IVA</TableHead>
+                    <TableHead className="w-24 text-right @6xl:w-32">Costo</TableHead>
+                    <TableHead className="w-20 text-right @6xl:w-28">Stock</TableHead>
+                    <TableHead className="w-28 text-right @6xl:w-32">Venta sin IVA</TableHead>
                   </TableRow>
                 </TableHeader>
-                <TableBody>
+                <TableBody className="@max-4xl:block">
                   {items.map((line) => {
                     const product = line.inventoryId ? byId.get(line.inventoryId) : undefined;
                     const skipped = skippedOf(line);
@@ -239,17 +240,18 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
                     const pct = previous > 0 ? (line.unitCost - previous) / previous : 0;
                     const changesCost = previous > 0 && !money.eq(previous, line.unitCost);
                     return (
-                      <TableRow key={line.id}>
-                        <TableCell className="align-top">
+                      <TableRow key={line.id} className="@max-4xl:grid @max-4xl:grid-cols-2 @max-4xl:p-2">
+                        <TableCell className="align-top @max-4xl:col-span-2 @max-4xl:flex @max-4xl:items-center @max-4xl:gap-2">
                           <Checkbox
-                            className="mt-1.5"
+                            className="@4xl:mt-1.5"
                             aria-label={`${line.description} entra al inventario`}
                             disabled={Boolean(line.inventoryId)}
                             checked={!skipped}
                             onCheckedChange={(checked) => save({ plan: change(line.id, { skip: checked !== true }) })}
                           />
+                          <span aria-hidden className="text-sm @4xl:hidden">Entra al inventario</span>
                         </TableCell>
-                        <TableCell className="align-top">
+                        <TableCell className="whitespace-normal break-all align-top @max-4xl:col-span-2">
                           {!line.inventoryId && !skipped ? (
                             <CodeInput
                               label={`Código de ${nameOf(line)}`}
@@ -263,7 +265,7 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
                             <span className="inline-block py-1.5 font-mono text-xs">{codes[line.id] || "—"}</span>
                           )}
                         </TableCell>
-                        <TableCell className="whitespace-normal align-top">
+                        <TableCell className="whitespace-normal break-words align-top @max-4xl:col-span-2">
                           {(!line.inventoryId && !skipped) || isService(line) ? (
                             <Input size="sm" aria-label={skipped ? "Nombre del servicio" : "Nombre del producto nuevo"} value={nameOf(line)} onChange={(e) => change(line.id, { name: e.target.value })} onBlur={() => save({})} />
                           ) : (
@@ -290,7 +292,8 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
                           )}
                           {product?.status === "Inactivo" && <span className="mt-1 block text-xs font-medium text-warning-foreground">El producto está inactivo.</span>}
                         </TableCell>
-                        <TableCell className="align-top">
+                        <TableCell className="whitespace-normal break-words align-top @max-4xl:col-span-2">
+                          <span className="block text-left text-xs font-normal text-muted-foreground @4xl:hidden">Categoría</span>
                           {!line.inventoryId && !skipped && !match ? (
                             <SearchSelect
                               label={`Categoría de ${nameOf(line)}`}
@@ -303,15 +306,18 @@ function LoadForm({ purchase }: { purchase: Purchase & { supplierData?: Doc<"cli
                             <span className="inline-block py-1.5 text-muted-foreground">{categories?.find((c) => c._id === (product ?? match)?.categoryId)?.name ?? "—"}</span>
                           )}
                         </TableCell>
-                        <TableCell className="text-right align-top tabular-nums"><span className="inline-block py-1.5">{line.quantity}</span></TableCell>
-                        <TableCell className="text-right align-top tabular-nums">
+                        <TableCell className="text-right align-top tabular-nums @max-4xl:text-left"><span className="block text-left text-xs font-normal text-muted-foreground @4xl:hidden">Cantidad</span><span className="inline-block py-1.5">{line.quantity}</span></TableCell>
+                        <TableCell className="text-right align-top tabular-nums @max-4xl:text-left">
+                          <span className="block text-left text-xs font-normal text-muted-foreground @4xl:hidden">Costo</span>
                           <span className="inline-block py-1.5">{money.format(line.unitCost)}</span>
                           {previous > 0 && !money.eq(previous, line.unitCost) && <span className="block text-xs text-muted-foreground">antes {money.format(previous)}</span>}
                         </TableCell>
-                        <TableCell className="text-right align-top tabular-nums">
+                        <TableCell className="text-right align-top tabular-nums @max-4xl:text-left">
+                          <span className="block text-left text-xs font-normal text-muted-foreground @4xl:hidden">Stock</span>
                           <span className="inline-block py-1.5">{skipped ? "—" : `${before} → ${before + line.quantity}`}</span>
                         </TableCell>
-                        <TableCell className="text-right align-top tabular-nums">
+                        <TableCell className="text-right align-top tabular-nums @max-4xl:text-left">
+                          <span className="block text-left text-xs font-normal text-muted-foreground @4xl:hidden">Venta sin IVA</span>
                           {(!line.inventoryId && !skipped && !match) || isService(line) ? (
                             <Input size="sm" type="number" min="0" step="0.01" aria-label="Precio de venta sin IVA" className="text-right" value={priceOf(line)} onChange={(e) => change(line.id, { salePrice: e.target.value === "" ? undefined : Number(e.target.value) })} onBlur={() => save({})} />
                           ) : (

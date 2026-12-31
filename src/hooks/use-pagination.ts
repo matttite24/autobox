@@ -21,6 +21,7 @@ export function usePagination<T>(items: T[] | undefined, defaultPageSize = 20, r
     setPage,
     totalPages,
     paginatedItems,
-    total: items?.length ?? 0,
+    /** Sin definir mientras carga. */
+    total: items?.length,
   };
 }

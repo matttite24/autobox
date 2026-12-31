@@ -8,7 +8,6 @@ import { useParams, useRouter } from "next/navigation";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
-import type { Id } from "@convex/_generated/dataModel";
 import { AppHeader } from "@/components/app-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -48,7 +47,7 @@ export default function PurchaseClientPage() {
   const router = useRouter();
   const { id } = useParams<{ id: string }>();
   const { orgId, isManager } = useOrg();
-  const purchase = useQuery(api.purchases.getById, { id: id as Id<"purchases"> });
+  const purchase = useQuery(api.purchases.getById, { id });
   const settings = useQuery(api.organizations.settings, orgId ? { orgId } : "skip");
   const cancelPurchase = useMutation(api.purchases.cancel);
   const removePurchase = useMutation(api.purchases.remove);
@@ -170,7 +169,7 @@ export default function PurchaseClientPage() {
 
       <main className="flex-1 overflow-y-auto bg-muted/10 p-4 sm:p-6">
         <div className="w-full">
-          <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_19rem]">
+          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_19rem]">
           {/* 2 · Ítems y buscador */}
           <section data-tour="compra-lineas" className="min-w-0">
             <h2 className="mb-4 text-base font-semibold">Ítems de la compra</h2>

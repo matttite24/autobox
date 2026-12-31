@@ -80,7 +80,7 @@ export default function DiagnosticoPage() {
             <Input
               value={documentId}
               onChange={(e) => setDocumentId(e.target.value)}
-              placeholder="Pega aquí el documentId del cliente"
+              placeholder="Cédula, nombre o teléfono del cliente"
             />
             <Button type="submit">Buscar</Button>
           </form>

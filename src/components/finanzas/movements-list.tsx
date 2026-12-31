@@ -5,6 +5,7 @@ import { useState } from "react";
 import { usePagination } from "@/hooks/use-pagination";
 import { PaginationBar } from "@/components/pagination-bar";
 import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { ArrowDownLeftIcon, ArrowLeftRightIcon, ArrowUpRightIcon, BanknoteIcon, CreditCardIcon, ReceiptIcon, ShoppingCartIcon, TagIcon, WalletIcon, WrenchIcon } from "@/components/icons";
 import { TransactionDetailsSheet } from "@/components/finanzas/transaction-details-sheet";
@@ -129,6 +130,8 @@ type Props = {
   calendar?: React.ReactNode;
   emptyText?: string;
   rows: FinanceTransaction[];
+  /** Aún no llegan los datos: ni ceros ni «no hay movimientos». */
+  loading?: boolean;
   /** Resumen sobre la lista; la Caja lo muestra en su columna izquierda. */
   totals?: [string, number][];
   /** Saldo que quedó tras el movimiento en lo que se está viendo (una cuenta, todas o la caja). */
@@ -137,9 +140,9 @@ type Props = {
   resetKey: unknown[];
 };
 
-export function MovementsList({ title, onClearFilter, dateLabel, calendar, rows, totals, balanceOf, resetKey, emptyText = "No hay movimientos en este periodo." }: Props) {
+export function MovementsList({ title, onClearFilter, dateLabel, calendar, rows, loading = false, totals, balanceOf, resetKey, emptyText = "No hay movimientos en este periodo." }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const { page, setPage, totalPages, paginatedItems, total } = usePagination(rows, 30, resetKey);
+  const { page, setPage, totalPages, paginatedItems, total } = usePagination(loading ? undefined : rows, 30, resetKey);
   const selected = rows.find((tx) => tx.id === selectedId) ?? null;
 
   return (
@@ -153,7 +156,7 @@ export function MovementsList({ title, onClearFilter, dateLabel, calendar, rows,
         ) : (
           <h2 className="text-sm font-semibold">{title}</h2>
         )}
-        <div data-tour="fechas" className="flex shrink-0 items-center gap-2">
+        <div data-tour="fechas" className="flex min-w-0 flex-wrap items-center gap-2">
           <p className="text-sm text-muted-foreground">{dateLabel}</p>
           {calendar}
         </div>
@@ -163,7 +166,7 @@ export function MovementsList({ title, onClearFilter, dateLabel, calendar, rows,
           {totals.map(([label, value]) => (
             <div key={label}>
               <dt className="text-xs text-muted-foreground">{label}</dt>
-              <dd className="text-base font-semibold tabular-nums">{formatMoney(value)}</dd>
+              <dd className="text-base font-semibold tabular-nums">{loading ? <Skeleton className="mt-1 h-5 w-20 max-w-full" /> : formatMoney(value)}</dd>
             </div>
           ))}
         </dl>
@@ -229,7 +232,9 @@ export function MovementsList({ title, onClearFilter, dateLabel, calendar, rows,
                   </p>
                 </button>
               ))}
-              {!rows.length ? (
+          {loading ? (
+            <div className="space-y-3 p-4 sm:px-5">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-12 w-full rounded-lg" />)}</div>
+          ) : !rows.length ? (
             <div className="px-4 py-12 text-center text-sm text-muted-foreground">{emptyText}</div>
           ) : null}
         </div>

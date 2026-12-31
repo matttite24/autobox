@@ -14,6 +14,7 @@ import { NewReconciliationDialog } from "@/components/finanzas/new-reconciliatio
 import { monthLabel, ReconciliationView } from "@/components/finanzas/reconciliation-view";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 export default function ConciliacionPage() {
@@ -32,10 +33,12 @@ export default function ConciliacionPage() {
         </Button>
       </ModuleTabs>
 
-      <main data-tour="conciliacion-lista" className="min-h-0 flex-1 overflow-auto p-4 sm:p-6">
+      <main data-tour="conciliacion-lista" className="min-h-0 flex-1 overflow-auto p-4 sm:p-6 @container">
         {selected ? (
           <ReconciliationView id={selected} onBack={() => setSelected(null)} />
-        ) : rows === undefined ? null : rows.length === 0 ? (
+        ) : rows === undefined ? (
+          <Skeleton className="h-40 w-full rounded-xl" />
+        ) : rows.length === 0 ? (
           <p className="py-16 text-center text-sm text-muted-foreground">
             Todavía no hay conciliaciones. Crea una a partir del estado de cuenta.
           </p>
@@ -45,21 +48,25 @@ export default function ConciliacionPage() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Mes</TableHead>
-                  <TableHead>Cuenta</TableHead>
+                  <TableHead className="hidden @2xl:table-cell">Cuenta</TableHead>
                   <TableHead className="text-right">Saldo del estado</TableHead>
-                  <TableHead className="text-right">Diferencia</TableHead>
+                  <TableHead className="hidden text-right @2xl:table-cell">Diferencia</TableHead>
                   <TableHead className="text-right">Estado</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {rows.map((row) => (
                   <TableRow key={row._id} className="cursor-pointer" onClick={() => setSelected(row._id)}>
-                    <TableCell className="font-medium">
+                    <TableCell className="whitespace-normal break-words leading-snug font-medium">
                       <button type="button" className="text-left">{monthLabel(row.year, row.month)}</button>
+                      <span className="block text-xs font-normal text-muted-foreground @2xl:hidden">{row.bankName}</span>
                     </TableCell>
-                    <TableCell className="min-w-32 whitespace-normal break-words leading-snug">{row.bankName}</TableCell>
-                    <TableCell className="text-right tabular-nums">{money.format(row.closingBalance)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{money.format(row.difference)}</TableCell>
+                    <TableCell className="hidden min-w-32 whitespace-normal @2xl:table-cell break-words leading-snug">{row.bankName}</TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {money.format(row.closingBalance)}
+                      {money.compare(row.difference, 0) !== 0 && <span className="block text-xs text-warning-foreground @2xl:hidden">Dif. {money.format(row.difference)}</span>}
+                    </TableCell>
+                    <TableCell className="hidden text-right tabular-nums @2xl:table-cell">{money.format(row.difference)}</TableCell>
                     <TableCell className="text-right">
                       <Badge variant={row.status === "Cerrada" ? "default" : "outline"}>{row.status}</Badge>
                     </TableCell>

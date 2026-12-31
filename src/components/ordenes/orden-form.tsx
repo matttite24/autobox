@@ -506,7 +506,7 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
                     ref={searchRef}
                     autoFocus
                     className="pl-9"
-                    placeholder="Buscar por nombre, cédula o teléfono"
+                    placeholder="Nombre, cédula, teléfono o placa"
                     value={clientSearch}
                     onChange={(e) => setClientSearch(e.target.value)}
                     onKeyDown={onSearchKey}
@@ -776,7 +776,7 @@ export function OrdenForm({ trigger, open: externalOpen, onOpenChange: externalO
             hint={clientDone ? `Elige ${isCotizacion ? "un" : "el"} ${asset} para continuar` : "Completa los pasos anteriores"}
             onEdit={() => setStep(3)}
           >
-            <div className="grid gap-3 sm:grid-cols-[10rem_1fr]">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-[10rem_1fr]">
               <Field>
                 <FieldLabel>Kilometraje</FieldLabel>
                 <Input

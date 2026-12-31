@@ -262,7 +262,7 @@ export function VehiculoForm({ vehicle, trigger, open: openProp, onOpenChange, o
                     <SearchIcon className="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
                     <Input
                       className="pl-9"
-                      placeholder="Buscar por nombre, cédula o teléfono"
+                      placeholder="Nombre, cédula o teléfono"
                       value={clientSearch}
                       onChange={(e) => setClientSearch(e.target.value)}
                       onKeyDown={(e) => {

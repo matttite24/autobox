@@ -103,7 +103,7 @@ export default function NominaPage() {
   const [year, setYear] = useState(() => new Date().getFullYear());
   const [status, setStatus] = useState<Status | "Todos">("Todos");
   const [newMonth, setNewMonth] = useState(() => new Date().getMonth() + 1);
-  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [pickedRunId, setSelectedRunId] = useState<string | null>(null);
   const [selectedPaymentId, setSelectedPaymentId] = useState<string | null>(null);
   const [payingPaymentId, setPayingPaymentId] = useState<string | null>(null);
   const [paymentsPage, setPaymentsPage] = useState(1);
@@ -129,6 +129,8 @@ export default function NominaPage() {
 
   const runs = useQuery(api.payroll.listRuns, orgId ? { orgId, year, status: status === "Todos" ? undefined : status } : "skip") as PayrollRun[] | undefined;
   const allYearRuns = useQuery(api.payroll.listRuns, orgId ? { orgId, year } : "skip") as PayrollRun[] | undefined;
+  // Sin elegir ninguno se abre el más reciente
+  const selectedRunId = pickedRunId ?? (runs?.[0] ? String(runs[0]._id) : null);
   const createRun = useMutation(api.payroll.createRun);
   const details = useQuery(api.payroll.getRunDetails, selectedRunId ? { runId: selectedRunId as never } : "skip") as PayrollDetails | null | undefined;
   const workers = usePeople(orgId, "Trabajador") as Worker[] | undefined;
@@ -181,7 +183,7 @@ export default function NominaPage() {
     () => filteredPayments.slice((safePaymentsPage - 1) * paymentsPageSize, safePaymentsPage * paymentsPageSize),
     [filteredPayments, safePaymentsPage, paymentsPageSize],
   );
-  const runExistsForSelection = (allYearRuns ?? []).some((run) => run.status !== "Anulado" && run.periodYear === year && run.periodMonth === newMonth);
+  const existingRun = (allYearRuns ?? []).find((run) => run.status !== "Anulado" && run.periodYear === year && run.periodMonth === newMonth);
 
   function openPayment(payment: PayrollPayment) {
     setSelectedPaymentId(String(payment._id));
@@ -207,7 +209,7 @@ export default function NominaPage() {
         search={{ value: searchTerm, onChange: setSearchTerm, placeholder: "Buscar trabajador o lote..." }}
         filters={
           <Select value={year} onValueChange={(value) => setYear(value as number)} items={yearOptions.map((value) => ({ value, label: String(value) }))}>
-            <SelectTrigger className="h-9 w-24" size="sm">
+            <SelectTrigger aria-label="Año" className="h-9 w-24 min-w-0" size="sm">
               <SelectValue />
             </SelectTrigger>
             <SelectPopup>
@@ -222,7 +224,7 @@ export default function NominaPage() {
         view={
           <>
             <Select value={newMonth} onValueChange={(value) => setNewMonth(value as number)} items={MONTHS.map((label, index) => ({ value: index + 1, label }))}>
-              <SelectTrigger className="h-9 w-32 hidden sm:flex" size="sm">
+              <SelectTrigger aria-label="Mes de la nómina" className="h-9 w-32 min-w-0" size="sm">
                 <SelectValue />
               </SelectTrigger>
               <SelectPopup>
@@ -236,23 +238,17 @@ export default function NominaPage() {
             <Button
               data-tour="nomina-nuevo"
               size="sm"
-              onClick={() => orgId && runAction(async () => {
-                if (runExistsForSelection) {
-                  toastManager.add({
-                    type: "warning",
-                    title: "Nómina existente",
-                    description: "Ya existe una nómina para este período.",
-                  });
-                  return;
-                }
+              aria-label={existingRun ? "Abrir la nómina de este mes" : "Crear nómina"}
+              variant={existingRun ? "outline" : "default"}
+              disabled={allYearRuns === undefined}
+              onClick={() => existingRun ? setSelectedRunId(String(existingRun._id)) : orgId && runAction(async () => {
                 const runId = await createRun({ orgId, periodYear: year, periodMonth: newMonth });
                 setSelectedRunId(String(runId));
                 setPaymentsPage(1);
               }, "Nómina creada")}
-              disabled={runExistsForSelection}
             >
-              <PlusIcon className="size-4" />
-              <span className="hidden sm:inline">Crear</span>
+              {/* Solo hay una nómina por mes: si ya existe, el botón la abre */}
+              {existingRun ? "Abrir" : <><PlusIcon className="size-4" /><span className="hidden sm:inline">Crear</span></>}
             </Button>
           </>
         }
@@ -331,10 +327,10 @@ export default function NominaPage() {
 
         <section data-tour="nomina-detalle" className="min-h-0 flex-1 overflow-hidden rounded-3xl border bg-background">
           {!details ? (
-            selectedRunId && details === undefined ? (
+            runs === undefined || (selectedRunId && details === undefined) ? (
               <div className="grid gap-3 p-4">{Array.from({ length: 5 }, (_, i) => <Skeleton key={i} className="h-9 w-full" />)}</div>
             ) : (
-              <div className="p-6 text-sm text-muted-foreground">Selecciona un lote.</div>
+              <div className="p-6 text-sm text-muted-foreground">{status === "Todos" ? "Todavía no hay nóminas este año. Elige el mes arriba y pulsa «Crear»." : "No hay lotes con este estado."}</div>
             )
           ) : (
             <div className="flex h-full min-h-0 flex-col">
@@ -391,18 +387,25 @@ export default function NominaPage() {
                   </div>
                 </div>
               </div>
-              <div className="min-h-0 flex-1 overflow-auto">
-                <div className="grid min-w-[820px] grid-cols-[1.4fr_.7fr_.7fr_.9fr_.8fr_.8fr_1fr] border-b bg-muted/40 px-3 py-2 text-xs font-medium text-muted-foreground">
-                  <span>Trabajador</span><span>Sueldo</span><span>Ingresos</span><span>Descuentos</span><span>Neto</span><span>Estado</span><span className="text-right">Acciones</span>
+              <div className="@container min-h-0 flex-1 overflow-auto">
+                <div className="hidden grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 @2xl:grid-cols-[minmax(0,1fr)_6rem_6.5rem_12rem] @5xl:grid-cols-[1.4fr_.7fr_.7fr_.9fr_.8fr_.8fr_12rem] border-b bg-muted/40 @2xl:grid px-3 py-2 text-xs font-medium text-muted-foreground">
+                  <span>Trabajador</span><span className="hidden @5xl:block">Sueldo</span><span className="hidden @5xl:block">Ingresos</span><span className="hidden @5xl:block">Descuentos</span><span>Neto</span><span>Estado</span><span className="text-right">Acciones</span>
                 </div>
                 {pagedPayments.map((payment) => (
-                  <div key={payment._id} className="grid min-w-[820px] grid-cols-[1.4fr_.7fr_.7fr_.9fr_.8fr_.8fr_1fr] items-center border-b px-3 py-2 text-sm">
-                    <span className="font-medium">{payment.workerName}</span>
-                    <span>{formatCurrency(payment.salaryAmount)}</span>
-                    <span>{formatCurrency(payment.incomeAmount)}</span>
-                    <span>{formatCurrency(deductions(payment))}</span>
-                    <span>{formatCurrency(payment.netAmount)}</span>
-                    <Badge>{payment.status}</Badge>
+                  <div key={payment._id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 @2xl:grid-cols-[minmax(0,1fr)_6rem_6.5rem_12rem] @5xl:grid-cols-[1.4fr_.7fr_.7fr_.9fr_.8fr_.8fr_12rem] items-center border-b px-3 py-2 text-sm">
+                    <span className="min-w-0 break-words font-medium">
+                      {payment.workerName}
+                      <span className="block text-xs font-normal text-muted-foreground @5xl:hidden">
+                        Sueldo {formatCurrency(payment.salaryAmount)}
+                        {payment.incomeAmount > 0 && ` · Ingresos ${formatCurrency(payment.incomeAmount)}`}
+                        {deductions(payment) > 0 && ` · Descuentos ${formatCurrency(deductions(payment))}`}
+                      </span>
+                    </span>
+                    <span className="hidden @5xl:block">{formatCurrency(payment.salaryAmount)}</span>
+                    <span className="hidden @5xl:block">{formatCurrency(payment.incomeAmount)}</span>
+                    <span className="hidden @5xl:block">{formatCurrency(deductions(payment))}</span>
+                    <span className="text-right font-medium tabular-nums @2xl:text-left">{formatCurrency(payment.netAmount)}</span>
+                    <Badge className="justify-self-start">{payment.status}</Badge>
                     <div className="flex justify-end gap-2">
                       <Button size="sm" variant="outline" onClick={() => openPayment(payment)}>Abrir</Button>
                       {details.run.status === "Confirmado" && payment.status === "Confirmado" && <Button size="sm" onClick={() => setPayingPaymentId(String(payment._id))}>Pagar</Button>}

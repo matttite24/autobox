@@ -3,13 +3,15 @@
 import { ChevronLeftIcon, ChevronRightIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { usePageSize } from "@/hooks/use-page-size";
 
 type PaginationBarProps = {
   page: number;
   totalPages: number;
   onPageChange: (page: number) => void;
-  total?: number;
+  /** Sin definir mientras carga: no se dice «0 resultados» hasta saberlo. */
+  total: number | undefined;
   /** Cantidad por página de partida de la lista; la persona puede cambiarla. */
   pageSize?: number;
 };
@@ -22,7 +24,7 @@ function pageNumbers(page: number, total: number): (number | null)[] {
   return [1, null, page - 1, page, page + 1, null, total];
 }
 
-export function PaginationBar({ page, totalPages, onPageChange, total = 0, pageSize = 20 }: PaginationBarProps) {
+export function PaginationBar({ page, totalPages, onPageChange, total, pageSize = 20 }: PaginationBarProps) {
   const [size, setSize] = usePageSize(pageSize);
   const options = (pageSize === 12 ? [12, 24, 48, 96] : pageSize === 10 ? [10, 20, 50] : [pageSize, 50, 100]).map((value) => ({ value, label: String(value) }));
   const pages = Math.max(1, totalPages);
@@ -43,9 +45,13 @@ export function PaginationBar({ page, totalPages, onPageChange, total = 0, pageS
             ))}
           </SelectPopup>
         </Select>
-        <span>
-          <strong className="font-medium tabular-nums text-foreground">{total.toLocaleString("en-US")}</strong> {total === 1 ? "resultado" : "resultados"}
-        </span>
+        {total === undefined ? (
+          <Skeleton className="h-4 w-20" />
+        ) : (
+          <span>
+            <strong className="font-medium tabular-nums text-foreground">{total.toLocaleString("en-US")}</strong> {total === 1 ? "resultado" : "resultados"}
+          </span>
+        )}
       </div>
 
       <nav aria-label="Paginación" className="ml-auto flex items-center gap-1">

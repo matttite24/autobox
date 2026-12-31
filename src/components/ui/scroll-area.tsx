@@ -33,6 +33,8 @@ export function ScrollArea({
       >
         <ScrollAreaPrimitive.Content
           className={cn(fill && "size-full")}
+          // Base UI le pone min-width: fit-content, y un texto largo sin partir ensancha el panel entero
+          style={{ minWidth: 0 }}
           data-slot="scroll-area-content"
         >
           {children}

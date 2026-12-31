@@ -365,7 +365,7 @@ export function SaleDetailsDrawer({ sale, open, onOpenChange }: SaleDetailsDrawe
                   className={COMPLETE_ACTION}
                   onClick={() => handleStatusChange("Completada")}
                   disabled={money.compare(balance, 0) > 0 || items.length === 0}
-                  title={money.compare(balance, 0) > 0 ? "Registra el pago completo para completar la venta" : undefined}
+                  title={items.length === 0 ? "Añade al menos un producto o servicio" : money.compare(balance, 0) > 0 ? "Registra el pago completo para completar la venta" : undefined}
                 >
                   <CheckCircleIcon className="h-4 w-4" />
                   Completar →

@@ -14,7 +14,7 @@ const STEPS = ["Productos", "Revisar", "Completar"] as const;
  */
 export function PurchaseSteps({ purchaseId, current, disabled, onComplete }: { purchaseId: string; current: 1 | 2; disabled?: boolean; onComplete?: () => void }) {
   return (
-    <nav data-tour="pasos" aria-label="Pasos de la compra" className="flex items-center gap-1">
+    <nav data-tour="pasos" aria-label="Pasos de la compra" className="flex items-center sm:gap-1">
       {STEPS.map((label, index) => {
         const step = index + 1;
         const active = step === current;
@@ -23,7 +23,7 @@ export function PurchaseSteps({ purchaseId, current, disabled, onComplete }: { p
         const href = active || off || step === 3 ? undefined : step === 1 ? `/compras/${purchaseId}` : `/compras/${purchaseId}/cargar`;
         return (
           <Fragment key={label}>
-            {index > 0 && <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
+            {index > 0 && <ChevronRightIcon aria-hidden className="hidden size-4 shrink-0 text-muted-foreground sm:block" />}
             <Button
               type="button"
               size="sm"
@@ -35,8 +35,8 @@ export function PurchaseSteps({ purchaseId, current, disabled, onComplete }: { p
               render={href ? <Link href={href} /> : undefined}
             >
               <span className={cn("tabular-nums", active && "font-bold")}>{step}.</span>
-              {/* En el teléfono solo se nombra el paso actual y el siguiente */}
-              <span className={cn(!active && !next && "sr-only sm:not-sr-only")}>{label}</span>
+              {/* En el teléfono solo se nombra el paso siguiente: es el botón que hay que pulsar */}
+              <span className={cn(!next && "sr-only sm:not-sr-only")}>{label}</span>
             </Button>
           </Fragment>
         );

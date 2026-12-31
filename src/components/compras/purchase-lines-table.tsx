@@ -49,25 +49,26 @@ export function PurchaseLinesTable({ purchase, editable, onChange }: { purchase:
 
   return (
     <>
-      <div className="overflow-x-auto rounded-xl border bg-card">
-        <Table className="min-w-[52rem]">
-          <TableHeader>
+      {/* Con ancho es una tabla; sin él (teléfono), cada producto se apila en su propia ficha */}
+      <div className="@container rounded-xl border bg-card">
+        <Table className="@max-2xl:block">
+          <TableHeader className="@max-2xl:hidden">
             <TableRow>
-              <TableHead className="w-60">Código</TableHead>
+              <TableHead className="w-44 @5xl:w-60">Código</TableHead>
               <TableHead>Producto</TableHead>
               <TableHead className="w-20 text-right">Cant.</TableHead>
-              <TableHead className="w-28 text-right">Costo</TableHead>
-              <TableHead className="w-28 text-right">Total</TableHead>
+              <TableHead className="w-24 text-right">Costo</TableHead>
+              <TableHead className="w-24 text-right">Total</TableHead>
               {editable && <TableHead className="w-12" />}
             </TableRow>
           </TableHeader>
-          <TableBody>
+          <TableBody className="@max-2xl:block">
             {items.map((line) => {
               const product = line.inventoryId ? byId.get(line.inventoryId) : undefined;
               const code = product ? product.sku || product.code : line.code;
               return (
-                <TableRow key={line.id}>
-                  <TableCell className="align-top font-mono text-xs">
+                <TableRow key={line.id} className="@max-2xl:grid @max-2xl:grid-cols-[1fr_1fr_1fr_auto] @max-2xl:p-2">
+                  <TableCell className="whitespace-normal break-all align-top font-mono text-xs @max-2xl:order-2 @max-2xl:col-span-4">
                     {editable && !line.inventoryId ? (
                       <LineCode key={line.code ?? ""} label={`Código de ${line.description}`} value={line.code ?? ""} onCommit={(value) => { typed.current[line.id] = value.trim(); return patch(line.id, { code: value.trim() || undefined }); }} />
                     ) : editable && product ? (
@@ -76,7 +77,7 @@ export function PurchaseLinesTable({ purchase, editable, onChange }: { purchase:
                       <span className="inline-block py-1.5">{code || "—"}</span>
                     )}
                   </TableCell>
-                  <TableCell className="whitespace-normal align-top">
+                  <TableCell className="whitespace-normal break-words align-top @max-2xl:order-1 @max-2xl:col-span-4">
                     <span className="block font-medium">{product?.name ?? line.description}</span>
                     {product && product.name !== line.description && <span className="block text-xs text-muted-foreground">En la factura: {line.description}</span>}
                     {(editable || product) && (
@@ -99,23 +100,25 @@ export function PurchaseLinesTable({ purchase, editable, onChange }: { purchase:
                     {editable && line.inventoryId && products && !product && <span className="mt-1 block text-xs font-medium text-warning-foreground">Su producto ya no existe: cámbialo o quítalo.</span>}
                     {!editable && !line.inventoryId && <span className="block text-xs text-muted-foreground">No entra al inventario</span>}
                   </TableCell>
-                  <TableCell className="text-right align-top tabular-nums">
+                  <TableCell className="text-right align-top tabular-nums @max-2xl:order-3 @max-2xl:text-left">
+                    <span className="block text-left text-xs font-normal text-muted-foreground @2xl:hidden">Cant.</span>
                     {editable ? (
                       <CellInput key={line.quantity} type="number" label={`Cantidad de ${line.description}`} value={String(line.quantity)} className="text-right" onCommit={(value) => (Number(value) > 0 ? patch(line.id, { quantity: Number(value) }) : undefined)} />
                     ) : (
                       line.quantity
                     )}
                   </TableCell>
-                  <TableCell className="text-right align-top tabular-nums">
+                  <TableCell className="text-right align-top tabular-nums @max-2xl:order-4 @max-2xl:text-left">
+                    <span className="block text-left text-xs font-normal text-muted-foreground @2xl:hidden">Costo</span>
                     {editable ? (
                       <CellInput key={line.unitCost} type="number" label={`Costo de ${line.description}`} value={String(line.unitCost)} className="text-right" onCommit={(value) => (value !== "" && Number(value) >= 0 ? patch(line.id, { unitCost: Number(value) }) : undefined)} />
                     ) : (
                       money.format(line.unitCost)
                     )}
                   </TableCell>
-                  <TableCell className="text-right align-top font-semibold tabular-nums"><span className="inline-block py-1.5">{money.format(line.total)}</span></TableCell>
+                  <TableCell className="text-right align-top font-semibold tabular-nums @max-2xl:order-5 @max-2xl:text-left"><span className="block text-left text-xs font-normal text-muted-foreground @2xl:hidden">Total</span><span className="inline-block py-1.5">{money.format(line.total)}</span></TableCell>
                   {editable && (
-                    <TableCell className="text-right align-top">
+                    <TableCell className="text-right align-top @max-2xl:order-6 @max-2xl:self-end">
                       <ConfirmDeleteButton label={`Eliminar ${line.description}`} onConfirm={() => onChange(items.filter((other) => other.id !== line.id))} />
                     </TableCell>
                   )}

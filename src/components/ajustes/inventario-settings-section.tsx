@@ -64,8 +64,9 @@ export function InventarioSettingsSection({ visible, formId, title, description,
               type="button"
               role="switch"
               aria-checked={negativeStock}
+              aria-label="Permitir stock negativo"
               onClick={() => setNegativeStock(!negativeStock)}
-              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors focus:outline-none ${negativeStock ? "bg-primary" : "bg-input"}`}
+              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring ${negativeStock ? "bg-primary" : "bg-input"}`}
             >
               <span className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-lg transition-transform ${negativeStock ? "translate-x-5" : "translate-x-0"}`} />
             </button>

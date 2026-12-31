@@ -375,7 +375,7 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
 
         <div className="border-t bg-background px-6 py-4 shrink-0">
           {result?.capped && <p className="pb-2 text-xs text-muted-foreground">Hay más registros de los que se pueden revisar a la vez. Filtra por fecha o busca.</p>}
-          <PaginationBar page={page} totalPages={totalPages} onPageChange={setPage} total={total} pageSize={20} />
+          <PaginationBar page={page} totalPages={totalPages} onPageChange={setPage} total={result?.total} pageSize={20} />
         </div>
       </main>
 

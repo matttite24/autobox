@@ -106,7 +106,7 @@ function NotificationItem({
       >
         <div className="flex items-center gap-2">
           {KIND_ICON[notification.kind]}
-          <p className="truncate text-[13px] font-semibold text-foreground">
+          <p className="min-w-0 break-words text-[13px] font-semibold text-foreground">
             {notification.title}
           </p>
         </div>
@@ -122,8 +122,9 @@ function NotificationItem({
         <button
           type="button"
           title="Ignorar notificación"
+          aria-label={`Ignorar: ${notification.title}`}
           onClick={() => onDismiss(notification.id)}
-          className="rounded-md p-1 text-muted-foreground/40 opacity-0 transition-opacity hover:bg-muted hover:text-muted-foreground group-hover:opacity-100"
+          className="rounded-md p-1 text-muted-foreground/40 opacity-0 transition-opacity hover:bg-muted hover:text-muted-foreground focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100"
         >
           <CloseIcon className="size-3.5" />
         </button>

@@ -72,6 +72,7 @@ export function PurchaseCreditDialog({ purchase, total, open, onOpenChange }: { 
   /** Ordena por fecha al salir del campo (no mientras se escribe, para que la fila no salte). */
   const sortByDate = () => setRows((current) => [...current].sort((a, b) => a.dueDate - b.dueDate));
 
+  const paid = money.sum((purchase.payments ?? []).map((payment) => payment.amount));
   const amounts = rows.map((row) => money.parse(row.amountText));
   const planned = money.sum(amounts);
   const diff = money.sub(total, planned);
@@ -123,6 +124,7 @@ export function PurchaseCreditDialog({ purchase, total, open, onOpenChange }: { 
             <DialogTitle>Registrar crédito</DialogTitle>
             <DialogDescription>
               Total de la compra <span className="font-semibold tabular-nums text-foreground">{money.format(total)}</span>. Divídelo en cuotas con su fecha y método de pago programado.
+              {paid > 0 && ` Lo ya pagado (${money.format(paid)}) se descuenta de las primeras cuotas.`}
             </DialogDescription>
           </DialogHeader>
 

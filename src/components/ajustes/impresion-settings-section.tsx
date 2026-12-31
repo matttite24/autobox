@@ -1,5 +1,6 @@
 "use client";
 
+import { useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { toastManager } from "@/components/ui/toast";
 import { CopyIcon } from "@/components/icons";
@@ -22,9 +23,10 @@ function Block({ title, children }: { title: string; children: React.ReactNode }
 
 /** Guía para imprimir tickets sin el diálogo del navegador (Chrome en modo quiosco, Windows). */
 export function ImpresionSettingsSection({ visible }: { visible: boolean }) {
+  // La dirección solo se conoce en el navegador; en el servidor queda vacía
+  const url = useSyncExternalStore(() => () => {}, () => window.location.origin, () => "");
   if (!visible) return null;
 
-  const url = typeof window === "undefined" ? "" : window.location.origin;
   const target = `"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" --kiosk-printing --user-data-dir="C:\\AutoboxTickets" --app=${url}`;
 
   const copy = async () => {

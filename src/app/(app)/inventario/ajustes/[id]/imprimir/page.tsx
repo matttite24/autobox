@@ -41,7 +41,7 @@ export default function AdjustmentPrintPage() {
   }
 
   return (
-    <div className="print-root min-h-screen bg-[#e9e9e6] p-6 text-zinc-900">
+    <div className="print-root min-h-screen bg-[#e9e9e6] p-2 text-zinc-900 sm:p-6">
       <style jsx global>{`
         @page { size: A4; margin: 14mm; }
         @media print {
@@ -53,8 +53,8 @@ export default function AdjustmentPrintPage() {
         }
       `}</style>
 
-      <div className="report-shell mx-auto max-w-[210mm] bg-white p-10 shadow-lg">
-        <header className="flex items-start justify-between border-b border-zinc-300 pb-4">
+      <div className="report-shell mx-auto max-w-[210mm] bg-white p-4 shadow-lg sm:p-10">
+        <header className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-300 pb-4">
           <div>
             <h1 className="text-lg font-bold">{settings?.commercialName ?? ""}</h1>
             {settings?.fiscalName && <p className="text-xs text-zinc-500">{settings.fiscalName}</p>}
@@ -65,17 +65,18 @@ export default function AdjustmentPrintPage() {
           </div>
         </header>
 
-        <section className="mt-4 grid grid-cols-2 gap-x-8 gap-y-1 text-sm">
+        <section className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-1 text-sm">
           <p><span className="font-medium">Fecha:</span> {new Date(adjustment.createdAt).toLocaleString()}</p>
           <p><span className="font-medium">Realizado por:</span> {adjustment.userName}</p>
           <p><span className="font-medium">Motivo:</span> {adjustment.reason}</p>
           <p><span className="font-medium">Productos ajustados:</span> {adjustment.items.length}</p>
           {adjustment.note && (
-            <p className="col-span-2"><span className="font-medium">Observaciones:</span> {adjustment.note}</p>
+            <p className="sm:col-span-2"><span className="font-medium">Observaciones:</span> {adjustment.note}</p>
           )}
         </section>
 
-        <table className="mt-6 w-full border-collapse text-xs">
+        <div className="mt-6 overflow-x-auto print:overflow-visible">
+        <table className="w-full border-collapse text-xs">
           <thead>
             <tr className="border-b-2 border-zinc-800 text-left">
               <th className="py-2 pr-2">Producto</th>
@@ -112,6 +113,7 @@ export default function AdjustmentPrintPage() {
             </tr>
           </tfoot>
         </table>
+        </div>
 
         <p className="mt-6 text-3xs leading-relaxed text-zinc-500">
           Este documento es un registro de auditoría generado automáticamente. Las cantidades

@@ -255,7 +255,7 @@ export function LegacyOrderList({ origin }: { origin: ReactNode }) {
           </Button>
         )}
         <div className="shrink-0 border-t bg-background px-6 py-4">
-          <PaginationBar page={page} totalPages={totalPages} onPageChange={setPage} total={total} pageSize={20} />
+          <PaginationBar page={page} totalPages={totalPages} onPageChange={setPage} total={term ? found?.total : counted} pageSize={20} />
         </div>
       </main>
 

@@ -193,11 +193,11 @@ export default function GastosPage() {
       <main data-tour="gasto-lista" className="@container min-h-0 flex-1 overflow-auto p-4 sm:p-6">
         <div className="rounded-xl border bg-card">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
-            <p className="text-sm">
+            <div className="text-sm">
               <span className="text-muted-foreground">Total {category === "Todas" ? "de gastos" : category.toLowerCase()}: </span>
-              <span className="text-lg font-semibold tabular-nums">{money.format(total)}</span>
-            </p>
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              {expenses === undefined ? <Skeleton className="inline-block h-5 w-20 align-middle" /> : <span className="text-lg font-semibold tabular-nums">{money.format(total)}</span>}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
               <span>{formatDay(from)} - {formatDay(to)}</span>
               <Popover>
                 <PopoverTrigger
@@ -218,7 +218,7 @@ export default function GastosPage() {
           {expenses === undefined ? (
             <Skeleton className="m-4 h-32 rounded-xl" />
           ) : rows.length === 0 ? (
-            <p className="py-16 text-center text-sm text-muted-foreground">No hay gastos en este periodo.</p>
+            <p className="py-16 text-center text-sm text-muted-foreground">{query || category !== "Todas" ? "Ningún gasto coincide con los filtros." : "No hay gastos en este periodo."}</p>
           ) : (
             <Table>
               <TableHeader>

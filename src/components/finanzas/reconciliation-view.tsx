@@ -16,6 +16,8 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
+import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toastManager } from "@/components/ui/toast";
 
@@ -33,7 +35,7 @@ export function ReconciliationView({ id, onBack }: { id: Id<"bank_reconciliation
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [adding, setAdding] = useState(false);
 
-  if (!data) return null;
+  if (!data) return <div className="space-y-4"><Skeleton className="h-9 w-64 max-w-full" /><Skeleton className="h-24 w-full rounded-xl" /><Skeleton className="h-64 w-full rounded-xl" /></div>;
   const closed = data.status === "Cerrada";
   const balanced = money.compare(data.difference, 0) === 0;
   const items = onlyPending ? data.items.filter((item) => !item.marked) : data.items;
@@ -108,8 +110,8 @@ export function ReconciliationView({ id, onBack }: { id: Id<"bank_reconciliation
 
       {adding && !closed && <BankMovement orgId={data.orgId} bankId={data.bankId} from={data.from} to={data.to} onDone={() => setAdding(false)} />}
 
-      <div className="rounded-xl border bg-background">
-        <div className="flex items-center justify-between gap-3 border-b px-4 py-2 text-sm">
+      <div className="@container rounded-xl border bg-background">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-2 text-sm">
           <span className="text-muted-foreground">Marcados: {data.marked} · Pendientes: {data.pending}</span>
           <label className="flex items-center gap-2">
             <Checkbox checked={onlyPending} onCheckedChange={(v) => setOnlyPending(v === true)} />
@@ -127,10 +129,11 @@ export function ReconciliationView({ id, onBack }: { id: Id<"bank_reconciliation
                   onCheckedChange={(v) => mark(data.items.map((item) => item._id), v === true)}
                 />
               </TableHead>
-              <TableHead>Fecha</TableHead>
+              <TableHead className="hidden @2xl:table-cell">Fecha</TableHead>
               <TableHead>Detalle</TableHead>
-              <TableHead className="text-right">Ingreso</TableHead>
-              <TableHead className="text-right">Salida</TableHead>
+              <TableHead className="text-right @2xl:hidden">Monto</TableHead>
+              <TableHead className="hidden text-right @2xl:table-cell">Ingreso</TableHead>
+              <TableHead className="hidden text-right @2xl:table-cell">Salida</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -139,21 +142,25 @@ export function ReconciliationView({ id, onBack }: { id: Id<"bank_reconciliation
                 <TableCell onClick={(e) => e.stopPropagation()}>
                   <Checkbox aria-label={`Conciliar ${item.description}`} disabled={closed} checked={item.marked} onCheckedChange={(v) => mark([item._id], v === true)} />
                 </TableCell>
-                <TableCell className="tabular-nums">
+                <TableCell className="hidden tabular-nums @2xl:table-cell">
                   {formatDay(item.confirmedAt)}
                   {item.confirmedAt < data.from && <span className="block text-xs text-muted-foreground">mes anterior</span>}
                 </TableCell>
                 <TableCell className="min-w-32 whitespace-normal break-words leading-snug">
                   <span className="block">{item.description || item.kind}</span>
                   <span className="block text-xs text-muted-foreground">{item.kind} · {item.source}</span>
+                  <span className="block text-xs text-muted-foreground @2xl:hidden">{formatDay(item.confirmedAt)}{item.confirmedAt < data.from ? " · mes anterior" : ""}</span>
                 </TableCell>
-                <TableCell className="text-right tabular-nums">{item.flow === "Ingreso" ? money.format(item.amount) : ""}</TableCell>
-                <TableCell className="text-right tabular-nums">{item.flow === "Salida" ? money.format(item.amount) : ""}</TableCell>
+                <TableCell className={cn("text-right font-medium tabular-nums @2xl:hidden", item.flow === "Ingreso" ? "text-success-foreground" : "text-destructive-foreground")}>
+                  {item.flow === "Ingreso" ? "+" : "-"}{money.format(item.amount)}
+                </TableCell>
+                <TableCell className="hidden text-right tabular-nums @2xl:table-cell">{item.flow === "Ingreso" ? money.format(item.amount) : ""}</TableCell>
+                <TableCell className="hidden text-right tabular-nums @2xl:table-cell">{item.flow === "Salida" ? money.format(item.amount) : ""}</TableCell>
               </TableRow>
             ))}
             {items.length === 0 && (
               <TableRow>
-                <TableCell colSpan={5} className="py-8 text-center text-muted-foreground">
+                <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
                   {onlyPending ? "No queda nada pendiente." : "No hay movimientos de esta cuenta en el mes."}
                 </TableCell>
               </TableRow>
@@ -197,7 +204,7 @@ function BankMovement({ orgId, bankId, from, to, onDone }: { orgId: Id<"organiza
   };
 
   return (
-    <form onSubmit={submit} className="grid gap-3 rounded-xl border bg-background p-4 sm:grid-cols-[10rem_8rem_1fr_8rem_auto]">
+    <form onSubmit={submit} className="grid grid-cols-1 gap-3 rounded-xl border bg-background p-4 sm:grid-cols-[10rem_8rem_1fr_8rem_auto]">
       <DateField aria-label="Fecha" min={format(from, "yyyy-MM-dd")} max={format(to, "yyyy-MM-dd")} value={date} onChange={setDate} />
       <SelectField label="Tipo" value={flow} options={[{ value: "Salida", label: "Salida" }, { value: "Ingreso", label: "Ingreso" }]} onChange={setFlow} />
       <Input aria-label="Descripción" required placeholder="Comisión bancaria" value={description} onChange={(e) => setDescription(e.target.value)} />

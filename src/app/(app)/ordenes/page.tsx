@@ -222,7 +222,7 @@ function OrdenesPage() {
                         <div className={`size-2.5 rounded-full ${ORDER_STATUS_ACCENT[status.id]}`} />
                         <h2 className="font-semibold text-foreground tracking-tight">{status.label}</h2>
                         <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
-                          {columnOrders.length}
+                          {orders === undefined ? "…" : columnOrders.length}
                         </span>
                       </div>
                       {columnTotal > 0 && (

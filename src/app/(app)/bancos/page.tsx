@@ -10,6 +10,7 @@ import { useNewShortcut } from "@/hooks/use-new-shortcut";
 import { AppHeader } from "@/components/app-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { CheckIcon, PlusIcon } from "@/components/icons";
 import { MovementDrawer } from "@/components/finanzas/movement-drawer";
 import { MovementsList, periodTotals } from "@/components/finanzas/movements-list";
@@ -23,7 +24,7 @@ const ACTIVE = "border-transparent bg-foreground text-background hover:border-tr
 
 export default function BancosPage() {
   const { orgId } = useOrg();
-  const { dashboard, rows, query, dateRange, dateLabel, searchField, calendar } = useMovements();
+  const { dashboard, loading, rows, query, dateRange, dateLabel, searchField, calendar } = useMovements();
   const [selectedBankId, setSelectedBankId] = useState<string | null>(null);
   const [selectedPaymentNetworkId, setSelectedPaymentNetworkId] = useState<string | null>(null);
   const [movementDrawer, setMovementDrawer] = useState(false);
@@ -68,11 +69,11 @@ export default function BancosPage() {
               {!selectedBankId && !selectedPaymentNetworkId && <CheckIcon className="size-4" aria-hidden="true" />}
               Todas las cuentas
             </span>
-            <span className="tabular-nums">{formatMoney(totalBalance)}</span>
+            {banks === undefined ? <Skeleton className="h-5 w-20" /> : <span className="tabular-nums">{formatMoney(totalBalance)}</span>}
           </button>
           <section className="contents xl:block xl:space-y-3">
             <h2 className="sr-only text-base font-semibold xl:not-sr-only">Cuentas bancarias</h2>
-            <div className="contents xl:grid xl:gap-2">
+            <div className="contents xl:grid xl:grid-cols-1 xl:gap-2">
               {(banks ?? []).map((bank) => (
                 <button
                   key={bank._id}
@@ -117,7 +118,8 @@ export default function BancosPage() {
                   </div>
                 </button>
               ))}
-              {!banks?.length ? (
+              {banks === undefined && [0, 1].map((i) => <Skeleton key={i} className="h-16 w-56 shrink-0 rounded-lg xl:w-auto" />)}
+              {banks?.length === 0 ? (
                 <div className="w-56 shrink-0 rounded-2xl border border-dashed bg-muted/10 p-4 text-sm text-muted-foreground xl:w-auto">
                   Todavía no hay cuentas bancarias creadas.
                 </div>
@@ -127,7 +129,7 @@ export default function BancosPage() {
 
           <section className="contents xl:block xl:space-y-3">
             <h2 className="sr-only text-base font-semibold xl:not-sr-only">Redes de cobro</h2>
-            <div className="contents xl:grid xl:gap-2">
+            <div className="contents xl:grid xl:grid-cols-1 xl:gap-2">
               {(paymentNetworks ?? []).map((network) => (
                 <button
                   key={network._id}
@@ -177,7 +179,8 @@ export default function BancosPage() {
                   </div>
                 </button>
               ))}
-              {!paymentNetworks?.length ? (
+              {paymentNetworks === undefined && [0, 1].map((i) => <Skeleton key={i} className="h-16 w-56 shrink-0 rounded-lg xl:w-auto" />)}
+              {paymentNetworks?.length === 0 ? (
                 <div className="w-56 shrink-0 rounded-2xl border border-dashed bg-muted/10 p-4 text-sm text-muted-foreground xl:w-auto">
                   Todavía no hay redes de cobro creadas.
                 </div>
@@ -191,13 +194,14 @@ export default function BancosPage() {
           dateLabel={dateLabel}
           calendar={calendar}
           rows={bankRows}
+          loading={loading}
           totals={[["Ingresos", totals.ingresos], ["Egresos", totals.gastos], ["Neto", money.sub(totals.ingresos, totals.gastos)]]}
           balanceOf={(tx) => (selectedBankId ? tx.bankBalance : selectedPaymentNetworkId ? tx.networkBalance : tx.totalBalance)}
           resetKey={[query, dateRange, selectedBankId, selectedPaymentNetworkId]}
         />
       </main>
 
-      <MovementDrawer scope="banco" cashOpen={!!dashboard?.session} open={movementDrawer} onClose={() => setMovementDrawer(false)} />
+      <MovementDrawer scope="banco" cashOpen={loading || !!dashboard?.session} open={movementDrawer} onClose={() => setMovementDrawer(false)} />
     </div>
   );
 }

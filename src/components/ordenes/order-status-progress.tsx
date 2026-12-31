@@ -88,7 +88,7 @@ export function OrderStatusProgress({
               </span>
             </span>
             {index < STEPS.length - 1 && (
-              <span className="mx-2 h-px min-w-3 flex-1 bg-border" aria-hidden="true" />
+              <span className="mx-1 h-px min-w-1.5 flex-1 sm:mx-2 sm:min-w-3 bg-border" aria-hidden="true" />
             )}
           </li>
         );

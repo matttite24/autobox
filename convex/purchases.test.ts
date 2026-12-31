@@ -81,6 +81,8 @@ describe("compras", () => {
     const id = await s.purchase();
     await s.as.mutation(api.purchases.remove, { id });
     expect(await s.as.query(api.purchases.getById, { id })).toBeNull();
+    // Un enlace mal copiado tampoco rompe la pantalla
+    expect(await s.as.query(api.purchases.getById, { id: "xxxx" })).toBeNull();
   });
 
   test("al cargar crea los productos de las líneas sin producto, con su stock, sin duplicar", async () => {

@@ -6,6 +6,7 @@ import { useConvexAuth } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import { useOrg } from "@/components/providers/org-provider";
+import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { ChevronRightIcon } from "@/components/icons";
 import * as money from "@convex/lib/money";
@@ -21,6 +22,7 @@ export function DailyCashWidget() {
 
   const cash = useQuery(api.finances.cashSummary, isAuthenticated && orgId ? { orgId } : "skip");
 
+  const loading = cash === undefined;
   const isOpen = !!cash;
   const stale = !!cash && isStaleCash(cash.openedAt);
   const openingDate = cash?.openingDate;
@@ -40,30 +42,34 @@ export function DailyCashWidget() {
         <div>
           <h2 className="text-sm font-semibold">Caja diaria</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            {isOpen && openingDate
+            {loading
+              ? "Consultando la caja…"
+              : isOpen && openingDate
               ? `Abierta el ${formatDay(openingDate)}${openedBy ? ` por ${openedBy}` : ""}`
               : "La caja está cerrada"}
           </p>
         </div>
-        <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium">
-          <span className={cn("size-1.5 rounded-full", isOpen ? "bg-success" : "bg-muted-foreground")} aria-hidden="true" />
-          {isOpen ? "Abierta" : "Cerrada"}
-        </span>
+        {!loading && (
+          <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium">
+            <span className={cn("size-1.5 rounded-full", isOpen ? "bg-success" : "bg-muted-foreground")} aria-hidden="true" />
+            {isOpen ? "Abierta" : "Cerrada"}
+          </span>
+        )}
       </div>
 
       <dl className="grid grid-cols-2 gap-4">
         <div>
           <dt className="text-xs text-muted-foreground">Entradas</dt>
-          <dd className="mt-0.5 text-xl font-semibold tabular-nums">{money.format(entradas)}</dd>
+          <dd className="mt-0.5 text-xl font-semibold tabular-nums">{loading ? <Skeleton className="h-7 w-20" /> : money.format(entradas)}</dd>
         </div>
         <div>
           <dt className="text-xs text-muted-foreground">Saldo en caja</dt>
-          <dd className="mt-0.5 text-xl font-semibold tabular-nums">{money.format(closing)}</dd>
+          <dd className="mt-0.5 text-xl font-semibold tabular-nums">{loading ? <Skeleton className="h-7 w-20" /> : money.format(closing)}</dd>
         </div>
       </dl>
 
       <span className="mt-auto flex items-center gap-1.5 text-xs text-muted-foreground transition-colors group-hover:text-foreground">
-        {stale ? "Caja de un día anterior: ciérrala para operar" : isOpen ? "Gestionar la caja en Caja diaria" : "Abrir la caja en Caja diaria"}
+        {loading ? "Ir a Caja diaria" : stale ? "Caja de un día anterior: ciérrala para operar" : isOpen ? "Gestionar la caja en Caja diaria" : "Abrir la caja en Caja diaria"}
         <ChevronRightIcon className="size-3.5" aria-hidden="true" />
       </span>
     </Link>
