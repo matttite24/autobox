@@ -1,3 +1,4 @@
+import { indexPerson } from "./lib/peopleIndex";
 import { docLabel } from "./lib/stockMovement";
 import { normalizeUnit } from "./lib/units";
 import { query, mutation, internalMutation, type MutationCtx, type QueryCtx } from "./_generated/server";
@@ -683,9 +684,13 @@ export const importItems = mutation({
       let id = person?._id;
       if (person) {
         const roles = person.roles?.length ? person.roles : [person.type ?? "Cliente"];
-        if (!roles.includes("Proveedor")) await ctx.db.patch(person._id, { roles: [...roles, "Proveedor"] });
+        if (!roles.includes("Proveedor")) {
+          await ctx.db.patch(person._id, { roles: [...roles, "Proveedor"] });
+          await indexPerson(ctx, person._id);
+        }
       } else {
         id = await ctx.db.insert("clients", { orgId, name: label, type: "Proveedor", roles: ["Proveedor"] });
+        await indexPerson(ctx, id);
         result.suppliers++;
       }
       supplierIdByName.set(key, id!);

@@ -1,6 +1,7 @@
 import { purchaseTotals } from "./lib/purchaseTax";
 import { docTaxRate } from "./lib/taxes";
-import { query, mutation } from "./_generated/server";
+import { query, mutation, internalMutation } from "./_generated/server";
+import { internal } from "./_generated/api";
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
@@ -11,6 +12,8 @@ import type { MutationCtx } from "./_generated/server";
 import type { ObjectType } from "convex/values";
 import { requireOrgAccess, requireDocAccess, requireManagerDoc, isManager } from "./access";
 import { publicPerson } from "./lib/people";
+import { indexPerson, peopleByRole, peopleCount, roleTotal, searchPeople, unindexPerson } from "./lib/peopleIndex";
+import { productCount } from "./lib/inventoryCount";
 
 type ClientRole = "Cliente" | "Proveedor" | "Trabajador";
 type Access = Parameters<typeof isManager>[0];
@@ -22,6 +25,10 @@ function normalizeText(value: string | number | null | undefined) {
 /** Returns effective roles for a client, supporting legacy `type` field. */
 /** Personas que se revisan como máximo en una lista o un selector. */
 const LIST_SCAN = 10000;
+/** Coincidencias que lee una búsqueda en la pantalla de Personas; si hay más, lo avisa con `capped`. */
+const SEARCH_SCAN = 200;
+/** Lo mismo en un selector, que enseña menos de diez. */
+const PICKER_SCAN = 40;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Campos de texto en los que busca la lista de personas. */
@@ -49,6 +56,10 @@ export async function assertValidPerson(
   }
 }
 
+const everyone = (ctx: QueryCtx, orgId: Id<"organizations">) =>
+  ctx.db.query("clients").withIndex("by_org", (q) => q.eq("orgId", orgId)).order("desc").take(LIST_SCAN);
+
+/** Las personas con un rol. Sin `type` lee la lista entera: solo para importar un archivo. */
 export const get = query({
   args: {
     orgId: v.id("organizations"),
@@ -57,25 +68,19 @@ export const get = query({
       v.literal("Proveedor"),
       v.literal("Trabajador")
     )),
-    // Búsqueda en el servidor (sin tildes ni mayúsculas): nombre, RUC/CI, teléfono, correo y empresa
-    searchTerm: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const access = await requireOrgAccess(ctx, args.orgId);
-    const clients = await ctx.db
-      .query("clients")
-      .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
-      .order("desc")
-      .take(LIST_SCAN);
-
-    const matches = searchMatcher(args.searchTerm);
-    return clients
-      .filter((c) => (!args.type || hasRole(c, args.type)) && matches(searchableText(c)))
-      .map((c) => publicPerson(c, isManager(access)));
+    const { type } = args;
+    const people =
+      type && (await peopleCount(ctx, args.orgId))?.ready
+        ? await peopleByRole(ctx, args.orgId, type, { take: LIST_SCAN })
+        : (await everyone(ctx, args.orgId)).filter((c) => !type || hasRole(c, type));
+    return people.map((c) => publicPerson(c, isManager(access)));
   },
 });
 
-/** La lista de Personas, por páginas: revisa todas y envía solo las que se ven. */
+/** La lista de Personas, por páginas: lee solo hasta la página pedida; los totales vienen del contador. */
 export const page = query({
   args: {
     orgId: v.id("organizations"),
@@ -86,12 +91,47 @@ export const page = query({
   },
   handler: async (ctx, args) => {
     const access = await requireOrgAccess(ctx, args.orgId);
-    const all = await ctx.db.query("clients").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).order("desc").take(LIST_SCAN);
-    const matches = searchMatcher(args.search);
-    const found = all.filter((c) => (!args.type || hasRole(c, args.type)) && matches(searchableText(c)));
+    const { orgId, type } = args;
     const size = Math.min(Math.max(1, Math.floor(args.size)), 200);
-    const page = Math.min(Math.max(1, Math.floor(args.page)), Math.max(1, Math.ceil(found.length / size)));
-    return { rows: found.slice((page - 1) * size, page * size).map((c) => publicPerson(c, isManager(access))), total: found.length, page, capped: all.length === LIST_SCAN };
+    const pageOf = (total: number) => Math.min(Math.max(1, Math.floor(args.page)), Math.max(1, Math.ceil(total / size)));
+    const reply = (rows: Doc<"clients">[], total: number, capped: boolean) => ({ rows: rows.map((c) => publicPerson(c, isManager(access))), total, page: pageOf(total), capped });
+
+    const counter = await peopleCount(ctx, orgId);
+    if (counter?.ready && !normalizeSearch(args.search)) {
+      const total = roleTotal(counter, type);
+      const start = (pageOf(total) - 1) * size;
+      const rows = type
+        ? await peopleByRole(ctx, orgId, type, { start, take: size })
+        : (await ctx.db.query("clients").withIndex("by_org", (q) => q.eq("orgId", orgId)).order("desc").take(start + size)).slice(start);
+      return reply(rows, total, false);
+    }
+
+    let found: Doc<"clients">[];
+    let capped: boolean;
+    if (counter?.ready) {
+      ({ found, capped } = await searchPeople(ctx, orgId, args.search, { role: type, take: SEARCH_SCAN }));
+    } else {
+      const all = await everyone(ctx, orgId);
+      const matches = searchMatcher(args.search);
+      found = all.filter((c) => (!type || hasRole(c, type)) && matches(searchableText(c)));
+      capped = all.length === LIST_SCAN;
+    }
+    const start = (pageOf(found.length) - 1) * size;
+    return reply(found.slice(start, start + size), found.length, capped);
+  },
+});
+
+/** La persona con ese RUC/CI, o `null`. Si estuviera repetido, el proveedor. */
+export const byDocument = query({
+  args: { orgId: v.id("organizations"), documentId: v.string() },
+  handler: async (ctx, args) => {
+    const access = await requireOrgAccess(ctx, args.orgId);
+    const people = await ctx.db
+      .query("clients")
+      .withIndex("by_org_and_documentId", (q) => q.eq("orgId", args.orgId).eq("documentId", args.documentId.trim()))
+      .take(5);
+    const person = people.find((p) => hasRole(p, "Proveedor")) ?? people[0];
+    return person ? publicPerson(person, isManager(access)) : null;
   },
 });
 
@@ -148,32 +188,53 @@ export const getProfileStats = query({
   },
 });
 
+/** Para elegir a una persona escribiendo su nombre, RUC/CI, teléfono, correo, empresa o la placa de su vehículo. */
 export const search = query({
   args: {
     orgId: v.id("organizations"),
-    type: v.optional(v.union(
-      v.literal("Cliente"),
-      v.literal("Proveedor"),
-      v.literal("Trabajador")
-    )),
-    query: v.string()
+    type: v.optional(v.union(v.literal("Cliente"), v.literal("Proveedor"), v.literal("Trabajador"))),
+    query: v.string(),
   },
   handler: async (ctx, args) => {
     const access = await requireOrgAccess(ctx, args.orgId);
-    const clients = await ctx.db
-      .query("clients")
-      .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
-      .collect();
-
-    // La placa también encuentra a su propietario (p. ej. al abrir una orden)
-    const plates = new Map<Id<"clients">, string[]>();
-    for (const vehicle of await ctx.db.query("vehicles").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).collect()) {
-      if (vehicle.clientId) plates.set(vehicle.clientId, [...(plates.get(vehicle.clientId) ?? []), vehicle.plate]);
+    const { orgId, type } = args;
+    let found: Doc<"clients">[];
+    if ((await peopleCount(ctx, orgId))?.ready) {
+      ({ found } = await searchPeople(ctx, orgId, args.query, { role: type, take: PICKER_SCAN }));
+    } else {
+      // Taller sin el índice listo: se recorren todas las personas y placas
+      const plates = new Map<Id<"clients">, string[]>();
+      for (const vehicle of await ctx.db.query("vehicles").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect()) {
+        if (vehicle.clientId) plates.set(vehicle.clientId, [...(plates.get(vehicle.clientId) ?? []), vehicle.plate]);
+      }
+      const matches = searchMatcher(args.query);
+      found = (await everyone(ctx, orgId)).filter(
+        (c) => (!type || hasRole(c, type)) && matches(c.name, c.documentId, c.phone, c.email, c.company, ...(plates.get(c._id) ?? [])),
+      );
     }
-    const matches = searchMatcher(args.query);
-    return clients
-      .filter((c) => (!args.type || hasRole(c, args.type)) && matches(c.name, c.documentId, c.phone, c.email, c.company, ...(plates.get(c._id) ?? [])))
-      .map((c) => publicPerson(c, isManager(access)));
+    return found.slice(0, PICKER_SCAN).map((c) => publicPerson(c, isManager(access)));
+  },
+});
+
+/**
+ * Prepara `people_index` y, al terminar, activa las lecturas con índice. Sin `orgId`, para todos los talleres:
+ * `npx convex run clients:buildIndex`. Es seguro repetirlo (p. ej. tras cambiar `personSearchText`).
+ */
+export const buildIndex = internalMutation({
+  args: { orgId: v.optional(v.id("organizations")), cursor: v.optional(v.union(v.string(), v.null())) },
+  handler: async (ctx, { orgId, cursor }): Promise<void> => {
+    if (!orgId) {
+      for (const org of await ctx.db.query("organizations").collect()) await ctx.scheduler.runAfter(0, internal.clients.buildIndex, { orgId: org._id });
+      return;
+    }
+    const people = await ctx.db.query("clients").withIndex("by_org", (q) => q.eq("orgId", orgId)).paginate({ numItems: 100, cursor: cursor ?? null });
+    for (const person of people.page) await indexPerson(ctx, person._id);
+    if (!people.isDone) {
+      await ctx.scheduler.runAfter(0, internal.clients.buildIndex, { orgId, cursor: people.continueCursor });
+      return;
+    }
+    const counter = await peopleCount(ctx, orgId);
+    if (counter) await ctx.db.patch(counter._id, { ready: true });
   },
 });
 
@@ -219,7 +280,9 @@ export async function insertPerson(ctx: MutationCtx, access: Access, args: Objec
     employmentNotes: isTrabajador && isManager(access) ? normalizeText(args.employmentNotes) || undefined : undefined,
   };
 
-  return await ctx.db.insert("clients", normalized);
+  const id = await ctx.db.insert("clients", normalized);
+  await indexPerson(ctx, id);
+  return id;
 }
 
 export const create = mutation({
@@ -257,7 +320,7 @@ export const update = mutation({
     }
     await assertValidPerson(ctx, current.orgId, data, id);
     const isTrabajador = data.roles ? data.roles.includes("Trabajador") : undefined;
-    return await ctx.db.patch(id, {
+    await ctx.db.patch(id, {
       ...data,
       name: data.name?.trim(),
       documentId: data.documentId ? normalizeText(data.documentId) : data.documentId,
@@ -270,6 +333,7 @@ export const update = mutation({
       jobTitle: data.jobTitle ? normalizeText(data.jobTitle) : data.jobTitle,
       ...(data.employmentNotes === undefined ? {} : { employmentNotes: normalizeText(data.employmentNotes) || undefined }),
     });
+    await indexPerson(ctx, id);
   },
 });
 
@@ -279,7 +343,9 @@ export const addSupplierRole = mutation({
   handler: async (ctx, { id }) => {
     const { doc } = await requireDocAccess(ctx, "clients", id);
     const roles = doc.roles?.length ? doc.roles : [doc.type ?? ("Cliente" as const)];
-    if (!roles.includes("Proveedor")) await ctx.db.patch(id, { roles: [...roles, "Proveedor"] });
+    if (roles.includes("Proveedor")) return;
+    await ctx.db.patch(id, { roles: [...roles, "Proveedor"] });
+    await indexPerson(ctx, id);
   },
 });
 
@@ -344,6 +410,7 @@ export const bulkCreate = mutation({
           ...(roles ? { roles } : {}),
           ...(becomesWorker ? { employmentStatus: "Activo" as const, baseSalary: current.baseSalary ?? 0 } : {}),
         });
+        await indexPerson(ctx, current._id);
         updated++;
         continue;
       }
@@ -356,6 +423,7 @@ export const bulkCreate = mutation({
         ...fields,
         ...(roles.includes("Trabajador") ? { employmentStatus: "Activo" as const, baseSalary: 0 } : {}),
       });
+      await indexPerson(ctx, id);
       if (doc) byDocument.set(doc, (await ctx.db.get(id))!);
       created++;
     }
@@ -397,9 +465,12 @@ export const remove = mutation({
       await ctx.db.query("finance_transactions").withIndex("by_org_and_confirmedAt", (q) => q.eq("orgId", orgId)).filter((q) => q.eq(q.field("workerId"), id)).first(),
       "tiene transacciones financieras asociadas.",
     );
-    const items = await ctx.db.query("inventory").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect();
-    block(items.some((item) => item.supplierIds?.includes(id)), "está asociado a productos en el inventario.");
+    const supplies = (await productCount(ctx, orgId))?.suppliersReady
+      ? await ctx.db.query("inventory_suppliers").withIndex("by_supplier", (q) => q.eq("orgId", orgId).eq("supplierId", id)).first()
+      : (await ctx.db.query("inventory").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect()).some((item) => item.supplierIds?.includes(id));
+    block(supplies, "está asociado a productos en el inventario.");
 
-    await ctx.db.delete(args.id);
+    await unindexPerson(ctx, id);
+    await ctx.db.delete(id);
   }
 });

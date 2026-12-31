@@ -2,6 +2,7 @@
  * Lo que el asistente puede crear y cambiar. Cada operación usa las mismas funciones que la app, parte del taller
  * de la conexión y queda registrada. El dinero solo se anota (cobros y gastos) si el propietario lo activa, y en dos pasos.
  */
+import { indexPerson } from "./lib/peopleIndex";
 import { ConvexError, v } from "convex/values";
 import { internalMutation, type MutationCtx } from "./_generated/server";
 import type { Id, TableNames } from "./_generated/dataModel";
@@ -191,6 +192,7 @@ export const updateRecord = internalMutation({
         const { name, documentId, phone, email, address, company, notes } = given;
         await assertValidPerson(ctx, orgId, { name, documentId, email }, person._id);
         await ctx.db.patch(person._id, Object.fromEntries(Object.entries({ name, documentId, phone, email, address, company, notes }).filter(([, x]) => x !== undefined)));
+        await indexPerson(ctx, person._id);
         return { hecho: true, id: person._id, nombre: name ?? person.name, antes: before(person), ahora: given };
       }
 

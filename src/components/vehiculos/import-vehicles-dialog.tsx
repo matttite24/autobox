@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
-import { usePeople } from "@/hooks/use-people";
+import { useAllPeople } from "@/hooks/use-people";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { autoMapVehicles, buildVehicles, VEHICLE_FIELDS, type VehicleFieldKey, type VehicleMapping } from "@convex/lib/importVehicles";
@@ -27,7 +27,7 @@ type Step = keyof typeof TITLES;
 
 function ImportVehicles({ orgId, onClose }: { orgId: Id<"organizations">; onClose: () => void }) {
   const config = useAssetConfig();
-  const people = usePeople(orgId);
+  const people = useAllPeople(orgId);
   const vehicles = useQuery(api.vehicles.get, { orgId });
   const bulkCreate = useMutation(api.vehicles.bulkCreate);
   const plural = config.assetLabelPlural.toLowerCase();

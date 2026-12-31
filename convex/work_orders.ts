@@ -1,3 +1,4 @@
+import { indexPerson } from "./lib/peopleIndex";
 import { logActivity } from "./lib/activity";
 import { convertAppointment } from "./appointments";
 import { applyItemChange, itemChange, type Line } from "./lib/items";
@@ -51,7 +52,9 @@ async function assertOrgRefs(
 /** Un vehículo sin propietario queda a nombre del cliente de la orden. */
 async function claimVehicle(ctx: MutationCtx, vehicleId: Id<"vehicles"> | undefined, clientId: Id<"clients">) {
   const vehicle = vehicleId ? await ctx.db.get(vehicleId) : null;
-  if (vehicle && !vehicle.clientId) await ctx.db.patch(vehicle._id, { clientId, pendingOwner: undefined });
+  if (!vehicle || vehicle.clientId) return;
+  await ctx.db.patch(vehicle._id, { clientId, pendingOwner: undefined });
+  await indexPerson(ctx, clientId);
 }
 
 /** Factura emitida o en camino: la orden ya no cambia de ítems ni de cliente. */

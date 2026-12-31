@@ -815,6 +815,31 @@ export default defineSchema({
     .index("by_supplier", ["orgId", "supplierId"])
     .index("by_inventory", ["inventoryId"]),
 
+  // Roles y texto de búsqueda de cada persona (ver lib/peopleIndex.ts)
+  people_index: defineTable({
+    orgId: v.id("organizations"),
+    clientId: v.id("clients"),
+    text: v.string(),
+    cliente: v.boolean(),
+    proveedor: v.boolean(),
+    trabajador: v.boolean(),
+  })
+    .index("by_person", ["clientId"])
+    .index("by_cliente", ["orgId", "cliente"])
+    .index("by_proveedor", ["orgId", "proveedor"])
+    .index("by_trabajador", ["orgId", "trabajador"])
+    .searchIndex("search_text", { searchField: "text", filterFields: ["orgId", "cliente", "proveedor", "trabajador"] }),
+
+  // Cuántas personas hay, en total y por rol
+  people_counts: defineTable({
+    orgId: v.id("organizations"),
+    total: v.number(),
+    cliente: v.number(),
+    proveedor: v.number(),
+    trabajador: v.number(),
+    ready: v.boolean(), // Todas las personas del taller están en people_index
+  }).index("by_org", ["orgId"]),
+
   // Texto de búsqueda de cada producto (ver lib/inventorySearch.ts)
   inventory_search: defineTable({ orgId: v.id("organizations"), inventoryId: v.id("inventory"), text: v.string() })
     .index("by_inventory", ["inventoryId"])

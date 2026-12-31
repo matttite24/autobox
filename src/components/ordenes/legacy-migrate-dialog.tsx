@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
 import type { FunctionReturnType } from "convex/server";
-import { usePeople } from "@/hooks/use-people";
+import { PersonSelect } from "@/components/clientes/person-select";
 import { api } from "@convex/_generated/api";
 import type { Doc, Id } from "@convex/_generated/dataModel";
 import * as money from "@convex/lib/money";
@@ -131,7 +131,6 @@ function Wizard({ order, onDone }: { order: Doc<"legacy_orders">; onDone: () => 
   const { orgId } = useOrg();
   const asset = useAssetConfig();
   const data = useQuery(api.legacyMigration.prepare, { id: order._id });
-  const clients = usePeople(orgId);
   const vehicles = useQuery(api.vehicles.get, orgId ? { orgId } : "skip");
   const migrate = useMutation(api.legacyMigration.migrate);
   const [step, setStep] = useState(0);
@@ -145,7 +144,7 @@ function Wizard({ order, onDone }: { order: Doc<"legacy_orders">; onDone: () => 
   const statusLabel = STATUSES.find((option) => option.value === status)!.label;
   const [saving, setSaving] = useState(false);
 
-  if (!data || !clients || !vehicles) return <DrawerPanel className={COLUMN}><Skeleton className="h-40 w-full" /></DrawerPanel>;
+  if (!data || !vehicles) return <DrawerPanel className={COLUMN}><Skeleton className="h-40 w-full" /></DrawerPanel>;
 
   const choiceFor = (line: Line) => choices[line.index] ?? initialChoice(line);
   const set = (index: number, choice: Choice) => setChoices((current) => ({ ...current, [index]: choice }));
@@ -194,7 +193,7 @@ function Wizard({ order, onDone }: { order: Doc<"legacy_orders">; onDone: () => 
               <Label htmlFor="migrar-cliente">Cliente</Label>
               <div className="flex gap-2">
                 <div className="min-w-0 flex-1">
-                  <SearchSelect id="migrar-cliente" value={clientId} onChange={setClientId} options={clients.map((c) => ({ value: c._id, label: [c.name, c.documentId].filter(Boolean).join(" · ") }))} placeholder="Buscar cliente..." />
+                  <PersonSelect id="migrar-cliente" value={clientId} onChange={setClientId} />
                 </div>
                 <ClienteForm fixedType="Cliente" onCreated={setClientId} defaults={{ name: order.customerName }} trigger={<Button type="button" variant="outline">Crear</Button>} />
               </div>

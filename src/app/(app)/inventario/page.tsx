@@ -83,7 +83,7 @@ export default function InventarioPage() {
   const [adjustTarget, setAdjustTarget] = useState<AdjustableItem[] | null>(null);
 
   const categories = useQuery(api.categories.list, orgId ? { orgId } : "skip");
-  const suppliers = usePeople(orgId, { role: "Proveedor" });
+  const suppliers = usePeople(orgId, "Proveedor");
 
   const isSmartFilter = categoryFilter.startsWith("filter:");
 

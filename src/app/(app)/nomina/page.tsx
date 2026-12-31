@@ -131,7 +131,7 @@ export default function NominaPage() {
   const allYearRuns = useQuery(api.payroll.listRuns, orgId ? { orgId, year } : "skip") as PayrollRun[] | undefined;
   const createRun = useMutation(api.payroll.createRun);
   const details = useQuery(api.payroll.getRunDetails, selectedRunId ? { runId: selectedRunId as never } : "skip") as PayrollDetails | null | undefined;
-  const workers = usePeople(orgId, { role: "Trabajador" }) as Worker[] | undefined;
+  const workers = usePeople(orgId, "Trabajador") as Worker[] | undefined;
 
   const addWorker = useMutation(api.payroll.addWorker);
   const toggleAdvanceSelection = useMutation(api.payroll.toggleAdvanceSelection);

@@ -12,9 +12,7 @@ import { legacyInvoiceLines } from "@convex/lib/legacyMigration";
 import { isReady } from "@convex/lib/legacyOrders";
 import { purchaseTotals } from "@convex/lib/purchaseTax";
 import { FacturarButton } from "@/components/facturacion/facturar-button";
-import { useOrg } from "@/components/providers/org-provider";
-import { usePeople } from "@/hooks/use-people";
-import { SearchSelect } from "@/components/ui/search-select";
+import { PersonSelect } from "@/components/clientes/person-select";
 import { SelectField } from "@/components/ui/select-field";
 import { LegacyMigrateDrawer } from "@/components/ordenes/legacy-migrate-dialog";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
@@ -96,9 +94,7 @@ const METHODS = [
 ] as const;
 
 function Invoice({ order, onEditingClient }: { order: Order; onEditingClient: (editing: boolean) => void }) {
-  const { orgId } = useOrg();
   const settings = useQuery(api.organizations.settings, { orgId: order.orgId });
-  const clients = usePeople(!order.clientId && orgId);
   const setClient = useMutation(api.legacyOrders.setClient);
   const [method, setMethod] = useState<(typeof METHODS)[number]["value"]>("Efectivo");
   if (settings === undefined) return null;
@@ -132,7 +128,7 @@ function Invoice({ order, onEditingClient }: { order: Order; onEditingClient: (e
           !order.clientId && (
             <div className="space-y-1.5">
               <p className="text-xs font-medium text-muted-foreground">Cliente (en la orden antigua: {order.customerName || "sin nombre"})</p>
-              <SearchSelect value="" onChange={assign} options={(clients ?? []).map((c) => ({ value: c._id, label: [c.name, c.documentId].filter(Boolean).join(" · ") }))} placeholder="Buscar cliente..." />
+              <PersonSelect label="Cliente" value="" onChange={assign} />
             </div>
           )
         }

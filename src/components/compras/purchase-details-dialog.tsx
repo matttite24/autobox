@@ -35,7 +35,7 @@ export function PurchaseDetailsDialog({ open, onOpenChange, purchase }: { open: 
   const createPurchase = useMutation(api.purchases.create);
   const updateDetails = useMutation(api.purchases.updateDetails);
   const isEdit = Boolean(purchase);
-  const suppliers = usePeople(orgId, { role: "Proveedor" });
+  const suppliers = usePeople(orgId, "Proveedor");
 
   const [supplierSearch, setSupplierSearch] = useState("");
   const [supplierId, setSupplierId] = useState<Id<"clients"> | undefined>();

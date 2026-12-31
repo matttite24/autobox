@@ -80,7 +80,7 @@ function MovementForm({ scope, cashOpen, onClose }: Omit<Props, "open">) {
 
   const banks = useQuery(api.banks.get, orgId && scope === "banco" ? { orgId } : "skip");
   const networks = useQuery(api.payment_networks.get, orgId && scope === "banco" ? { orgId } : "skip");
-  const workers = usePeople(mode === "Anticipo" && orgId, { role: "Trabajador" }) as { _id: string; name: string; employmentStatus?: string }[] | undefined;
+  const workers = usePeople(mode === "Anticipo" && orgId, "Trabajador") as { _id: string; name: string; employmentStatus?: string }[] | undefined;
   const pending = useQuery(api.cashSessions.pendingDeposit, orgId && isManager && scope === "banco" && mode === "Depósito" && depositFrom === CASH ? { orgId } : "skip");
   const createTransaction = useMutation(api.finances.createTransaction);
   const createTransfer = useMutation(api.finances.createTransfer);

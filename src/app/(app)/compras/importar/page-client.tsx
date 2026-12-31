@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
-import { usePeople } from "@/hooks/use-people";
+import { hasRole } from "@convex/lib/roles";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { useStableQuery } from "@/hooks/use-stable-query";
@@ -31,8 +31,6 @@ export default function PurchaseXmlImportPage() {
   const { orgId } = useOrg();
   const router = useRouter();
   const createPurchase = useMutation(api.purchases.create);
-  const suppliers = usePeople(orgId, { role: "Proveedor" });
-  const people = usePeople(orgId);
   const addSupplierRole = useMutation(api.clients.addSupplierRole);
   const settings = useQuery(api.organizations.settings, orgId ? { orgId } : "skip");
   const fileInput = useRef<HTMLInputElement>(null);
@@ -65,12 +63,15 @@ export default function PurchaseXmlImportPage() {
   const byCode = useStableQuery(api.inventory.byCodes, orgId && parsed ? { orgId, codes } : "skip");
 
   const ruc = parsed?.invoice.supplier.ruc;
-  const supplier = ruc ? suppliers?.find((s) => s.documentId?.trim() === ruc) : undefined;
+  const found = useQuery(api.clients.byDocument, orgId && ruc ? { orgId, documentId: ruc } : "skip");
+  // Una factura sin RUC no se puede enlazar con nadie
+  const searched = !ruc || found !== undefined;
+  const supplier = found && hasRole(found, "Proveedor") ? found : undefined;
   // Con ese RUC pero sin el rol: no se puede crear otra ficha, se le añade el rol
-  const person = ruc && !supplier ? people?.find((p) => p.documentId?.trim() === ruc) : undefined;
+  const person = found && !supplier ? found : undefined;
 
   const [asked, setAsked] = useState<Parsed | null>(null);
-  if (parsed && suppliers && people && !supplier && !person && asked !== parsed) {
+  if (parsed && searched && !supplier && !person && asked !== parsed) {
     setAsked(parsed);
     setSupplierOpen(true);
   }
@@ -167,7 +168,7 @@ export default function PurchaseXmlImportPage() {
               <span className="text-sm font-medium">Arrastra el XML del SRI o haz clic para elegirlo</span>
               <span className="text-xs text-muted-foreground">Se crea la compra en borrador.</span>
             </button>
-          ) : supplier || !suppliers || !people ? (
+          ) : supplier || !searched ? (
             <p className="text-center text-sm text-muted-foreground">Creando el borrador…</p>
           ) : person ? (
             <section className="space-y-3 rounded-xl border bg-card p-5 text-sm">
@@ -206,7 +207,7 @@ export default function PurchaseXmlImportPage() {
         </div>
       </main>
 
-      {parsed && suppliers && people && !supplier && !person && (
+      {parsed && searched && !supplier && !person && (
         <ClienteForm
           key={parsed.invoice.accessKey || parsed.fileName}
           fixedType="Proveedor"

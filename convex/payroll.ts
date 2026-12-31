@@ -1,3 +1,4 @@
+import { peopleByRole, peopleCount } from "./lib/peopleIndex";
 import { logActivity } from "./lib/activity";
 import { mutation, query, type MutationCtx } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
@@ -223,7 +224,10 @@ export const createRun = mutation({
       .withIndex("by_org_and_periodYear_and_periodMonth", (q) => q.eq("orgId", args.orgId).eq("periodYear", args.periodYear).eq("periodMonth", args.periodMonth))
       .collect();
     if (existing.some((run) => run.status !== "Anulado")) throw new ConvexError("Ya existe una nómina para este período.");
-    const workers = (await ctx.db.query("clients").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).collect()).filter(
+    const people = (await peopleCount(ctx, args.orgId))?.ready
+      ? (await peopleByRole(ctx, args.orgId, "Trabajador", { take: 1000 })).reverse()
+      : await ctx.db.query("clients").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).collect();
+    const workers = people.filter(
       (client) => hasRole(client, "Trabajador") && client.employmentStatus === "Activo",
     );
     if (!workers.length) throw new ConvexError("No hay trabajadores activos. Márcalos como activos en Personas.");

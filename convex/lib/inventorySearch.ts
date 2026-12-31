@@ -18,15 +18,27 @@ const MIN_PIECE = 3;
 const MAX_WORD = 32;
 export const SUGGESTIONS = 8;
 
-const bareText = (value: string) => value.replace(/[^a-z0-9]/g, "");
-const partsOf = (value: string) => value.split(/[^a-z0-9]+/).filter(Boolean);
+export const bareText = (value: string) => value.replace(/[^a-z0-9]/g, "");
+export const partsOf = (value: string) => value.split(/[^a-z0-9]+/).filter(Boolean);
 
 /** Palabras sueltas y, si llevan guiones o puntos, también unidas. */
-const wordsOf = (value: string | undefined) =>
+export const wordsOf = (value: string | undefined) =>
   normalizeSearch(value)
     .split(/[\s,;]+/)
     .flatMap((word) => [...partsOf(word), bareText(word)])
     .filter(Boolean);
+
+/** Texto para un índice: las palabras de `main` con sus finales («portafiltro» → «tafiltro»…) y las de `whole` tal cual. */
+export function wordPieces(main: string[], whole: string[] = []): string {
+  const words = new Set([...main, ...whole].filter(Boolean));
+  for (const word of main) {
+    for (let start = 1; start <= word.length - MIN_PIECE; start++) words.add(word.slice(start));
+  }
+  return [...words].filter((word) => word.length <= MAX_WORD).join(" ");
+}
+
+/** Si el texto de un índice tiene la palabra buscada, con o sin guiones. */
+export const hasWord = (text: string, word: string) => text.includes(bareText(word)) || partsOf(word).every((part) => text.includes(part));
 
 export function productSearchText(item: Searchable): string {
   const codes = [item.sku, item.code, item.partNumber];
@@ -34,12 +46,8 @@ export function productSearchText(item: Searchable): string {
     ...[item.name, item.brand, ...codes, item.altPartNumbers].flatMap(wordsOf),
     ...codes.map((code) => bareText(normalizeSearch(code))).filter(Boolean),
   ];
-  const words = new Set([...main, ...[item.description, item.supplier, item.location].flatMap(wordsOf)]);
   // La descripción va solo con palabras enteras: puede ser larga
-  for (const word of main) {
-    for (let start = 1; start <= word.length - MIN_PIECE; start++) words.add(word.slice(start));
-  }
-  return [...words].filter((word) => word.length <= MAX_WORD).join(" ");
+  return wordPieces(main, [item.description, item.supplier, item.location].flatMap(wordsOf));
 }
 
 const searchRow = (ctx: Pick<QueryCtx, "db">, inventoryId: Id<"inventory">) =>
@@ -86,21 +94,20 @@ export async function searchIndex(ctx: Pick<QueryCtx, "db">, orgId: Id<"organiza
     ctx.db.query("inventory_search").withSearchIndex("search_text", (q) => q.search("text", text).eq("orgId", orgId)).take(limit);
   const load = async (rows: Doc<"inventory_search">[]) =>
     (await Promise.all(rows.map((row) => ctx.db.get(row.inventoryId)))).filter((item) => item !== null);
-  const has = (text: string, word: string) => text.includes(bareText(word)) || partsOf(word).every((part) => text.includes(part));
 
   const rows = await query(words.flatMap(partsOf).join(" "), take);
-  let hits = rows.filter((row) => words.every((word) => has(row.text, word)));
+  let hits = rows.filter((row) => words.every((word) => hasWord(row.text, word)));
   let capped = rows.length === take;
   // Solo la última palabra puede ir incompleta: «filt toyota» se prueba también como «toyota filt»
   for (let i = 0; i < Math.min(words.length - 1, 3) && hits.length === 0; i++) {
     const turned = await query([...words.filter((_, at) => at !== i), words[i]].flatMap(partsOf).join(" "), take);
-    hits = turned.filter((row) => words.every((word) => has(row.text, word)));
+    hits = turned.filter((row) => words.every((word) => hasWord(row.text, word)));
     capped = turned.length === take;
   }
   if (hits.length > 0) return { ...none, found: await load(hits), capped };
 
   const long = words.filter((word) => bareText(word).length >= MIN_PIECE);
-  const score = (row: Doc<"inventory_search">) => long.filter((word) => has(row.text, word)).length;
+  const score = (row: Doc<"inventory_search">) => long.filter((word) => hasWord(row.text, word)).length;
   let similar = rows.filter((row) => score(row) > 0).sort((a, b) => score(b) - score(a));
   if (similar.length === 0) {
     const longest = long.map(bareText).sort((a, b) => b.length - a.length)[0];

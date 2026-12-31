@@ -143,7 +143,7 @@ export function InventoryForm({
   const updateItem = useMutation(api.inventory.update);
   const categories = useQuery(api.categories.list, orgId ? { orgId } : "skip");
   const orgSettings = useQuery(api.organizations.settings, orgId ? { orgId } : "skip");
-  const supplierList = usePeople(orgId, { role: "Proveedor" });
+  const supplierList = usePeople(orgId, "Proveedor");
 
   const calculatePrice = (cost: number, percentage: number, rounding: string) => {
     const rawPrice = money.markup(cost, percentage);

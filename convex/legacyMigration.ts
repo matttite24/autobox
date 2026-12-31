@@ -1,4 +1,5 @@
 /** Pasa una orden del sistema anterior a una orden actual, conciliando cada línea. */
+import { indexPerson } from "./lib/peopleIndex";
 import { generalTaxStamp } from "./lib/taxes";
 import { bumpProductCount } from "./lib/inventoryCount";
 import { itemChanges, logOrder, STATUS_NAMES } from "./lib/orderLog";
@@ -189,7 +190,10 @@ export const migrate = mutation({
       createdAt: legacy.date,
       updatedAt: now,
     });
-    if (!vehicle.clientId) await ctx.db.patch(vehicle._id, { clientId: client._id, pendingOwner: undefined });
+    if (!vehicle.clientId) {
+      await ctx.db.patch(vehicle._id, { clientId: client._id, pendingOwner: undefined });
+      await indexPerson(ctx, client._id);
+    }
 
     const origin = { source: "orden" as const, sourceId: String(orderId), sourceLabel: docLabel("ORD", number) };
     // En Recepción todavía no se descuenta: lo hace al iniciar la reparación, como cualquier orden

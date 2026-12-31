@@ -162,3 +162,8 @@ eligen tocándolos: Enter y las flechas no llegan a ellos, para no meter un repu
 
 - Al buscar para una orden o venta, el precio se muestra con IVA y la etiqueta «con IVA»; se guarda sin IVA. En compras se muestra el costo.
 - Existencias: `StockText` (`components/inventario/stock-text.tsx`). Verde si hay, naranja si llegó al mínimo del producto, rojo si no queda.
+
+## Elegir a una persona
+
+Un cliente se busca en el servidor mientras se escribe: `usePeopleSearch` o `PersonSelect` (`components/clientes/person-select.tsx`).
+`usePeople` es para proveedores y trabajadores, que son pocos. `useAllPeople` lee la lista entera: solo al importar un archivo.

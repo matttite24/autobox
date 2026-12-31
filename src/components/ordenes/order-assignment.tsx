@@ -74,7 +74,7 @@ export function AssignmentFields({
   disabled?: boolean;
   onChange: (patch: AssignmentPatch) => void;
 }) {
-  const workers = usePeople(orgId, { role: "Trabajador" });
+  const workers = usePeople(orgId, "Trabajador");
 
   const date = estimatedDeliveryDate ? new Date(estimatedDeliveryDate) : undefined;
   const savedTime = toTimeInput(estimatedDeliveryDate);

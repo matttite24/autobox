@@ -71,7 +71,7 @@ export function InventoryDetails({
 }) {
   const { orgId } = useOrg();
   const categories = useQuery(api.categories.list, open && orgId ? { orgId } : "skip");
-  const suppliers = usePeople(open && orgId, { role: "Proveedor" });
+  const suppliers = usePeople(open && orgId, "Proveedor");
   const stock = useQuery(api.inventory.lots, open && item ? { id: item._id } : "skip");
   // Otras órdenes en Recepción ya cuentan con este producto aunque todavía no se descuente
   const committed = useQuery(

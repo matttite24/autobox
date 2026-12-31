@@ -17,7 +17,7 @@ import { toastManager } from "@/components/ui/toast";
 import { errorMessage } from "@/components/ordenes/add-item/use-items-target";
 import { useAssetConfig } from "@/hooks/use-asset-config";
 import { useDebounce } from "@/hooks/use-debounce";
-import { usePeople } from "@/hooks/use-people";
+import { usePeopleSearch } from "@/hooks/use-people";
 
 export type AppointmentDraft = {
   id?: Id<"appointments">;
@@ -47,7 +47,7 @@ export function AppointmentForm({ open, draft, onClose }: { open: boolean; draft
   const set = (patch: Partial<AppointmentDraft>) => setForm((current) => ({ ...current, ...patch }));
 
   const term = useDebounce((form.clientName ?? "").trim(), 250);
-  const results = usePeople(open && !form.clientId && term ? orgId : undefined, { role: "Cliente", term, withPlates: true });
+  const results = usePeopleSearch(open && !form.clientId && term ? orgId : undefined, term, "Cliente");
   const matches = !form.clientId && term ? (results ?? []).slice(0, 5) : [];
   const vehicles = useQuery(api.vehicles.getByClient, orgId && form.clientId ? { orgId, clientId: form.clientId } : "skip");
   const vehicleName = (v: { make: string; model: string; plate: string }) => `${v.make} ${v.model}${v.plate ? ` · ${v.plate}` : ""}`;

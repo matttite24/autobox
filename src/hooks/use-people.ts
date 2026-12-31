@@ -1,23 +1,20 @@
-import { useMemo } from "react";
 import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
-import type { ClientRole } from "@convex/lib/roles";
-import { findPeople } from "@convex/lib/findPeople";
 
-/**
- * Personas del taller, filtradas en el navegador. Todas las pantallas comparten una sola consulta: leer la lista
- * por cada rol o cada texto buscado gastaba la base de datos. Con `term` vacío no carga nada.
- */
-export function usePeople(
-  orgId: Id<"organizations"> | false | null | undefined,
-  { role, term, withPlates }: { role?: ClientRole; term?: string; withPlates?: boolean } = {},
-) {
-  const active = orgId && term !== "" ? orgId : null;
-  const people = useQuery(api.clients.get, active ? { orgId: active } : "skip");
-  const plates = useQuery(api.vehicles.ownerPlates, active && withPlates ? { orgId: active } : "skip");
-  return useMemo(
-    () => (people && (!withPlates || plates) ? findPeople(people, { role, term, plates }) : undefined),
-    [people, plates, role, term, withPlates],
-  );
+type OrgId = Id<"organizations"> | false | null | undefined;
+
+/** Los proveedores o los trabajadores del taller, que son pocos. A un cliente se le busca con `usePeopleSearch`. */
+export function usePeople(orgId: OrgId, type: "Proveedor" | "Trabajador") {
+  return useQuery(api.clients.get, orgId ? { orgId, type } : "skip");
+}
+
+/** Personas que coinciden con lo escrito (también por placa), buscadas en el servidor. Sin texto no carga nada. */
+export function usePeopleSearch(orgId: OrgId, term: string, type?: "Cliente") {
+  return useQuery(api.clients.search, orgId && term.trim() ? { orgId, type, query: term } : "skip");
+}
+
+/** Todas las personas. Lee la lista entera: solo para comparar con un archivo que se importa. */
+export function useAllPeople(orgId: OrgId) {
+  return useQuery(api.clients.get, orgId ? { orgId } : "skip");
 }

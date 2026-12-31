@@ -5,6 +5,7 @@ import { searchMatcher } from "./lib/searchText";
 import { v, ConvexError, type ObjectType } from "convex/values";
 import { requireOrgAccess, requireDocAccess, isManager } from "./access";
 import { publicPerson } from "./lib/people";
+import { indexPerson } from "./lib/peopleIndex";
 import * as money from "./lib/money";
 import { createOwnerIndex, plateKey, unplatedKey } from "./lib/importVehicles";
 
@@ -79,7 +80,9 @@ export async function insertVehicle(ctx: MutationCtx, args: ObjectType<typeof ve
   await assertClientInOrg(ctx, args.orgId, args.clientId);
   const data = cleanVehicle(args);
   await assertPlateFree(ctx, args.orgId, data.plate);
-  return await ctx.db.insert("vehicles", data);
+  const id = await ctx.db.insert("vehicles", data);
+  await indexPerson(ctx, args.clientId); // Su placa también encuentra al propietario
+  return id;
 }
 
 export const create = mutation({
@@ -282,7 +285,10 @@ export async function patchVehicle(ctx: MutationCtx, vehicle: Doc<"vehicles">, a
   const clean = cleanVehicle(data, !vehicle.plate);
   // Una placa que ya estaba repetida no impide editar lo demás
   if (plateKey(clean.plate) !== plateKey(vehicle.plate)) await assertPlateFree(ctx, vehicle.orgId, clean.plate, id);
-  return await ctx.db.patch(id, { ...clean, ...erasable, ...(args.clientId ? { pendingOwner: undefined } : {}) });
+  await ctx.db.patch(id, { ...clean, ...erasable, ...(args.clientId ? { pendingOwner: undefined } : {}) });
+  if (clean.plate !== vehicle.plate || args.clientId !== vehicle.clientId) {
+    for (const ownerId of new Set([vehicle.clientId, args.clientId])) if (ownerId) await indexPerson(ctx, ownerId);
+  }
 }
 
 export const update = mutation({
@@ -366,7 +372,8 @@ export const remove = mutation({
       throw new ConvexError("No se puede eliminar: tiene órdenes de trabajo asociadas. Puedes editarlo en su lugar.");
     }
 
-    return await ctx.db.delete(args.id);
+    await ctx.db.delete(args.id);
+    if (vehicle.clientId) await indexPerson(ctx, vehicle.clientId);
   },
 });
 
@@ -413,6 +420,8 @@ export const bulkCreate = mutation({
     );
 
     const result = { created: 0, updated: 0, skipped: 0, owners: 0, pendingOwner: 0, noPlate: 0 };
+    // Dueños cuyas placas cambian: su índice se actualiza al final
+    const touched = new Set<Id<"clients">>();
 
     for (const { ownerName, ownerDocument, ownerPhone, ...item } of args.items) {
       const key = plateKey(item.plate);
@@ -432,7 +441,10 @@ export const bulkCreate = mutation({
       let clientId = owner?._id;
       if (owner) {
         const roles = owner.roles?.length ? owner.roles : [owner.type ?? "Cliente"];
-        if (!roles.includes("Cliente")) await ctx.db.patch(owner._id, { roles: [...roles, "Cliente"] });
+        if (!roles.includes("Cliente")) {
+          await ctx.db.patch(owner._id, { roles: [...roles, "Cliente"] });
+          touched.add(owner._id);
+        }
       } else if (create) {
         clientId = await ctx.db.insert("clients", {
           orgId: args.orgId,
@@ -441,6 +453,7 @@ export const bulkCreate = mutation({
           documentId,
           phone: ownerPhone?.trim() || undefined,
         });
+        await indexPerson(ctx, clientId);
         owners.add((await ctx.db.get(clientId))!);
         result.owners++;
       }
@@ -450,7 +463,10 @@ export const bulkCreate = mutation({
         Object.entries({ ...item, plate: item.plate.trim().toUpperCase(), make, model }).filter(([, value]) => value !== undefined && value !== ""),
       ) as Partial<typeof item>;
 
+      if (clientId) touched.add(clientId);
       if (currentId) {
+        const previousOwner = (await ctx.db.get(currentId))?.clientId;
+        if (previousOwner) touched.add(previousOwner);
         await ctx.db.patch(currentId, { ...fields, ...(fields.plate ? { plateKey: plateKey(fields.plate) } : {}), ...(clientId ? { clientId, pendingOwner: undefined } : {}) });
         result.updated++;
       } else {
@@ -463,6 +479,7 @@ export const bulkCreate = mutation({
       }
     }
 
+    for (const ownerId of touched) await indexPerson(ctx, ownerId);
     return result;
   },
 });
