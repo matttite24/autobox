@@ -45,7 +45,16 @@ export function productSearchText(item: Searchable): string {
 const searchRow = (ctx: Pick<QueryCtx, "db">, inventoryId: Id<"inventory">) =>
   ctx.db.query("inventory_search").withIndex("by_inventory", (q) => q.eq("inventoryId", inventoryId)).unique();
 
-/** Hay que llamarla después de crear un producto o de cambiar sus textos. */
+/** Deja `inventory_suppliers` igual que los proveedores del producto. Hay que llamarla cada vez que cambien. */
+export async function linkSuppliers(ctx: Pick<MutationCtx, "db">, item: Pick<Doc<"inventory">, "_id" | "orgId" | "supplierIds">) {
+  const pending = new Set(item.supplierIds ?? []);
+  for (const link of await ctx.db.query("inventory_suppliers").withIndex("by_inventory", (q) => q.eq("inventoryId", item._id)).collect()) {
+    if (!pending.delete(link.supplierId)) await ctx.db.delete(link._id);
+  }
+  for (const supplierId of pending) await ctx.db.insert("inventory_suppliers", { orgId: item.orgId, supplierId, inventoryId: item._id });
+}
+
+/** Hay que llamarla después de crear un producto o de cambiar sus textos o proveedores. */
 export async function indexProduct(ctx: Pick<MutationCtx, "db">, inventoryId: Id<"inventory">) {
   const item = await ctx.db.get(inventoryId);
   if (!item) return;
@@ -53,11 +62,15 @@ export async function indexProduct(ctx: Pick<MutationCtx, "db">, inventoryId: Id
   const row = await searchRow(ctx, inventoryId);
   if (!row) await ctx.db.insert("inventory_search", { orgId: item.orgId, inventoryId, text });
   else if (row.text !== text) await ctx.db.patch(row._id, { text });
+  await linkSuppliers(ctx, item);
 }
 
 export async function unindexProduct(ctx: Pick<MutationCtx, "db">, inventoryId: Id<"inventory">) {
   const row = await searchRow(ctx, inventoryId);
   if (row) await ctx.db.delete(row._id);
+  for (const link of await ctx.db.query("inventory_suppliers").withIndex("by_inventory", (q) => q.eq("inventoryId", inventoryId)).collect()) {
+    await ctx.db.delete(link._id);
+  }
 }
 
 /**

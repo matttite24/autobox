@@ -768,6 +768,7 @@ export default defineSchema({
   })
     .index("by_org", ["orgId"])
     .index("by_org_minQuantity", ["orgId", "minQuantity"])
+    .index("by_org_quantity", ["orgId", "quantity"])
     .index("by_org_sku", ["orgId", "sku"])
     .index("by_org_code", ["orgId", "code"])
     .index("by_category", ["orgId", "categoryId"])
@@ -806,7 +807,13 @@ export default defineSchema({
     orgId: v.id("organizations"),
     total: v.number(),
     searchReady: v.optional(v.boolean()), // Todos los productos están en inventory_search
+    suppliersReady: v.optional(v.boolean()), // Y sus proveedores, en inventory_suppliers
   }).index("by_org", ["orgId"]),
+
+  // Un registro por producto y proveedor: un índice no puede mirar dentro de `supplierIds` (ver lib/inventorySearch.ts)
+  inventory_suppliers: defineTable({ orgId: v.id("organizations"), supplierId: v.id("clients"), inventoryId: v.id("inventory") })
+    .index("by_supplier", ["orgId", "supplierId"])
+    .index("by_inventory", ["inventoryId"]),
 
   // Texto de búsqueda de cada producto (ver lib/inventorySearch.ts)
   inventory_search: defineTable({ orgId: v.id("organizations"), inventoryId: v.id("inventory"), text: v.string() })

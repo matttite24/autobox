@@ -98,3 +98,45 @@ test("los productos importados también quedan en el índice", async () => {
   await s.as.mutation(api.inventory.importItems, { orgId: s.orgId, items: [{ name: "Termostato", code: "T-9", lots: [] }] });
   expect((await s.order("mostato")).names).toEqual(["Termostato"]);
 });
+
+test("los filtros por proveedor, sin stock y bajo stock salen completos del índice", async () => {
+  const s = await shop();
+  const [a, b] = await s.t.run(async (ctx) => {
+    const supplier = (name: string) => ctx.db.insert("clients", { orgId: s.orgId, name, roles: ["Proveedor"] });
+    const ids = [await supplier("Uno"), await supplier("Dos")];
+    // Vinculado antes de que existiera la tabla de proveedores
+    const old = await ctx.db.query("inventory").first();
+    await ctx.db.patch(old!._id, { supplierIds: [ids[0]] });
+    return ids;
+  });
+  type Args = { supplierId?: typeof a; filter?: "sin-stock" | "bajo-stock"; searchTerm?: string; limit?: number };
+  const names = async (args: Args) => {
+    const r = await s.as.query(api.inventory.list, { orgId: s.orgId, ...args });
+    return { names: r.items.map((i) => i.name), total: r.total, partial: r.partial };
+  };
+  // Igual antes y después de prepararlo
+  expect((await names({ supplierId: a })).names).toEqual(["Portafiltro"]);
+  await s.prepare();
+  expect((await names({ supplierId: a })).names).toEqual(["Portafiltro"]);
+
+  const bujia = await s.add("Bujía", "B1");
+  const correa = await s.add("Correa", "C1");
+  await s.as.mutation(api.inventory.update, { id: bujia, supplierIds: [a, b], minQuantity: 2 });
+  expect(await names({ supplierId: a, limit: 1 })).toEqual({ names: ["Bujía"], total: 2, partial: false });
+  expect((await names({ supplierId: a, searchTerm: "tafil" })).names).toEqual(["Portafiltro"]);
+  expect((await names({ supplierId: a, filter: "sin-stock" })).names).toEqual(["Bujía"]);
+  expect(await names({ filter: "sin-stock" })).toEqual({ names: ["Correa", "Bujía"], total: 2, partial: false });
+  expect((await names({ filter: "sin-stock", searchTerm: "corr" })).names).toEqual(["Correa"]);
+
+  await s.t.run((ctx) => ctx.db.patch(bujia, { quantity: 1 }));
+  expect((await names({ filter: "bajo-stock" })).names).toEqual(["Bujía"]);
+  expect((await names({ filter: "sin-stock" })).names).toEqual(["Correa"]);
+
+  await s.as.mutation(api.inventory.update, { id: bujia, supplierIds: [b] });
+  expect((await names({ supplierId: a })).names).toEqual(["Portafiltro"]);
+  expect((await names({ supplierId: b })).names).toEqual(["Bujía"]);
+  await s.as.mutation(api.inventory.remove, { id: bujia });
+  expect((await names({ supplierId: b })).names).toEqual([]);
+  await s.as.mutation(api.inventory.remove, { id: correa });
+  expect(await s.t.run((ctx) => ctx.db.query("inventory_suppliers").collect())).toHaveLength(1);
+});

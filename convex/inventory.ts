@@ -121,6 +121,9 @@ async function findProducts(ctx: QueryCtx, args: ProductFilters, deep = false): 
     const items = await ctx.db.query("inventory").withIndex("by_category", (q) => q.eq("orgId", orgId).eq("categoryId", categoryId)).order("desc").take(MAX_LIST);
     return { items: select(items), similar: [], partial: false, capped: false };
   }
+  // Proveedor, sin stock y bajo stock tienen índice: se leen solo los que cumplen, y completos
+  const filtered = await readByFilter(ctx, args);
+  if (filtered) return { items: select(filtered), similar: [], partial: false, capped: false };
   if (term && !deep && (await productCount(ctx, orgId))?.searchReady) {
     const { found, similar, capped } = await searchIndex(ctx, orgId, term, INDEX_SCAN);
     // Con un filtro puesto, lo parecido confundiría: puede que el producto exista y solo no lo cumpla
@@ -131,6 +134,20 @@ async function findProducts(ctx: QueryCtx, args: ProductFilters, deep = false): 
     if (found.length > 0) return { items: found, similar: [], partial: true, capped: false };
   }
   return { items: select(await ctx.db.query("inventory").withIndex("by_org", (q) => q.eq("orgId", orgId)).order("desc").take(MAX_LIST)), similar: [], partial: false, capped: false };
+}
+
+/** Productos que un índice da directamente para el filtro, del más nuevo al más antiguo. `null` si hay que mirar el catálogo. */
+async function readByFilter(ctx: QueryCtx, { orgId, supplierId, filter }: ProductFilters): Promise<Doc<"inventory">[] | null> {
+  let items: Doc<"inventory">[] | null = null;
+  if (supplierId && (await productCount(ctx, orgId))?.suppliersReady) {
+    const links = await ctx.db.query("inventory_suppliers").withIndex("by_supplier", (q) => q.eq("orgId", orgId).eq("supplierId", supplierId)).take(MAX_LIST);
+    items = (await Promise.all(links.map((link) => ctx.db.get(link.inventoryId)))).filter((item) => item !== null);
+  } else if (filter === "sin-stock") {
+    items = await ctx.db.query("inventory").withIndex("by_org_quantity", (q) => q.eq("orgId", orgId).lte("quantity", 0)).take(MAX_LIST);
+  } else if (filter === "bajo-stock") {
+    items = await ctx.db.query("inventory").withIndex("by_org_minQuantity", (q) => q.eq("orgId", orgId).gt("minQuantity", 0)).take(MAX_LIST);
+  }
+  return items && items.sort((a, b) => b._creationTime - a._creationTime);
 }
 
 const LIST_PAGE = 200;
@@ -382,7 +399,7 @@ export const backfillSearchText = internalMutation({
 });
 
 /**
- * Prepara `inventory_search` y, al terminar, activa la búsqueda por índice. Sin `orgId`, para todos los talleres con productos contados:
+ * Prepara `inventory_search` e `inventory_suppliers` y, al terminar, activa la búsqueda y el filtro por proveedor con índice. Sin `orgId`, para todos los talleres con productos contados:
  * `npx convex run inventory:buildSearchIndex`. Es seguro repetirlo (p. ej. tras cambiar `productSearchText`).
  */
 export const buildSearchIndex = internalMutation({
@@ -401,7 +418,7 @@ export const buildSearchIndex = internalMutation({
       return;
     }
     const counter = await productCount(ctx, orgId);
-    if (counter) await ctx.db.patch(counter._id, { searchReady: true });
+    if (counter) await ctx.db.patch(counter._id, { searchReady: true, suppliersReady: true });
   },
 });
 

@@ -14,6 +14,7 @@ import { purchaseTotals } from "./lib/purchaseTax";
 import { allocateInstallments, isOverdue, planDueDate, planIssue } from "./lib/installments";
 import { checkStock } from "./lib/stock";
 import { createLineProducts, productFinder } from "./lib/purchaseProducts";
+import { linkSuppliers } from "./lib/inventorySearch";
 import { saveLineServices } from "./lib/purchaseServices";
 import { inventorySearchText } from "./inventory";
 import { moveStock } from "./lib/stockMovement";
@@ -742,6 +743,7 @@ export async function receivePurchase(ctx: MutationCtx, purchase: Doc<"purchases
       ? existingSupplierIds
       : [...existingSupplierIds, purchase.supplierId];
     await ctx.db.patch(item.inventoryId, { costPrice: item.unitCost, supplierIds, updatedAt: now });
+    await linkSuppliers(ctx, { ...inventoryItem, supplierIds });
     await moveStock(ctx, item.inventoryId, item.quantity, purchaseOrigin(purchase));
     await openLot(ctx, {
       inventoryId: item.inventoryId,
