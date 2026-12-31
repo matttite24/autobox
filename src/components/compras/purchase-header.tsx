@@ -54,7 +54,6 @@ export function PurchaseHeader({ purchase, actions, taxRate, zeroTaxRate, onEdit
         back={{ href: "/compras", label: "Volver a compras" }}
         title="Compra"
         hideTitle
-        stacked
         inlineFilters
         actions={actions}
         filters={

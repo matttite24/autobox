@@ -109,7 +109,6 @@ export function LegacyOrderList({ origin }: { origin: ReactNode }) {
       <AppHeader tour={HISTORY_TOUR}
         title="Historial de Órdenes"
         mobileTitle="Historial"
-        stacked
         search={{ value: search, onChange: setSearch, placeholder: "Número, placa, cliente o repuesto..." }}
         filtersActive={filtering}
         onClearFilters={clear}

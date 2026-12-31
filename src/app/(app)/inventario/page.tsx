@@ -197,7 +197,6 @@ export default function InventarioPage() {
       <AppHeader tour={STOCK_TOUR}
         title="Almacén"
         mobileTitle="Almacén"
-        stacked
         search={{ value: searchTerm, onChange: setSearchTerm, placeholder: "Buscar productos..." }}
         filtersActive={filtering}
         onClearFilters={clearFilters}

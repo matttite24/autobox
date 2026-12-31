@@ -158,7 +158,6 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
         tour={view === "historial" ? HISTORY_TOUR : QUOTES_TOUR}
         title={view === "historial" ? "Historial de Órdenes" : "Cotizaciones"}
         mobileTitle={view === "historial" ? "Historial" : "Cotizaciones"}
-        stacked
         search={{ value: search, onChange: setSearch, placeholder: activeTab === "cotizaciones" ? "Buscar cotizaciones..." : "Buscar órdenes..." }}
         filtersActive={filtering}
         onClearFilters={clearFilters}

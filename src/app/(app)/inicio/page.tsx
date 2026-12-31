@@ -19,7 +19,7 @@ export default function InicioPage() {
   return (
     // El contenedor del layout ya es el <main>: aquí solo se organiza el contenido
     <div className="flex h-full min-w-0 flex-col">
-      <AppHeader tour={HOME_TOUR} title="Inicio" mobileTitle="Inicio" stacked />
+      <AppHeader tour={HOME_TOUR} title="Inicio" mobileTitle="Inicio" />
 
       <div className="flex-1 overflow-y-auto">
         <div data-tour="inicio-resumen" className="mx-auto w-full max-w-5xl space-y-8 px-6 py-8">

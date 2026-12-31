@@ -204,7 +204,6 @@ export default function NominaPage() {
       <AppHeader tour={PAYROLL_TOUR}
         title="Nómina"
         mobileTitle="Nómina"
-        stacked
         inlineFilters
         search={{ value: searchTerm, onChange: setSearchTerm, placeholder: "Buscar trabajador o lote..." }}
         filters={

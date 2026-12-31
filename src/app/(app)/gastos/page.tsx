@@ -177,7 +177,6 @@ export default function GastosPage() {
       <AppHeader tour={EXPENSES_TOUR}
         title="Gastos"
         mobileTitle="Gastos"
-        stacked
         search={{ value: search, onChange: setSearch, placeholder: "Buscar gastos..." }}
         filtersActive={!!search.trim() || category !== "Todas"}
         onClearFilters={() => { setSearch(""); setCategory("Todas"); }}

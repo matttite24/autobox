@@ -36,7 +36,7 @@ export default function AjustesInventarioPage() {
 
   return (
     <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
-      <AppHeader tour={ADJUSTMENTS_TOUR} title="Ajustes de inventario" mobileTitle="Ajustes" stacked back={{ href: "/inventario", label: "Volver al almacén" }} />
+      <AppHeader tour={ADJUSTMENTS_TOUR} title="Ajustes de inventario" mobileTitle="Ajustes" back={{ href: "/inventario", label: "Volver al almacén" }} />
 
       <main data-tour="ajuste-lista" className="@container flex-1 min-w-0 overflow-y-auto pb-6">
         <p className="px-4 py-4 text-xs sm:px-6 text-muted-foreground">

@@ -161,7 +161,6 @@ function VehiculosPageContent() {
         <AppHeader tour={VEHICLES_TOUR}
           title={config.assetLabelPlural}
           mobileTitle={config.assetLabelPlural}
-          stacked
           search={{ value: searchTerm, onChange: setSearchTerm, placeholder: `Buscar ${config.assetLabelPlural.toLowerCase()}...` }}
           filtersActive={filtering}
           onClearFilters={clearFilters}

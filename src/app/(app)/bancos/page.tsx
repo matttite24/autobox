@@ -48,7 +48,7 @@ export default function BancosPage() {
 
   return (
     <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
-      <AppHeader tour={BANK_TOUR} title="Bancos" mobileTitle="Bancos" stacked search={searchField} />
+      <AppHeader tour={BANK_TOUR} title="Bancos" mobileTitle="Bancos" search={searchField} />
       <ModuleTabs tabs={BANK_TABS}>
         <Button data-tour="banco-movimiento" onClick={() => setMovementDrawer(true)} size="sm" aria-label="Nuevo movimiento">
           <PlusIcon className="size-4" />

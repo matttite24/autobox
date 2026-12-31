@@ -88,7 +88,6 @@ export default function ClientesPage() {
       <AppHeader tour={PEOPLE_TOUR}
         title="Personas"
         mobileTitle="Personas"
-        stacked
         search={{ value: searchTerm, onChange: setSearchTerm, placeholder: "Buscar personas..." }}
         filtersActive={!!searchTerm.trim() || typeFilter !== "Todos"}
         onClearFilters={() => { setSearchTerm(""); setTypeFilter("Todos"); }}

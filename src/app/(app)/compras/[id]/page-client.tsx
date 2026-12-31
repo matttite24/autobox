@@ -67,7 +67,7 @@ export default function PurchaseClientPage() {
   if (purchase === undefined) {
     return (
       <div className="flex h-full flex-col">
-        <AppHeader title="Compra" back={back} stacked />
+        <AppHeader title="Compra" back={back} />
         <main className="space-y-4 p-6"><Skeleton className="h-10 w-1/3" /><Skeleton className="h-64 w-full" /></main>
       </div>
     );
@@ -75,7 +75,7 @@ export default function PurchaseClientPage() {
   if (purchase === null) {
     return (
       <div className="flex h-full flex-col">
-        <AppHeader title="Compra" back={back} stacked />
+        <AppHeader title="Compra" back={back} />
         <main className="p-6 text-sm text-muted-foreground">Esta compra no existe o fue eliminada.</main>
       </div>
     );

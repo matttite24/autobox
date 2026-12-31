@@ -96,7 +96,6 @@ export default function ServiciosPage() {
       <AppHeader tour={SERVICES_TOUR}
         title="Servicios"
         mobileTitle="Servicios"
-        stacked
         search={{ value: search, onChange: setSearch, placeholder: "Buscar servicios..." }}
         filtersActive={filtering}
         onClearFilters={clearFilters}

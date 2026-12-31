@@ -180,7 +180,6 @@ function OrdenesPage() {
       <AppHeader
         title="Tablero"
         mobileTitle="Tablero"
-        stacked
         search={{
           value: searchTerm,
           onChange: setSearchTerm,

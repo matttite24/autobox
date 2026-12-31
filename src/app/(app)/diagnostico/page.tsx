@@ -66,7 +66,7 @@ export default function DiagnosticoPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <AppHeader title="Diagnóstico" mobileTitle="Diag." stacked />
+      <AppHeader title="Diagnóstico" mobileTitle="Diag." />
 
       <div className="flex flex-col gap-6 p-6">
         <Card className="max-w-2xl p-5">

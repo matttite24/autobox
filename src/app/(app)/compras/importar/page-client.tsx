@@ -148,7 +148,6 @@ export default function PurchaseXmlImportPage() {
       <AppHeader tour={XML_TOUR}
         title="Cargar factura XML"
         mobileTitle="Cargar XML"
-        stacked
         back={{ href: "/compras", label: "Volver a compras" }}
       />
       <main data-tour="xml-zona" className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">

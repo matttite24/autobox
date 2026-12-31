@@ -32,7 +32,6 @@ export default function CierrePage() {
       <AppHeader
         title="Cierre de caja"
         mobileTitle="Cierre"
-        stacked
         back={{ href: "/caja/cierres", label: "Volver a cierres" }}
         actions={session && <PrintTemplateButton kind="caja" id={id} variant="outline" compact />}
       />

@@ -8,7 +8,6 @@ import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
-  SidebarHeader,
   SidebarGroup,
   SidebarGroupContent,
   SidebarMenu,
@@ -35,11 +34,9 @@ import { BellIcon, BriefcaseIcon, CalendarIcon, ChevronDownIcon, CircleUserIcon,
 import Link from "next/link";
 import { NEW_SHORTCUT_EVENT } from "@/lib/shortcuts";
 import { useOrg } from "@/components/providers/org-provider";
-import { CreateOrgDialog } from "@/components/create-org-dialog";
 import { useTheme } from "@/components/theme-provider";
 import { flushSync } from "react-dom";
 import { NotificationsSheet, useNotificationCount } from "@/components/notifications/notifications-sheet";
-import { BrandMark } from "@/components/brand-mark";
 import { useAssetConfig } from "@/hooks/use-asset-config";
 
 const NAV_ICONS: Record<string, IconComponent> = {
@@ -92,8 +89,7 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
   const isCollapsed = sidebarState === "collapsed";
 
   const config = useAssetConfig();
-  const { orgId: activeOrgId, orgs, setOrgId, isManager } = useOrg();
-  const [createOrgOpen, setCreateOrgOpen] = useState(false);
+  const { orgId: activeOrgId, isManager } = useOrg();
   const org = useQuery(api.organizations.current, activeOrgId ? { orgId: activeOrgId } : "skip");
   const currentUser = useQuery(api.users.currentUser, {});
   const openCashSession = useQuery(
@@ -302,7 +298,7 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
 
   /** Título de grupo. Con el menú colapsado queda una línea divisoria en el mismo alto, así los iconos no saltan. */
   const renderSection = (title: string) => (
-    <li role="presentation" className="relative flex h-7 w-0 min-w-full items-end px-3 pb-1 after:absolute after:inset-x-2 after:top-1/2 after:h-px after:bg-sidebar-border after:opacity-0 group-data-[collapsible=icon]:after:opacity-100">
+    <li role="presentation" className="relative flex h-7 w-0 min-w-full items-end px-3 pb-1 after:absolute after:inset-x-2 after:top-1/2 after:h-px after:bg-sidebar-border after:opacity-0 group-data-[collapsible=icon]:not-first:after:opacity-100">
       <span className="overflow-hidden whitespace-nowrap text-2xs font-semibold uppercase tracking-wide text-muted-foreground group-data-[collapsible=icon]:opacity-0">
         {title}
       </span>
@@ -311,47 +307,7 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
 
   return (
     <TooltipProvider delay={0}>
-    <Sidebar collapsible="icon" variant="inset">
-
-      {/* ── Logo / Notificaciones ── */}
-      <SidebarHeader className="pt-3 pb-1">
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <button type="button" className={cn(getButtonClass(false), "relative")} aria-label={`Taller ${org?.name ?? ""}. Cambiar de taller`}>
-                    <BrandMark className="-mx-0.5 size-6" />
-                    <span className="min-w-0 flex-1 truncate pr-5 text-left font-semibold text-[14px] transition-[max-width,opacity] duration-200 ease-out group-data-[collapsible=icon]:duration-100 whitespace-nowrap overflow-hidden max-w-40 group-data-[collapsible=icon]:max-w-0 group-data-[collapsible=icon]:opacity-0">
-                      {org?.name ?? "Autobox"}
-                    </span>
-                    <ChevronDownIcon
-                      size={16}
-                      className="absolute right-3 top-1/2 size-4 -translate-y-1/2 group-data-[collapsible=icon]:hidden"
-                    />
-                  </button>
-                }
-              />
-              <DropdownMenuPopup align="start" side={isCollapsed ? "right" : "bottom"} sideOffset={isCollapsed ? 14 : 4} className="min-w-56 py-1.5">
-                <div className="px-3 py-1.5 text-xs font-semibold text-muted-foreground">Tus talleres</div>
-                {orgs.map((o) => (
-                  <DropdownMenuItem
-                    key={o._id}
-                    onClick={() => setOrgId(o._id)}
-                    className={cn(o._id === activeOrgId && "bg-accent text-accent-foreground")}
-                  >
-                    <span className="flex-1 truncate">{o.name}</span>
-                  </DropdownMenuItem>
-                ))}
-                <DropdownMenuItem onClick={() => setCreateOrgOpen(true)}>
-                  <span className="flex-1">+ Crear taller</span>
-                </DropdownMenuItem>
-              </DropdownMenuPopup>
-            </DropdownMenu>
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarHeader>
-      <CreateOrgDialog open={createOrgOpen} onOpenChange={setCreateOrgOpen} />
+    <Sidebar collapsible="icon" variant="inset" className="pt-0">
 
       {org?._id && (
         <NotificationsSheet

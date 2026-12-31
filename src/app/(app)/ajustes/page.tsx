@@ -74,7 +74,7 @@ function AjustesPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <AppHeader tour={SETTINGS_TOUR} title="Ajustes" mobileTitle="Ajustes" stacked>
+      <AppHeader tour={SETTINGS_TOUR} title="Ajustes" mobileTitle="Ajustes">
         {activeFormId && editable ? (
           <Button type="submit" form={activeFormId} size="sm" className="shrink-0 gap-2">
             <SaveIcon className="size-4" />

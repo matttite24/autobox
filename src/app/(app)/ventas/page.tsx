@@ -103,7 +103,6 @@ export default function VentasPage() {
       <AppHeader tour={SALES_TOUR}
         title="Ventas"
         mobileTitle="Ventas"
-        stacked
         search={{ value: search, onChange: setSearch, placeholder: "Buscar ventas..." }}
         filtersActive={filtering}
         onClearFilters={clearFilters}

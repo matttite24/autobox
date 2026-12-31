@@ -164,7 +164,6 @@ export default function ComprasPage() {
       <AppHeader tour={PURCHASES_TOUR}
         title="Compras"
         mobileTitle="Compras"
-        stacked
         search={{ value: search, onChange: setSearch, placeholder: "Buscar por proveedor o documento..." }}
         filtersActive={filtering}
         onClearFilters={clearFilters}

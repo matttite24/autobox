@@ -14,12 +14,12 @@ pantallas citadas como referencia.
 
 ```tsx
 <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
-  <AppHeader title="…" mobileTitle="…" stacked … />
+  <AppHeader title="…" mobileTitle="…" … />
   <main className="min-h-0 flex-1 overflow-auto p-4 sm:p-6">…</main>
 </div>
 ```
 
-- Encabezado: siempre `AppHeader` (`src/components/app-header.tsx`). En pantallas nuevas, con `stacked`: título,
+- Encabezado: siempre `AppHeader` (`src/components/app-header.tsx`). Título,
   búsqueda y acciones van a la barra superior; `filters` y `view` quedan en la franja de abajo.
 - `search` para la búsqueda, `filters` para chips, `view` para el botón principal («Nuevo …»), `actions` para el resto.
 - Botones del encabezado: `size="sm"`. Nunca un botón a todo el ancho (`w-full`) en el encabezado.
@@ -29,7 +29,9 @@ pantallas citadas como referencia.
 - Módulos con secciones (Caja, Bancos): `ModuleTabs` bajo el encabezado; la acción principal de la pantalla va
   como `children`, al final de esa fila, no en la barra superior.
 
-Todas las pantallas usan `stacked`; el buscador va en `search`, no en un campo propio.
+El buscador va en `search`, no en un campo propio. La barra superior (`app-shell.tsx`) va de lado a lado, con el
+icono y el taller a la izquierda; comprimir el menú lateral no la mueve. Está siempre, también mientras carga: ninguna pantalla la
+pone ni la quita. Lo que cambia entre teléfono y escritorio se decide con CSS (`md:`), no con `isMobile`, o se ve saltar al entrar.
 
 ## Cuándo usar cada contenedor
 

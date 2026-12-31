@@ -138,7 +138,7 @@ export default function CajaPage() {
 
   return (
     <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
-      <AppHeader tour={CASH_TOUR} title="Caja diaria" mobileTitle="Caja" stacked search={searchField} />
+      <AppHeader tour={CASH_TOUR} title="Caja diaria" mobileTitle="Caja" search={searchField} />
       <ModuleTabs tabs={CASH_TABS}>
         <Button data-tour="caja-movimiento" onClick={() => setMovementDrawer(true)} size="sm" aria-label="Nuevo movimiento">
           <PlusIcon className="size-4" />
