@@ -1,5 +1,6 @@
 "use client";
 
+import { StockText } from "@/components/inventario/stock-text";
 import { useHeavyQuery } from "@/hooks/use-stable-query";
 import { useDebounce } from "@/hooks/use-debounce";
 import { useState } from "react";
@@ -112,7 +113,7 @@ export function PurchaseItemAdder({ purchase }: { purchase: Purchase }) {
                       <span className="block truncate font-medium">{item.name}</span>
                       <span className="block truncate font-mono text-xs text-muted-foreground">{productCodes(item)}</span>
                     </span>
-                    <span className="shrink-0 text-xs text-muted-foreground">Stock {item.quantity}{item.costPrice !== undefined ? ` · ${money.format(item.costPrice)}` : ""}</span>
+                    <span className="shrink-0 text-xs text-muted-foreground"><StockText quantity={item.quantity} minQuantity={item.minQuantity} />{item.costPrice !== undefined ? ` · ${money.format(item.costPrice)}` : ""}</span>
                   </button>
                 </li>
               ))}

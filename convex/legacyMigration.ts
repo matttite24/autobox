@@ -32,7 +32,7 @@ export const prepare = query({
       service: createSuggester(services, (s) => s.name),
     };
     const byId = new Map<string, Doc<"inventory"> | Doc<"services">>([...products, ...services].map((d) => [d._id as string, d]));
-    const option = (d: Doc<"inventory"> | Doc<"services">) => ({ id: d._id as string, name: d.name, stock: "quantity" in d ? d.quantity : undefined });
+    const option = (d: Doc<"inventory"> | Doc<"services">) => ({ id: d._id as string, name: d.name, stock: "quantity" in d ? d.quantity : undefined, min: "quantity" in d ? d.minQuantity : undefined });
     const net = netLines(order.items, taxRate);
 
     const lines = await Promise.all(

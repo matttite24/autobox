@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { InsetPanel } from "@/components/ordenes/inset-panel";
 import { useDebounce } from "@/hooks/use-debounce";
 import { CloseIcon, PlusIcon, SearchIcon } from "@/components/icons";
+import { StockText } from "@/components/inventario/stock-text";
 import { ItemKindIcon, type ItemKind } from "./item-kind";
 import { ManualItemForm } from "./manual-item-form";
 import { useAddActions } from "./use-add-actions";
@@ -23,9 +24,14 @@ type Option = {
   kind: ItemKind;
   label: string;
   detail: string;
+  /** Existencias, con color según el nivel; va entre el código y el resto del detalle. */
+  stock?: { label: string; quantity: number; minQuantity?: number };
+  /** Lo comprometido en otras órdenes. */
+  note?: string;
+  /** Sin IVA, como se guarda; en la lista se muestra con el IVA del documento. */
   price: number;
   disabled?: boolean;
-  /** El detalle merece atención (poco stock libre por lo comprometido en otras órdenes). */
+  /** La nota merece atención (poco stock libre por lo comprometido en otras órdenes). */
   warn?: boolean;
   /** Línea ya presente en el documento (para mostrar el selector de cantidad). */
   inOrder?: OrderItem;
@@ -97,7 +103,6 @@ export function ItemSearchBar({
         const other = committed.get(item._id);
         // Libre = lo que queda para esta orden después de lo que ya piden otras órdenes en Recepción
         const free = other ? available - other.quantity : null;
-        const stockText = pricing.isStockRestricted ? `Disponible ${available}` : `Stock ${item.quantity}`;
         const committedText = other
           ? ` · ${other.quantity} en ${other.orders === 1 ? "otra orden" : `${other.orders} órdenes`}${
               Number.isFinite(free) && free !== null ? ` · Libre ${free}` : ""
@@ -108,7 +113,9 @@ export function ItemSearchBar({
           group: "Repuestos",
           kind: "inventory",
           label: item.name,
-          detail: `${item.sku || item.code} · ${stockText}${committedText}${noStock ? " · Sin stock" : ""}`,
+          detail: item.sku || item.code,
+          stock: { label: pricing.isStockRestricted ? "Disponible" : "Stock", quantity: pricing.isStockRestricted ? available : item.quantity, minQuantity: item.minQuantity },
+          note: committedText,
           warn: free !== null && Number.isFinite(free) && free <= 0,
           price: item.salePrice,
           disabled: noStock,
@@ -208,11 +215,18 @@ export function ItemSearchBar({
         </span>
         <div className="min-w-0">
           <span className="line-clamp-2 break-words text-sm font-medium">{option.label}</span>
-          <span className={`block truncate text-xs ${option.warn ? "text-warning-foreground" : "text-muted-foreground"}`}>{option.detail}</span>
+          <span className="block text-xs break-words text-muted-foreground">
+            {option.detail}
+            {option.stock && <> · <StockText {...option.stock} /></>}
+            {option.note && <span className={option.warn ? "text-warning-foreground" : undefined}>{option.note}</span>}
+          </span>
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-3">
-        <span className="text-sm font-semibold tabular-nums">{money.format(option.price)}</span>
+        <span className="flex flex-col items-end leading-tight">
+          <span className="text-sm font-semibold tabular-nums">{money.format(money.withTax(option.price, pricing.taxRate).total)}</span>
+          <span className="text-2xs text-muted-foreground">con IVA</span>
+        </span>
         {option.inOrder ? (
           <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
             {option.inOrder.quantity > 1 ? (

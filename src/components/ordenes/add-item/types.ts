@@ -24,6 +24,7 @@ export type InventoryItem = {
   partNumber?: string;
   altPartNumbers?: string;
   quantity: number;
+  minQuantity?: number;
   costPrice?: number;
   salePrice: number;
   status: "Activo" | "Inactivo";

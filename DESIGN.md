@@ -157,3 +157,8 @@ Siempre con `bankOption` (`components/finanzas/bank-option.tsx`): nombre y, deba
 
 Si no hay coincidencias, se dice primero y debajo van los parecidos con «Quizás buscabas:». Van aparte de los resultados y solo se
 eligen tocándolos: Enter y las flechas no llegan a ellos, para no meter un repuesto parecido por error.
+
+## Precio y stock al buscar
+
+- Al buscar para una orden o venta, el precio se muestra con IVA y la etiqueta «con IVA»; se guarda sin IVA. En compras se muestra el costo.
+- Existencias: `StockText` (`components/inventario/stock-text.tsx`). Verde si hay, naranja si llegó al mínimo del producto, rojo si no queda.

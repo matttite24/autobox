@@ -23,13 +23,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { toastManager } from "@/components/ui/toast";
 import { useOrg } from "@/components/providers/org-provider";
 import { useAssetConfig } from "@/hooks/use-asset-config";
+import { StockText } from "@/components/inventario/stock-text";
 import { useDebounce } from "@/hooks/use-debounce";
 import { useStableQuery, useHeavyQuery } from "@/hooks/use-stable-query";
 
 const COLUMN = "mx-auto w-full max-w-4xl";
 
 type Line = FunctionReturnType<typeof api.legacyMigration.prepare>["lines"][number];
-type Option = { id: string; name: string; stock?: number };
+type Option = { id: string; name: string; stock?: number; min?: number };
 type Choice = { action: "use" | "create" | "free" | "skip"; target?: Option; deduct: boolean };
 
 const STEPS = ["Cliente y vehículo", "Repuestos", "Servicios", "Revisar"];
@@ -60,10 +61,10 @@ function MatchLine({ line, choice, onChange }: { line: Line; choice: Choice; onC
   const found: Option[] = !term.trim()
     ? line.suggestions
     : line.kind === "part"
-      ? (products?.items ?? []).map((p) => ({ id: p._id, name: p.name, stock: p.quantity }))
+      ? (products?.items ?? []).map((p) => ({ id: p._id, name: p.name, stock: p.quantity, min: p.minQuantity }))
       : (services?.items ?? []).map((s) => ({ id: s._id, name: s.name }));
   const similar: Option[] =
-    line.kind === "part" && term.trim() && found.length === 0 ? (products?.suggestions ?? []).map((p) => ({ id: p._id, name: p.name, stock: p.quantity })) : [];
+    line.kind === "part" && term.trim() && found.length === 0 ? (products?.suggestions ?? []).map((p) => ({ id: p._id, name: p.name, stock: p.quantity, min: p.minQuantity })) : [];
   const skipped = choice.action === "skip";
   const catalog = line.kind === "part" ? "almacén" : "servicios";
 
@@ -105,7 +106,7 @@ function MatchLine({ line, choice, onChange }: { line: Line; choice: Choice; onC
               <li key={option.id}>
                 <button type="button" className="flex w-full justify-between gap-3 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted" onClick={() => pick({ action: "use", target: option, deduct: choice.deduct })}>
                   <span className="min-w-0 truncate">{option.name}</span>
-                  {option.stock !== undefined && <span className="shrink-0 text-muted-foreground">stock {option.stock}</span>}
+                  {option.stock !== undefined && <StockText className="shrink-0" quantity={option.stock} minQuantity={option.min} />}
                 </button>
               </li>
             ))}
