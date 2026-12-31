@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect } from "react";
+import { AppHeader } from "@/components/app-header";
 import { AlertCircleIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 
@@ -12,6 +13,8 @@ export default function AppError({ error, retry }: { error: unknown; retry: () =
   }, [error]);
 
   return (
+    <>
+    <AppHeader title="Error" />
     <main role="alert" className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
       <AlertCircleIcon className="size-10 text-muted-foreground" aria-hidden="true" />
       <div className="space-y-1">
@@ -23,5 +26,6 @@ export default function AppError({ error, retry }: { error: unknown; retry: () =
         <Button onClick={() => retry()}>Reintentar</Button>
       </div>
     </main>
+    </>
   );
 }

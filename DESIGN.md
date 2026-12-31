@@ -30,7 +30,8 @@ pantallas citadas como referencia.
   como `children`, al final de esa fila, no en la barra superior.
 
 El buscador va en `search`, no en un campo propio. La barra superior (`app-shell.tsx`) va de lado a lado, con el
-icono y el taller a la izquierda; comprimir el menú lateral no la mueve. Está siempre, también mientras carga: ninguna pantalla la
+icono y el taller a la izquierda y las notificaciones a la derecha; comprimir el menú lateral no la mueve. El menú se abre y se
+cierra con una sola animación (200 ms, sin esperas): nada de márgenes que cambien de golpe ni bloques que se desmonten al colapsar. Está siempre, también mientras carga: ninguna pantalla la
 pone ni la quita. Lo que cambia entre teléfono y escritorio se decide con CSS (`md:`), no con `isMobile`, o se ve saltar al entrar.
 
 ## Cuándo usar cada contenedor

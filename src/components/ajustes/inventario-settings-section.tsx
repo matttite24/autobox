@@ -86,8 +86,8 @@ export function InventarioSettingsSection({ visible, formId, title, description,
             <div className="space-y-3">
               {editablePlans.map((plan, index) => (
                 <div key={plan.id} className="rounded-xl border bg-muted/20 p-4">
-                  <div className="flex items-end gap-3">
-                    <div className="min-w-0 flex-1 space-y-2">
+                  <div className="grid grid-cols-2 items-end gap-3 sm:flex">
+                    <div className="col-span-2 min-w-0 flex-1 space-y-2">
                       <Label htmlFor={`profit-plan-name-${index}`}>Nombre</Label>
                       <Input
                         id={`profit-plan-name-${index}`}
@@ -99,7 +99,7 @@ export function InventarioSettingsSection({ visible, formId, title, description,
                         }}
                       />
                     </div>
-                    <div className="w-32 space-y-2">
+                    <div className="min-w-0 space-y-2 sm:w-32">
                       <Label htmlFor={`profit-plan-percentage-${index}`}>Porcentaje</Label>
                       <Input
                         id={`profit-plan-percentage-${index}`}
@@ -114,7 +114,7 @@ export function InventarioSettingsSection({ visible, formId, title, description,
                         }}
                       />
                     </div>
-                    <div className="w-36 space-y-2">
+                    <div className="min-w-0 space-y-2 sm:w-36">
                       <Label htmlFor={`profit-plan-rounding-${index}`}>Redondeo</Label>
                       <SelectField
                         id={`profit-plan-rounding-${index}`}

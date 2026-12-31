@@ -182,11 +182,11 @@ export function AppHeader({
         createPortal(
           <>
             {back && <BackArrow {...back} />}
-            <h1 className={hideTitle ? "sr-only" : "min-w-0 truncate text-sm font-semibold md:text-base"}>
+            <h1 className={hideTitle ? "sr-only" : "max-w-[55%] shrink-0 truncate text-sm font-semibold md:max-w-none md:min-w-0 md:shrink md:text-base"}>
               <span className="md:hidden">{mobileTitle ?? title}</span>
               <span className="hidden md:inline">{title}</span>
             </h1>
-            <div className="ml-auto flex min-w-0 shrink-0 items-center justify-end gap-2">
+            <div className="ml-auto flex min-w-0 items-center justify-end gap-2 md:shrink-0">
               {search && <HeaderSearchField {...search} fixed />}
               {actions}
               {children}

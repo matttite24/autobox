@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
 import * as money from "@convex/lib/money";
+import { AppHeader } from "@/components/app-header";
 
 function formatAdjustmentNumber(n: number) {
   return `AJ-${String(n).padStart(4, "0")}`;
@@ -33,14 +34,19 @@ export default function AdjustmentPrintPage() {
     return () => window.clearTimeout(timer);
   }, [adjustment, settings]);
 
+  // El título y la vuelta van en la barra superior, que no se imprime
+  const header = <AppHeader title="Reporte de ajuste" mobileTitle="Reporte" back={{ href: "/inventario/ajustes", label: "Volver a ajustes" }} />;
+
   if (adjustment === undefined) {
-    return <div className="p-6 text-sm text-muted-foreground">Cargando reporte...</div>;
+    return <>{header}<div className="p-6 text-sm text-muted-foreground">Cargando reporte...</div></>;
   }
   if (adjustment === null) {
-    return <div className="p-6 text-sm text-destructive-foreground">Ajuste no encontrado.</div>;
+    return <>{header}<div className="p-6 text-sm text-destructive-foreground">Ajuste no encontrado.</div></>;
   }
 
   return (
+    <>
+    {header}
     <div className="print-root min-h-screen bg-[#e9e9e6] p-2 text-zinc-900 sm:p-6">
       <style jsx global>{`
         @page { size: A4; margin: 14mm; }
@@ -133,5 +139,6 @@ export default function AdjustmentPrintPage() {
         </section>
       </div>
     </div>
+    </>
   );
 }

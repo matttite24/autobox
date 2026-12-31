@@ -30,13 +30,12 @@ import {
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { BellIcon, BriefcaseIcon, CalendarIcon, ChevronDownIcon, CircleUserIcon, ClockIcon, HomeIcon, KanbanIcon, MonitorIcon, MoonIcon, PackageIcon, ReceiptIcon, SettingsIcon, ShoppingCartPlusIcon, SunIcon, UsersIcon, WalletIcon, type IconComponent, BankIcon, BanknoteDownIcon, UserCoinIcon } from "@/components/icons";
+import { BriefcaseIcon, CalendarIcon, ChevronDownIcon, CircleUserIcon, ClockIcon, HomeIcon, KanbanIcon, MonitorIcon, MoonIcon, PackageIcon, ReceiptIcon, SettingsIcon, ShoppingCartPlusIcon, SunIcon, UsersIcon, WalletIcon, type IconComponent, BankIcon, BanknoteDownIcon, UserCoinIcon } from "@/components/icons";
 import Link from "next/link";
 import { NEW_SHORTCUT_EVENT } from "@/lib/shortcuts";
 import { useOrg } from "@/components/providers/org-provider";
 import { useTheme } from "@/components/theme-provider";
 import { flushSync } from "react-dom";
-import { NotificationsSheet, useNotificationCount } from "@/components/notifications/notifications-sheet";
 import { useAssetConfig } from "@/hooks/use-asset-config";
 
 const NAV_ICONS: Record<string, IconComponent> = {
@@ -103,8 +102,6 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
   const isHistorialActive = HISTORIAL_SUB.some((s) => pathname === s.url);
   const [historialOpen, setHistorialOpen] = useState(isHistorialActive);
   const [historialMenu, setHistorialMenu] = useState(false);
-  const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const notificationCount = useNotificationCount(org?._id);
 
   useEffect(() => { setMounted(true); }, []);
 
@@ -255,9 +252,16 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
         </DropdownMenuPopup>
       </DropdownMenu>
 
-      {/* Derivado del estado del sidebar: al colapsar desaparece en el mismo render, sin esperar a un efecto */}
-      {open && !isCollapsed && (
-        <SidebarMenuSub>
+      {/* Siempre montado: abre, cierra y se pliega al colapsar con la misma animación que el menú */}
+      <div
+        inert={!open || isCollapsed}
+        className={cn(
+          "grid w-0 min-w-full transition-[grid-template-rows,opacity] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none",
+          open && !isCollapsed ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
+        )}
+      >
+        <div className="min-h-0 overflow-hidden">
+        <SidebarMenuSub className="group-data-[collapsible=icon]:flex">
           {items.map((item) => (
             <SidebarMenuSubItem key={item.key}>
               <SidebarMenuSubButton render={<Link href={item.url} prefetch aria-current={item.active ? "page" : undefined} />} isActive={item.active}>
@@ -267,7 +271,8 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
             </SidebarMenuSubItem>
           ))}
         </SidebarMenuSub>
-      )}
+        </div>
+      </div>
     </SidebarMenuItem>
   );
 
@@ -298,8 +303,8 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
 
   /** Título de grupo. Con el menú colapsado queda una línea divisoria en el mismo alto, así los iconos no saltan. */
   const renderSection = (title: string) => (
-    <li role="presentation" className="relative flex h-7 w-0 min-w-full items-end px-3 pb-1 after:absolute after:inset-x-2 after:top-1/2 after:h-px after:bg-sidebar-border after:opacity-0 group-data-[collapsible=icon]:not-first:after:opacity-100">
-      <span className="overflow-hidden whitespace-nowrap text-2xs font-semibold uppercase tracking-wide text-muted-foreground group-data-[collapsible=icon]:opacity-0">
+    <li role="presentation" className="relative flex h-7 w-0 min-w-full items-end px-3 pb-1 after:absolute after:inset-x-2 after:top-1/2 after:h-px after:bg-sidebar-border after:opacity-0 after:transition-opacity after:duration-200 group-data-[collapsible=icon]:not-first:after:opacity-100">
+      <span className="overflow-hidden whitespace-nowrap text-2xs font-semibold uppercase tracking-wide text-muted-foreground transition-opacity duration-200 group-data-[collapsible=icon]:opacity-0">
         {title}
       </span>
     </li>
@@ -308,14 +313,6 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
   return (
     <TooltipProvider delay={0}>
     <Sidebar collapsible="icon" variant="inset" className="pt-0">
-
-      {org?._id && (
-        <NotificationsSheet
-          open={notificationsOpen}
-          onOpenChange={setNotificationsOpen}
-          orgId={org._id}
-        />
-      )}
 
       {/* ── Navegación ── */}
       <SidebarContent className="gap-0">
@@ -370,28 +367,6 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
       {/* ── Footer ── */}
       <SidebarFooter>
         <SidebarMenu>
-          <SidebarMenuItem>
-            {renderButton(
-              <>
-                <div className="relative flex size-5 shrink-0 items-center justify-center">
-                  <BellIcon size={18} />
-                  {notificationCount > 0 && (
-                    <span className="absolute -right-1.5 -top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-destructive px-1 text-[9px] font-bold leading-none text-white" aria-hidden="true">
-                      {notificationCount > 9 ? "9+" : notificationCount}
-                    </span>
-                  )}
-                </div>
-                <span className="transition-[max-width,opacity] duration-200 ease-out group-data-[collapsible=icon]:duration-100 whitespace-nowrap overflow-hidden max-w-40 group-data-[collapsible=icon]:max-w-0 group-data-[collapsible=icon]:opacity-0">
-                  Notificaciones
-                  {notificationCount > 0 && <span className="sr-only">: {notificationCount}</span>}
-                </span>
-              </>,
-              "Notificaciones",
-              false,
-              () => setNotificationsOpen(true)
-            )}
-          </SidebarMenuItem>
-
           <SidebarMenuItem>
             {renderButton(
               <>

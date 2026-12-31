@@ -241,19 +241,21 @@ export function Sidebar({
       {/* This is what handles the sidebar gap on desktop */}
       <div
         className={cn(
-          "relative w-(--sidebar-width) bg-transparent transition-[width] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] group-data-[collapsible=icon]:delay-100",
+          "relative w-(--sidebar-width) bg-transparent transition-[width] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none",
           "group-data-[collapsible=offcanvas]:w-0",
           "group-data-[side=right]:rotate-180",
           variant === "floating" || variant === "inset"
             ? "group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4)))]"
             : "group-data-[collapsible=icon]:w-(--sidebar-width-icon)",
+          // Contraído, el panel queda un poco separado del menú; va en el hueco para que se anime con él
+          variant === "inset" && "group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(6)))]",
         )}
         data-slot="sidebar-gap"
       />
       <div
         className={cn(
           // `--topbar-height`: lo que ocupa la barra superior del shell; el menú empieza justo debajo
-          "fixed top-(--topbar-height) bottom-0 z-10 hidden w-(--sidebar-width) transition-[left,right,width] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] group-data-[collapsible=icon]:delay-100 md:flex motion-safe:animate-sidebar-enter",
+          "fixed top-(--topbar-height) bottom-0 z-10 hidden w-(--sidebar-width) transition-[left,right,width] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none md:flex motion-safe:animate-sidebar-enter",
           side === "left"
             ? "left-0 group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)]"
             : "right-0 group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)]",
@@ -372,7 +374,7 @@ export function SidebarHeader({
 }: React.ComponentProps<"div">): React.ReactElement {
   return (
     <div
-      className={cn("flex flex-col gap-2 p-2 transition-[padding] duration-300 group-data-[collapsible=icon]:px-1", className)}
+      className={cn("flex flex-col gap-2 px-1 py-2", className)}
       data-sidebar="header"
       data-slot="sidebar-header"
       {...props}
@@ -386,7 +388,7 @@ export function SidebarFooter({
 }: React.ComponentProps<"div">): React.ReactElement {
   return (
     <div
-      className={cn("flex flex-col gap-2 p-2 transition-[padding] duration-300 group-data-[collapsible=icon]:px-1", className)}
+      className={cn("flex flex-col gap-2 px-1 py-2", className)}
       data-sidebar="footer"
       data-slot="sidebar-footer"
       {...props}
@@ -433,7 +435,7 @@ export function SidebarGroup({
 }: React.ComponentProps<"div">): React.ReactElement {
   return (
     <div
-      className={cn("relative flex w-full min-w-0 flex-col p-2 transition-[padding] duration-300 group-data-[collapsible=icon]:px-1", className)}
+      className={cn("relative flex w-full min-w-0 flex-col px-1 py-2", className)}
       data-sidebar="group"
       data-slot="sidebar-group"
       {...props}

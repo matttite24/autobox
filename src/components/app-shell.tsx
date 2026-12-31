@@ -4,6 +4,7 @@ import { createContext, useContext, useState, type ReactNode } from "react";
 import { SidebarInset, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
 import { MobileNav } from "@/components/mobile-nav";
+import { NotificationsButton } from "@/components/notifications/notifications-button";
 import { OrgSwitcher } from "@/components/org-switcher";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -33,10 +34,13 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
           <div ref={setSlot} className="peer flex min-w-0 flex-1 items-center gap-2 empty:hidden md:pl-4" />
           <Skeleton className="hidden h-5 w-32 peer-empty:block md:ml-4" />
+          <div className="ml-auto shrink-0">
+            <NotificationsButton />
+          </div>
         </div>
         <div className="flex min-h-0 min-w-0 flex-1">
           <AppSidebar />
-          <div className="flex min-w-0 flex-1 flex-col max-md:pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:h-[calc(100svh-var(--topbar-height))] print:!pb-0 md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ms-2 print:!m-0 print:!h-auto">
+          <div className="flex min-w-0 flex-1 flex-col max-md:pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:h-[calc(100svh-var(--topbar-height))] print:!pb-0 print:!m-0 print:!h-auto">
             <SidebarInset className="md:rounded-ss-xl md:border md:border-e-0 md:border-b-0 md:shadow-sm/5 min-h-0 flex-1 overflow-y-auto overflow-x-hidden print:!m-0 print:!h-auto print:!overflow-visible print:!rounded-none print:!border-0 print:!shadow-none">
               {children}
             </SidebarInset>
