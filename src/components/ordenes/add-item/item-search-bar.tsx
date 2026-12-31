@@ -36,7 +36,7 @@ type Option = {
 const PAGE_SIZE = 20;
 const MAX_LIMIT = 200;
 
-type SearchResult<T> = { items: T[]; hasMore: boolean; partial: boolean };
+type SearchResult<T> = { items: T[]; hasMore: boolean; partial: boolean; suggestions?: T[] };
 
 /**
  * Barra de búsqueda de ítems. Con el campo vacío muestra `children` (la tabla de ítems);
@@ -71,7 +71,8 @@ export function ItemSearchBar({
     orgId && term ? { orgId, term, limit } : "skip",
   ) as SearchResult<ServiceItem> | undefined;
   const inventory = inventoryResult?.items;
-  const committed = useCommittedStock(target, (inventory ?? []).map((item) => item._id));
+  const similar = inventoryResult?.suggestions;
+  const committed = useCommittedStock(target, [...(inventory ?? []), ...(similar ?? [])].map((item) => item._id));
   const services = servicesResult?.items;
   const hasMore = Boolean(inventoryResult?.hasMore || servicesResult?.hasMore) && limit < MAX_LIMIT;
   const partial = Boolean(inventoryResult?.partial);
@@ -86,11 +87,10 @@ export function ItemSearchBar({
   const internalInputRef = useRef<HTMLInputElement | null>(null);
   const searchInputRef = inputRef ?? internalInputRef;
 
-  const options = useMemo<Option[]>(() => {
+  const { options, suggestions } = useMemo<{ options: Option[]; suggestions: Option[] }>(() => {
     // Sin texto no se lista el catálogo: con muchos ítems sería inmanejable
-    if (!term) return [];
-    const parts = (inventory ?? [])
-      .map<Option>((item) => {
+    if (!term) return { options: [], suggestions: [] };
+    const partOption = (item: InventoryItem): Option => {
         const available = availableOf(item);
         const noStock = pricing.isStockRestricted && available <= 0;
         const inOrder = items.find((i) => i.type === "part" && i.inventoryId === item._id);
@@ -116,7 +116,7 @@ export function ItemSearchBar({
           add: () => addInventoryItem(item),
           adjust: (delta) => inOrder && changeQuantity(inOrder, delta, item),
         };
-      });
+      };
     const svc = (services ?? [])
       .map<Option>((service) => {
         const inOrder = items.find((i) => i.type !== "part" && !i.inventoryId && i.description === service.name);
@@ -132,10 +132,10 @@ export function ItemSearchBar({
           adjust: (delta) => inOrder && changeQuantity(inOrder, delta),
         };
       });
-    return [...parts, ...svc];
+    return { options: [...(inventory ?? []).map(partOption), ...svc], suggestions: (similar ?? []).map(partOption) };
     // Las acciones se recrean en cada render; el listado solo depende de los datos
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inventory, services, term, items, pricing.isStockRestricted, committed]);
+  }, [inventory, similar, services, term, items, pricing.isStockRestricted, committed]);
 
   // El ítem manual va arriba de los resultados (fila -1); al escribir queda marcado el primer resultado
   const first = hasText ? -1 : 0;
@@ -186,19 +186,20 @@ export function ItemSearchBar({
     }
   };
 
-  const renderOption = (option: Option, index: number) => (
+  /** Con `index` nulo (recomendaciones) la fila solo se elige tocándola: ni flechas ni Enter llegan a ella. */
+  const renderOption = (option: Option, index: number | null) => (
     <div
       key={option.key}
       ref={(el) => {
-        rowRefs.current[index] = el;
+        if (index !== null) rowRefs.current[index] = el;
       }}
       role="button"
       tabIndex={-1}
       aria-disabled={option.disabled}
-      onMouseEnter={() => setActiveIndex(index)}
+      onMouseEnter={() => index !== null && setActiveIndex(index)}
       onClick={() => !option.disabled && option.add()}
       className={`flex items-center justify-between gap-3 border-b px-3 py-2 last:border-b-0 ${
-        option.disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer"
+        option.disabled ? "cursor-not-allowed opacity-50" : index === null ? "cursor-pointer hover:bg-accent" : "cursor-pointer"
       } ${index === active ? "bg-accent" : ""}`}
     >
       <div className="flex min-w-0 items-center gap-3">
@@ -321,6 +322,12 @@ export function ItemSearchBar({
           {!hasText && <p className="py-2 text-sm text-muted-foreground">Escribe el nombre o código de un repuesto o servicio para buscarlo.</p>}
           {hasText && pending && <p className="py-2 text-sm text-muted-foreground">Buscando…</p>}
           {hasText && !pending && options.length === 0 && <p className="py-2 text-sm text-muted-foreground">Sin resultados para «{search.trim()}».</p>}
+          {hasText && !pending && suggestions.length > 0 && (
+            <div className="space-y-1.5">
+              <p className="text-sm font-medium">Quizás buscabas este repuesto:</p>
+              <InsetPanel className="overflow-hidden">{suggestions.map((option) => renderOption(option, null))}</InsetPanel>
+            </div>
+          )}
           {hasMore && (
             <Button type="button" variant="outline" size="sm" className="w-full" onClick={() => setLimit((current) => Math.min(current + PAGE_SIZE, MAX_LIMIT))}>
               Ver más resultados

@@ -62,6 +62,8 @@ function MatchLine({ line, choice, onChange }: { line: Line; choice: Choice; onC
     : line.kind === "part"
       ? (products?.items ?? []).map((p) => ({ id: p._id, name: p.name, stock: p.quantity }))
       : (services?.items ?? []).map((s) => ({ id: s._id, name: s.name }));
+  const similar: Option[] =
+    line.kind === "part" && term.trim() && found.length === 0 ? (products?.suggestions ?? []).map((p) => ({ id: p._id, name: p.name, stock: p.quantity })) : [];
   const skipped = choice.action === "skip";
   const catalog = line.kind === "part" ? "almacén" : "servicios";
 
@@ -95,8 +97,11 @@ function MatchLine({ line, choice, onChange }: { line: Line; choice: Choice; onC
       {searching && (
         <div className="space-y-2 rounded-lg border p-2">
           <Input type="search" autoFocus aria-label={`Buscar en ${catalog}`} placeholder={`Buscar en ${catalog}...`} value={term} onChange={(e) => setTerm(e.target.value)} />
+          {found.length === 0 && (
+            <p className="px-2 text-sm text-muted-foreground">{similar.length ? "Sin coincidencias. Quizás buscabas:" : term.trim() ? "Sin coincidencias." : "No hay nada parecido."}</p>
+          )}
           <ul>
-            {found.map((option) => (
+            {[...found, ...similar].map((option) => (
               <li key={option.id}>
                 <button type="button" className="flex w-full justify-between gap-3 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted" onClick={() => pick({ action: "use", target: option, deduct: choice.deduct })}>
                   <span className="min-w-0 truncate">{option.name}</span>
@@ -105,7 +110,6 @@ function MatchLine({ line, choice, onChange }: { line: Line; choice: Choice; onC
               </li>
             ))}
           </ul>
-          {found.length === 0 && <p className="px-2 text-sm text-muted-foreground">{term.trim() ? "Sin coincidencias." : "No hay nada parecido."}</p>}
           {line.kind === "part" && term.trim() && products?.partial && (
             <Button type="button" variant="ghost" size="xs" className="w-full text-muted-foreground" onClick={() => setDeepTerm(debounced)}>
               Buscar en todo el catálogo

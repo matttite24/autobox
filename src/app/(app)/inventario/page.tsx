@@ -121,6 +121,7 @@ export default function InventarioPage() {
   }, [needsCount, orgId, ensureCount]);
 
   const items = result?.items;
+  const suggestions = result?.suggestions ?? [];
   const total = result?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   // Si la lista se acortó (p. ej. al eliminar), la página pedida puede quedar fuera
@@ -289,6 +290,17 @@ export default function InventarioPage() {
                         {filtering ? (
                           <>
                             <p>Sin coincidencias con los filtros actuales.</p>
+                            {suggestions.length > 0 && (
+                              <div className="flex w-full max-w-md flex-col gap-1 py-2">
+                                <p className="font-medium text-foreground">Quizás buscabas:</p>
+                                {suggestions.map((item) => (
+                                  <Button key={item._id} type="button" variant="ghost" className="h-auto w-full justify-between gap-3 whitespace-normal py-2 text-left" onClick={() => setSelectedItem(item)}>
+                                    <span className="min-w-0 break-words text-foreground">{item.name}</span>
+                                    <span className="shrink-0 font-mono text-xs text-muted-foreground">{item.sku ?? item.code}</span>
+                                  </Button>
+                                ))}
+                              </div>
+                            )}
                             <Button variant="outline" size="sm" onClick={clearFilters}>Limpiar filtros</Button>
                           </>
                         ) : (
@@ -396,8 +408,8 @@ export default function InventarioPage() {
           </div>
         )}
         {result?.partial && (
-          <Button type="button" variant="ghost" size="sm" className="shrink-0 text-muted-foreground" onClick={() => setDeepTerm(debouncedSearchTerm)}>
-            Buscar en todo el catálogo
+          <Button type="button" variant="ghost" size="sm" className="h-auto shrink-0 whitespace-normal py-1.5 text-muted-foreground" onClick={() => setDeepTerm(debouncedSearchTerm)}>
+            {result.capped ? "Hay muchas coincidencias: se muestran las más cercanas. Buscar en todo el catálogo" : "Buscar en todo el catálogo"}
           </Button>
         )}
         <div className="border-t bg-background px-6 py-4 shrink-0">

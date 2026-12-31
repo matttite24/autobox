@@ -13,6 +13,7 @@ import { lotsOf, openLot } from "./lib/lots";
 import { createMatcher } from "./lib/importInventory";
 import { moveStock } from "./lib/stockMovement";
 import { bumpProductCount, productCount } from "./lib/inventoryCount";
+import { indexProduct, searchIndex, SUGGESTIONS, unindexProduct } from "./lib/inventorySearch";
 
 /** Precio y costo siempre con 2 decimales exactos. */
 const roundPrices = <T extends { costPrice?: number; salePrice?: number }>(item: T): T => ({
@@ -85,15 +86,18 @@ function rankProducts(products: Doc<"inventory">[], term: string): Doc<"inventor
     .map(({ item }) => item);
 }
 
-// Coincidencias que se leen del índice de texto antes de decidir si hay que recorrer el catálogo
-const INDEX_SCAN = 1000;
+// Coincidencias que la lista del almacén lee del índice; si hay más, lo avisa con `capped`
+const INDEX_SCAN = 300;
+// Lo mismo con la búsqueda anterior, mientras el taller no tenga listo su índice (`searchReady`)
+const OLD_INDEX_SCAN = 1000;
+
+type Found = { items: Doc<"inventory">[]; similar: Doc<"inventory">[]; partial: boolean; capped: boolean };
 
 /**
  * Productos que cumplen la búsqueda y los filtros (acotado a MAX_LIST); lo comparten `get` y `list`.
- * Salvo con `deep`, una búsqueda que encuentra algo con el índice de texto no lee el resto del catálogo
- * y lo avisa con `partial` (pueden faltar coincidencias en medio de palabra).
+ * Una búsqueda solo lee el índice y lo avisa con `partial`; el catálogo entero se recorre únicamente con `deep`.
  */
-async function findProducts(ctx: QueryCtx, args: ProductFilters, deep = false): Promise<{ items: Doc<"inventory">[]; partial: boolean }> {
+async function findProducts(ctx: QueryCtx, args: ProductFilters, deep = false): Promise<Found> {
   const { orgId, categoryId, supplierId, filter } = args;
   const term = normalizeSearch(args.searchTerm);
   const now = Date.now();
@@ -115,14 +119,18 @@ async function findProducts(ctx: QueryCtx, args: ProductFilters, deep = false): 
   // Una categoría se lee sola: es poco y está completa
   if (categoryId) {
     const items = await ctx.db.query("inventory").withIndex("by_category", (q) => q.eq("orgId", orgId).eq("categoryId", categoryId)).order("desc").take(MAX_LIST);
-    return { items: select(items), partial: false };
+    return { items: select(items), similar: [], partial: false, capped: false };
+  }
+  if (term && !deep && (await productCount(ctx, orgId))?.searchReady) {
+    const { found, similar, capped } = await searchIndex(ctx, orgId, term, INDEX_SCAN);
+    // Con un filtro puesto, lo parecido confundiría: puede que el producto exista y solo no lo cumpla
+    return { items: select(found), similar: supplierId || filter ? [] : similar.slice(0, SUGGESTIONS), partial: true, capped };
   }
   if (term && !deep) {
-    const found = select(await ctx.db.query("inventory").withSearchIndex("search_text", (q) => q.search("searchText", term).eq("orgId", orgId)).take(INDEX_SCAN));
-    if (found.length > 0) return { items: found, partial: true };
+    const found = select(await ctx.db.query("inventory").withSearchIndex("search_text", (q) => q.search("searchText", term).eq("orgId", orgId)).take(OLD_INDEX_SCAN));
+    if (found.length > 0) return { items: found, similar: [], partial: true, capped: false };
   }
-  // El índice solo completa el inicio de las palabras: para trozos y códigos sin guion se recorre todo
-  return { items: select(await ctx.db.query("inventory").withIndex("by_org", (q) => q.eq("orgId", orgId)).order("desc").take(MAX_LIST)), partial: false };
+  return { items: select(await ctx.db.query("inventory").withIndex("by_org", (q) => q.eq("orgId", orgId)).order("desc").take(MAX_LIST)), similar: [], partial: false, capped: false };
 }
 
 const LIST_PAGE = 200;
@@ -143,7 +151,7 @@ export const list = query({
     /** Recorrer todo el catálogo aunque el índice ya dé resultados. */
     deep: v.optional(v.boolean()),
   },
-  handler: async (ctx, args): Promise<{ items: ReturnType<typeof toClient<Doc<"inventory">>>[]; hasMore: boolean; total: number; counted: boolean; partial: boolean }> => {
+  handler: async (ctx, args): Promise<{ items: ReturnType<typeof toClient<Doc<"inventory">>>[]; hasMore: boolean; total: number; counted: boolean; partial: boolean; capped: boolean; suggestions: ReturnType<typeof toClient<Doc<"inventory">>>[] }> => {
     await requireOrgAccess(ctx, args.orgId);
     const { limit, offset, deep, ...rest } = args;
     const cap = Math.min(Math.max(limit ?? LIST_PAGE, 1), MAX_LIST);
@@ -154,15 +162,15 @@ export const list = query({
       if (counter) {
         // Sin filtros se lee hasta la página pedida; el total viene del contador
         const rows = await ctx.db.query("inventory").withIndex("by_org", (q) => q.eq("orgId", rest.orgId)).order("desc").take(start + cap);
-        return { items: rows.slice(start).map(toClient), hasMore: counter.total > start + cap, total: counter.total, counted: true, partial: false };
+        return { items: rows.slice(start).map(toClient), hasMore: counter.total > start + cap, total: counter.total, counted: true, partial: false, capped: false, suggestions: [] };
       }
     }
-    const { items: all, partial } = await findProducts(ctx, rest, deep);
-    return { items: all.slice(start, start + cap).map(toClient), hasMore: all.length > start + cap, total: all.length, counted: !plain, partial };
+    const { items: all, partial, capped, similar } = await findProducts(ctx, rest, deep);
+    return { items: all.slice(start, start + cap).map(toClient), hasMore: all.length > start + cap, total: all.length, counted: !plain, partial, capped, suggestions: all.length ? [] : similar.map(toClient) };
   },
 });
 
-/** Cuenta una sola vez los productos del taller; después el contador se mantiene con cada alta y baja. */
+/** Cuenta una sola vez los productos del taller y prepara su búsqueda; después ambos se mantienen con cada alta y baja. */
 export const ensureCount = mutation({
   args: { orgId: v.id("organizations") },
   handler: async (ctx, { orgId }) => {
@@ -170,6 +178,7 @@ export const ensureCount = mutation({
     if (await productCount(ctx, orgId)) return;
     const all = await ctx.db.query("inventory").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect();
     await ctx.db.insert("inventory_counts", { orgId, total: all.length });
+    await ctx.scheduler.runAfter(0, internal.inventory.buildSearchIndex, { orgId });
   },
 });
 
@@ -273,13 +282,10 @@ export const committedInPendingOrders = query({
   },
 });
 
-/** Tope de documentos que el respaldo por subcadena revisa dentro de una consulta. */
-
 /**
  * Búsqueda para añadir productos a una orden o venta.
- * Nivel 1: índice de texto (sin acentos, por palabras y prefijo): lee solo las coincidencias.
- * Nivel 2: si no hay ninguna (o se pide con `deep`), recorre el catálogo (trozos de palabra, códigos sin guion). Es la parte cara.
- * Devuelve activos, con coincidencia exacta de SKU/código primero.
+ * Lee solo el índice (también trozos de palabra y códigos sin guion). El catálogo entero, que es la parte cara, solo con `deep`.
+ * Devuelve activos, con coincidencia exacta de SKU/código primero; si no hay ninguno, `suggestions` trae parecidos.
  */
 export const searchForOrder = query({
   args: {
@@ -293,9 +299,22 @@ export const searchForOrder = query({
     await requireOrgAccess(ctx, args.orgId);
     const term = normalizeSearch(args.term);
     const limit = Math.min(Math.max(args.limit ?? 20, 1), 200);
-    if (!term) return { items: [], hasMore: false, partial: false };
+    if (!term) return { items: [], hasMore: false, partial: false, suggestions: [] };
 
-    const rank = (products: Doc<"inventory">[]) => rankProducts(products.filter((item) => item.status === "Activo"), term);
+    const isActive = (item: Doc<"inventory">) => item.status === "Activo";
+    const rank = (products: Doc<"inventory">[]) => rankProducts(products.filter(isActive), term);
+    if (!args.deep && (await productCount(ctx, args.orgId))?.searchReady) {
+      const { found, similar } = await searchIndex(ctx, args.orgId, term, limit + 40);
+      const items = rank(found);
+      return {
+        items: items.slice(0, limit).map(toClient),
+        hasMore: items.length > limit,
+        partial: true,
+        suggestions: items.length ? [] : similar.filter(isActive).slice(0, SUGGESTIONS).map(toClient),
+      };
+    }
+
+    // Taller sin el índice listo: la búsqueda anterior, que recorre todo si no encuentra nada
     const indexed = await ctx.db
       .query("inventory")
       .withSearchIndex("search_text", (q) => q.search("searchText", term).eq("orgId", args.orgId))
@@ -307,7 +326,7 @@ export const searchForOrder = query({
       ordered = rank(await ctx.db.query("inventory").withIndex("by_org", (q) => q.eq("orgId", args.orgId)).order("desc").take(MAX_LIST));
     }
 
-    return { items: ordered.slice(0, limit).map(toClient), hasMore: ordered.length > limit, partial: !scan };
+    return { items: ordered.slice(0, limit).map(toClient), hasMore: ordered.length > limit, partial: !scan, suggestions: [] };
   },
 });
 
@@ -362,6 +381,30 @@ export const backfillSearchText = internalMutation({
   },
 });
 
+/**
+ * Prepara `inventory_search` y, al terminar, activa la búsqueda por índice. Sin `orgId`, para todos los talleres con productos contados:
+ * `npx convex run inventory:buildSearchIndex`. Es seguro repetirlo (p. ej. tras cambiar `productSearchText`).
+ */
+export const buildSearchIndex = internalMutation({
+  args: { orgId: v.optional(v.id("organizations")), cursor: v.optional(v.union(v.string(), v.null())) },
+  handler: async (ctx, { orgId, cursor }): Promise<void> => {
+    if (!orgId) {
+      for (const counter of await ctx.db.query("inventory_counts").collect()) {
+        await ctx.scheduler.runAfter(0, internal.inventory.buildSearchIndex, { orgId: counter.orgId });
+      }
+      return;
+    }
+    const page = await ctx.db.query("inventory").withIndex("by_org", (q) => q.eq("orgId", orgId)).paginate({ numItems: 200, cursor: cursor ?? null });
+    for (const item of page.page) await indexProduct(ctx, item._id);
+    if (!page.isDone) {
+      await ctx.scheduler.runAfter(0, internal.inventory.buildSearchIndex, { orgId, cursor: page.continueCursor });
+      return;
+    }
+    const counter = await productCount(ctx, orgId);
+    if (counter) await ctx.db.patch(counter._id, { searchReady: true });
+  },
+});
+
 const productArgs = {
   orgId: v.id("organizations"),
   name: v.string(),
@@ -399,6 +442,7 @@ export async function insertProduct(ctx: MutationCtx, args: ObjectType<typeof pr
     createdAt: now,
     updatedAt: now,
   });
+  await indexProduct(ctx, inventoryId);
   await bumpProductCount(ctx, args.orgId, 1);
   // El stock inicial es el primer movimiento del kardex
   if (args.quantity > 0) {
@@ -496,11 +540,12 @@ export async function patchProduct(ctx: MutationCtx, current: Doc<"inventory">, 
   const { id, ...updates } = args;
   // Un SKU vacío lo borra
   if (updates.sku !== undefined) updates.sku = updates.sku.trim() || undefined;
-  return await ctx.db.patch(id, {
+  await ctx.db.patch(id, {
     ...roundPrices(updates),
     searchText: inventorySearchText({ ...current, ...updates }),
     updatedAt: Date.now(),
   });
+  await indexProduct(ctx, id);
 }
 
 export const update = mutation({
@@ -543,6 +588,7 @@ export const remove = mutation({
     }
     for (const lot of await lotsOf(ctx, args.id)) await ctx.db.delete(lot._id);
     await ctx.db.delete(args.id);
+    await unindexProduct(ctx, args.id);
     await bumpProductCount(ctx, doc.orgId, -1);
   },
 });
@@ -674,6 +720,7 @@ export const importItems = mutation({
           ...(supplierIds.length ? { supplierIds } : {}),
         };
         await ctx.db.patch(inventoryId, { ...patch, searchText: inventorySearchText({ ...current, ...patch }), updatedAt: now });
+        await indexProduct(ctx, inventoryId);
         result.updated++;
       } else {
         const code = item.code?.trim() || `INT-${stamp}-${++sequence}`;
@@ -691,6 +738,7 @@ export const importItems = mutation({
           updatedAt: now,
         };
         inventoryId = await ctx.db.insert("inventory", { ...data, searchText: inventorySearchText(data) });
+        await indexProduct(ctx, inventoryId);
         await bumpProductCount(ctx, args.orgId, 1);
         matcher.add((await ctx.db.get(inventoryId))!);
         result.created++;

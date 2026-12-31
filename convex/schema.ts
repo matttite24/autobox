@@ -802,7 +802,16 @@ export default defineSchema({
   }).index("by_doc", ["docId", "inventoryId"]),
 
   // Kardex: cada cambio de existencias de un producto, con su origen. Es un registro inmutable: solo se inserta.
-  inventory_counts: defineTable({ orgId: v.id("organizations"), total: v.number() }).index("by_org", ["orgId"]),
+  inventory_counts: defineTable({
+    orgId: v.id("organizations"),
+    total: v.number(),
+    searchReady: v.optional(v.boolean()), // Todos los productos están en inventory_search
+  }).index("by_org", ["orgId"]),
+
+  // Texto de búsqueda de cada producto (ver lib/inventorySearch.ts)
+  inventory_search: defineTable({ orgId: v.id("organizations"), inventoryId: v.id("inventory"), text: v.string() })
+    .index("by_inventory", ["inventoryId"])
+    .searchIndex("search_text", { searchField: "text", filterFields: ["orgId"] }),
 
   work_order_events: defineTable({
     orgId: v.id("organizations"),

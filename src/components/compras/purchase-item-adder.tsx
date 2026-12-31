@@ -31,6 +31,8 @@ export function PurchaseItemAdder({ purchase }: { purchase: Purchase }) {
   const [deepTerm, setDeepTerm] = useState("");
   const found = useHeavyQuery(api.inventory.searchForOrder, term && !picked ? { orgId: purchase.orgId, term, limit: 6, deep: deepTerm === term } : "skip");
   const matches = term && !picked ? ((found?.items ?? []) as Inventory[]) : [];
+  const similar = term && !picked && matches.length === 0 ? ((found?.suggestions ?? []) as Inventory[]) : [];
+  const canSearchAll = Boolean(term && !picked && found?.partial);
 
   const reset = () => {
     setSearch("");
@@ -98,9 +100,12 @@ export function PurchaseItemAdder({ purchase }: { purchase: Purchase }) {
               <CloseIcon className="size-4" />
             </Button>
           )}
-          {matches.length > 0 && (
+          {(matches.length > 0 || canSearchAll) && (
             <ul className="absolute z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-lg border bg-popover p-1 shadow-lg" role="listbox">
-              {matches.map((item) => (
+              {matches.length === 0 && (
+                <li className="px-3 py-2 text-sm text-muted-foreground">{similar.length ? "Sin coincidencias. Quizás buscabas:" : "Sin coincidencias."}</li>
+              )}
+              {[...matches, ...similar].map((item) => (
                 <li key={item._id}>
                   <button type="button" role="option" aria-selected={false} onClick={() => pick(item)} className="flex w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-sm hover:bg-accent">
                     <span className="min-w-0">
@@ -111,7 +116,7 @@ export function PurchaseItemAdder({ purchase }: { purchase: Purchase }) {
                   </button>
                 </li>
               ))}
-              {found?.partial && (
+              {canSearchAll && (
                 <li>
                   <Button type="button" variant="ghost" size="sm" className="w-full text-muted-foreground" onClick={() => setDeepTerm(term)}>
                     Buscar en todo el catálogo

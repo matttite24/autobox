@@ -152,3 +152,8 @@ Siempre con `bankOption` (`components/finanzas/bank-option.tsx`): nombre y, deba
 
 - El menú lateral agrupa por tarea (Taller, Directorio, Inventario, Finanzas) y Ajustes va al fondo.
 - Una pantalla con muchas secciones lleva su propio menú dentro (ver `settings-nav.tsx`), no subitems en el lateral. En el teléfono es una fila que se desliza.
+
+## Búsqueda sin resultados
+
+Si no hay coincidencias, se dice primero y debajo van los parecidos con «Quizás buscabas:». Van aparte de los resultados y solo se
+eligen tocándolos: Enter y las flechas no llegan a ellos, para no meter un repuesto parecido por error.

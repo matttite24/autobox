@@ -2,6 +2,7 @@ import { ConvexError } from "convex/values";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
 import { bumpProductCount } from "./inventoryCount";
+import { indexProduct } from "./inventorySearch";
 import * as money from "./money";
 import { normalizeSearch } from "./searchText";
 
@@ -94,6 +95,7 @@ export async function createLineProducts(
       createdAt: now,
       updatedAt: now,
     });
+    await indexProduct(ctx, id);
     remember(id, { name, sku, code });
     linked.set(line.id, id);
     created++;

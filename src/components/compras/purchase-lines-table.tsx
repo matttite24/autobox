@@ -193,6 +193,7 @@ function ProductPicker({ orgId, linked, onPick }: { orgId: Id<"organizations">; 
   const [deepTerm, setDeepTerm] = useState("");
   const found = useHeavyQuery(api.inventory.searchForOrder, open && term ? { orgId, term, limit: 8, deep: deepTerm === term } : "skip");
   const matches = (term ? found : recent)?.items ?? [];
+  const similar = term && matches.length === 0 ? (found?.suggestions ?? []) : [];
   const choose = (id: Id<"inventory"> | undefined) => { onPick(id); setOpen(false); setSearch(""); };
 
   return (
@@ -215,7 +216,10 @@ function ProductPicker({ orgId, linked, onPick }: { orgId: Id<"organizations">; 
           )}
         </div>
         <ul className="mt-2 max-h-64 overflow-y-auto" role="listbox">
-          {matches.map((item) => (
+          {matches.length === 0 && (
+            <li className="px-2 py-3 text-center text-sm text-muted-foreground">{similar.length ? "Sin resultados. Quizás buscabas:" : "Sin resultados"}</li>
+          )}
+          {[...matches, ...similar].map((item) => (
             <li key={item._id}>
               <button type="button" role="option" aria-selected={false} onClick={() => choose(item._id)} className="block w-full rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent">
                 <span className="block truncate">{item.name}</span>
@@ -223,7 +227,6 @@ function ProductPicker({ orgId, linked, onPick }: { orgId: Id<"organizations">; 
               </button>
             </li>
           ))}
-          {matches.length === 0 && <li className="px-2 py-3 text-center text-sm text-muted-foreground">Sin resultados</li>}
         </ul>
         {term && found?.partial && (
           <Button type="button" variant="ghost" size="sm" className="mt-1 w-full text-muted-foreground" onClick={() => setDeepTerm(term)}>

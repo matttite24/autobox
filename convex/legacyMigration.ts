@@ -9,6 +9,7 @@ import { requireDocAccess, requireOrgAccess } from "./access";
 import { createSuggester, matchKey, netLines } from "./lib/legacyMigration";
 import { inventorySearchText } from "./inventory";
 import * as money from "./lib/money";
+import { indexProduct } from "./lib/inventorySearch";
 import { buildSearchText } from "./lib/searchText";
 import { applyStockDelta, checkStock } from "./lib/stock";
 import { docLabel } from "./lib/stockMovement";
@@ -128,7 +129,9 @@ export const migrate = mutation({
         if (!targetId && item.kind === "part") {
           const code = `INT-${now.toString(36).toUpperCase()}-${position}`;
           const data = { orgId, name: item.name.trim(), code, categoryId: await importCategory(), quantity: 0, salePrice: net[position].unitPrice, status: "Activo" as const };
-          targetId = await ctx.db.insert("inventory", { ...data, searchText: inventorySearchText(data), createdAt: now, updatedAt: now });
+          const productId = await ctx.db.insert("inventory", { ...data, searchText: inventorySearchText(data), createdAt: now, updatedAt: now });
+          await indexProduct(ctx, productId);
+          targetId = productId;
           await bumpProductCount(ctx, orgId, 1);
         } else if (!targetId) {
           targetId = await ctx.db.insert("services", {
