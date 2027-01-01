@@ -17,7 +17,7 @@ import { createLineProducts, productFinder } from "./lib/purchaseProducts";
 import { linkSuppliers } from "./lib/inventorySearch";
 import { saveLineServices } from "./lib/purchaseServices";
 import { inventorySearchText } from "./inventory";
-import { moveStock } from "./lib/stockMovement";
+import { moveStock, purchaseMovementLabel } from "./lib/stockMovement";
 import { openLot, removePurchaseLots, syncPurchaseLots, trimLots } from "./lib/lots";
 import { isLiveTransaction } from "./lib/transactions";
 
@@ -669,10 +669,10 @@ export const debtBySupplier = query({
   },
 });
 
-const purchaseOrigin = (purchase: { _id: string }, note?: string) => ({
+const purchaseOrigin = (purchase: { _id: string; number?: string }, note?: string) => ({
   source: "compra" as const,
   sourceId: String(purchase._id),
-  sourceLabel: `Compra …${String(purchase._id).slice(-4)}`,
+  sourceLabel: purchaseMovementLabel(purchase),
   note,
 });
 
@@ -684,7 +684,7 @@ const lotLabel = (purchase: { number?: string }) => (purchase.number ? `Compra $
 
 async function revertReceipt(
   ctx: MutationCtx,
-  purchase: { _id: string; orgId: Id<"organizations">; items: { inventoryId?: Id<"inventory">; quantity: number }[] },
+  purchase: { _id: string; number?: string; orgId: Id<"organizations">; items: { inventoryId?: Id<"inventory">; quantity: number }[] },
 ) {
   const lines = purchase.items.filter((item): item is typeof item & { inventoryId: Id<"inventory"> } => Boolean(item.inventoryId));
   await checkStock(ctx, purchase.orgId, [], lines);

@@ -47,7 +47,7 @@ export function InvoiceCard({ factura, isOwner }: { factura: Invoice; isOwner: b
   return (
     <div className={`space-y-3 rounded-xl border p-4 text-sm ${review ? "border-warning/32" : ""}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="font-medium">{factura.numero ?? factura.referencia}</span>
+        <span className="font-medium">{factura.numero ?? factura.referencia.replace(/-[a-z0-9]{6}-\d+$/i, "")}</span>
         <Badge variant={review ? "warning" : "outline"}>{invoiceLabel(factura.estado)}</Badge>
       </div>
       <p className="text-2xl font-semibold tabular-nums">{money.format(factura.total)}</p>

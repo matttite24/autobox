@@ -43,5 +43,9 @@ export async function moveStock(
   return { before: item.quantity, after };
 }
 
+/** En el kardex una compra se nombra por su número de factura, nunca por su código interno. */
+export const purchaseMovementLabel = (purchase: { number?: string } | null) =>
+  !purchase ? "Compra eliminada" : purchase.number ? `Compra ${purchase.number}` : "Compra sin número";
+
 /** Nombre legible de un documento para el kardex: ORD-0010, VTA-0003… */
 export const docLabel = (prefix: string, number?: number) => `${prefix}-${String(number ?? 0).padStart(4, "0")}`;

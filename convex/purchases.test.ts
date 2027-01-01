@@ -163,3 +163,22 @@ describe("compras", () => {
     expect((await s.as.query(api.inventory.list, { orgId: s.orgId, limit: 5000 })).items.length).toBe(2100);
   });
 });
+
+test("el kardex nombra la compra por su factura, no por su código interno", async () => {
+  const s = await setup();
+  const productId = await s.t.run(async (ctx) => {
+    const categoryId = await ctx.db.insert("categories", { orgId: s.orgId, name: "Filtros" });
+    return ctx.db.insert("inventory", { orgId: s.orgId, name: "Filtro", code: "A-1", categoryId, quantity: 0, salePrice: 5, status: "Activo", ...stamp });
+  });
+  const id = await s.purchase(2);
+  const items = (await s.read(id)).items.map((item) => ({ ...item, inventoryId: productId }));
+  await s.as.mutation(api.purchases.updateItems, { id, items });
+  await s.t.run((ctx) => ctx.db.patch(id, { number: "001-001-000004" }));
+  await s.as.mutation(api.purchases.closePurchase, { id });
+  // Un movimiento guardado antes con el código interno también se muestra bien
+  await s.t.run(async (ctx) => {
+    for (const row of await ctx.db.query("inventory_movements").collect()) await ctx.db.patch(row._id, { sourceLabel: "Compra …ab12" });
+  });
+  const [movement] = await s.as.query(api.inventory.movements, { inventoryId: productId });
+  expect(movement).toMatchObject({ sourceLabel: "Compra 001-001-000004", linked: true });
+});

@@ -19,14 +19,16 @@ import {
 } from "@/components/ui/alert-dialog";
 import {
   Drawer,
+  DrawerClose,
   DrawerPopup,
   DrawerHeader,
   DrawerTitle,
   DrawerDescription,
   DrawerFooter,
 } from "@/components/ui/drawer";
-import { CircleUserIcon, ClipboardListIcon, ChevronRightIcon, ChevronDownIcon, CopyIcon, GaugeIcon, CheckIcon, WrenchIcon, TrashIcon, PencilIcon, PlusIcon } from "@/components/icons";
+import { ChevronRightIcon, ChevronDownIcon, CopyIcon, CheckIcon, CloseIcon, TrashIcon, PencilIcon, PlusIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
+import { ContactActions } from "@/components/mobile-list";
 import { useState } from "react";
 import { ClientDoc } from "../clientes/cliente-form";
 import { useQuery } from "convex-helpers/react/cache";
@@ -93,65 +95,69 @@ function StatusDot({ status }: { status: string }) {
   );
 }
 
-/** Una visita del vehículo: fila plana (sin tarjeta dentro del panel) que se expande para ver sus ítems. */
+/** Una visita del vehículo: tocarla abre la orden; debajo, aparte, se despliega lo que se hizo. */
 function OrderRow({ order, onNavigate }: { order: HistoryOrder; onNavigate: (id: string) => void }) {
   const [expanded, setExpanded] = useState(false);
   const isCancelled = order.status === "Cancelada";
   const isCotizacion = order.kind === "cotizacion";
   const balance = money.sub(order.itemsTotal, order.paymentsTotal);
+  const items = order.items ?? [];
+  const summary = [
+    order.partsCount > 0 && `${order.partsCount} ${order.partsCount === 1 ? "repuesto" : "repuestos"}`,
+    order.laborCount > 0 && `${order.laborCount} de mano de obra`,
+  ].filter(Boolean).join(" · ");
+  const details = [
+    order.mileage !== undefined && `${order.mileage.toLocaleString("en-US")} km`,
+    order.workerName,
+  ].filter(Boolean).join(" · ");
 
   return (
-    <li className={cn(isCancelled && "opacity-60")}>
+    <li className={cn("overflow-hidden rounded-xl border bg-card", isCancelled && "opacity-60")}>
       <button
         type="button"
-        aria-expanded={expanded}
-        onClick={() => setExpanded((v) => !v)}
-        className="flex w-full items-start gap-3 px-1 py-3 text-left outline-none transition-colors hover:bg-muted/40 focus-visible:bg-muted/40"
+        onClick={() => onNavigate(order._id)}
+        className="flex w-full items-center gap-3 p-3 text-left outline-none transition-colors hover:bg-muted/40 focus-visible:bg-muted/40"
       >
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <div className="flex flex-wrap items-center gap-x-2.5">
             <span className="text-sm font-semibold">
-              {isCotizacion ? docLabel("COT", order.number) : `#${order.number ?? "?"}`}
+              {isCotizacion ? docLabel("COT", order.number) : `Orden #${order.number ?? "?"}`}
             </span>
             {isCotizacion ? <span className="text-xs text-muted-foreground">Cotización</span> : <StatusDot status={order.status} />}
-            <span className="text-xs text-muted-foreground">{format(order.createdAt, "d MMM yyyy", { locale: es })}</span>
           </div>
-          <p className="mt-0.5 line-clamp-1 text-sm text-muted-foreground">{order.symptoms || "Sin descripción"}</p>
-          {(order.mileage !== undefined || order.workerName) && (
-            <p className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
-              {order.mileage !== undefined && (
-                <span className="inline-flex items-center gap-1 tabular-nums">
-                  <GaugeIcon className="size-3" aria-hidden="true" />
-                  {order.mileage.toLocaleString("en-US")} km
-                </span>
-              )}
-              {order.workerName && (
-                <span className="inline-flex items-center gap-1">
-                  <WrenchIcon className="size-3" aria-hidden="true" />
-                  {order.workerName}
-                </span>
-              )}
-            </p>
-          )}
+          <p className="line-clamp-2 break-words text-sm">{order.symptoms || "Sin descripción"}</p>
+          <p className="text-xs text-muted-foreground">
+            {format(order.createdAt, "d MMM yyyy", { locale: es })}
+            {details && ` · ${details}`}
+          </p>
         </div>
-        <div className="flex shrink-0 items-start gap-2">
-          <div className="text-right">
-            {order.itemsTotal > 0 && <p className="text-sm font-semibold tabular-nums">{money.format(order.itemsTotal)}</p>}
-            {!isCotizacion && !isCancelled && order.itemsTotal > 0 && (
+        {order.itemsTotal > 0 && (
+          <div className="shrink-0 text-right">
+            <p className="text-sm font-semibold tabular-nums">{money.format(order.itemsTotal)}</p>
+            {!isCotizacion && !isCancelled && (
               <p className={cn("text-xs tabular-nums", balance > 0 ? "text-warning-foreground" : "text-success-foreground")}>
                 {balance > 0 ? `Saldo ${money.format(balance)}` : "Pagado"}
               </p>
             )}
           </div>
-          <ChevronDownIcon className={cn("mt-0.5 size-4 text-muted-foreground transition-transform", expanded && "rotate-180")} aria-hidden="true" />
-        </div>
+        )}
+        <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       </button>
 
-      {expanded && (
-        <div className="space-y-2 pb-3 pl-1 pr-1">
-          {(order.items ?? []).length > 0 ? (
-            <ul className="space-y-1">
-              {(order.items ?? []).map((item) => (
+      {items.length > 0 && (
+        <>
+          <button
+            type="button"
+            aria-expanded={expanded}
+            onClick={() => setExpanded((v) => !v)}
+            className="flex w-full items-center justify-between gap-2 border-t px-3 py-2 text-left text-xs text-muted-foreground outline-none transition-colors hover:bg-muted/40 focus-visible:bg-muted/40"
+          >
+            <span>{expanded ? "Ocultar detalle" : `Ver detalle · ${summary}`}</span>
+            <ChevronDownIcon className={cn("size-4 transition-transform", expanded && "rotate-180")} aria-hidden="true" />
+          </button>
+          {expanded && (
+            <ul className="space-y-1.5 px-3 pb-3">
+              {items.map((item) => (
                 <li key={item.id} className="flex items-center justify-between gap-3 text-xs">
                   <span className="flex min-w-0 items-center gap-2">
                     <ItemKindIcon kind={itemKind({ type: item.type as "part" | "labor" | "service", inventoryId: (item as { inventoryId?: never }).inventoryId })} />
@@ -164,16 +170,20 @@ function OrderRow({ order, onNavigate }: { order: HistoryOrder; onNavigate: (id:
                 </li>
               ))}
             </ul>
-          ) : (
-            <p className="text-xs italic text-muted-foreground">Sin ítems registrados</p>
           )}
-          <Button size="sm" variant="ghost" className="gap-1.5 text-xs text-muted-foreground" onClick={() => onNavigate(order._id)}>
-            Ver orden completa
-            <ChevronRightIcon className="size-3.5" />
-          </Button>
-        </div>
+        </>
       )}
     </li>
+  );
+}
+
+/** Un dato del vehículo en la cuadrícula de arriba. */
+function Stat({ label, value, tone }: { label: string; value: React.ReactNode; tone?: "warning" }) {
+  return (
+    <div className="rounded-xl border bg-muted/30 px-3 py-2">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className={cn("text-base font-semibold tabular-nums", tone === "warning" && "text-warning-foreground")}>{value}</dd>
+    </div>
   );
 }
 
@@ -225,22 +235,24 @@ export function VehicleDetailsSheet({ vehicle, client, open, onOpenChange, actio
   // Una visita es una orden real: ni cotizaciones ni anuladas
   const visits = history?.filter((o) => o.kind !== "cotizacion" && o.status !== "Cancelada") ?? [];
   const totalSpent = money.sum(visits.map((o) => o.itemsTotal));
+  const balanceDue = money.sum(visits.map((o) => Math.max(money.sub(o.itemsTotal, o.paymentsTotal), 0)));
+  // Lo que está en el taller ahora va aparte y arriba; el resto es historial
   const activeOrders = visits.filter((o) => o.status !== "Completada");
+  const pastOrders = history?.filter((o) => !activeOrders.includes(o)) ?? [];
+  const lastVisit = visits[0]?.createdAt;
 
   return (
     <Drawer position="right" open={open} onOpenChange={onOpenChange}>
       <DrawerPopup variant="straight" className={cn("w-full sm:max-w-xl", (editing || newOrder) && "pointer-events-none !opacity-0")}>
         {vehicle && (
           <>
-            {/* Header */}
-            <DrawerHeader className="shrink-0 pt-6 pb-4 px-5 text-left border-b">
-              <div className="flex items-center gap-3">
+            <DrawerHeader className="shrink-0 border-b px-5 pb-4 pt-4 text-left">
+              <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <DrawerTitle className="text-xl leading-tight">
+                  <DrawerTitle className="text-lg leading-tight">
                     {vehicle.make} {vehicle.model} {vehicle.version}
-                    {config.useYear && vehicle.year && <span className="text-muted-foreground font-normal"> · {vehicle.year}</span>}
                   </DrawerTitle>
-                  <DrawerDescription className="flex items-center gap-2 mt-0.5 flex-wrap">
+                  <DrawerDescription className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
                     {config.useIdentifier && !vehicle.plate && <span className="text-xs text-warning-foreground">Sin {config.identifierLabel.toLowerCase()}</span>}
                     {config.useIdentifier && vehicle.plate && (
                       <button
@@ -253,6 +265,7 @@ export function VehicleDetailsSheet({ vehicle, client, open, onOpenChange, actio
                         {copiedField === "plate" ? <CheckIcon className="size-3 ml-1.5 text-success-foreground" /> : <CopyIcon className="size-3 ml-1.5 opacity-50" />}
                       </button>
                     )}
+                    {config.useYear && vehicle.year && <span className="text-xs text-muted-foreground">Año {vehicle.year}</span>}
                     {config.useColor && vehicle.color && (
                       <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
                         <span
@@ -264,106 +277,98 @@ export function VehicleDetailsSheet({ vehicle, client, open, onOpenChange, actio
                     )}
                   </DrawerDescription>
                 </div>
+                <DrawerClose render={<Button type="button" variant="ghost" size="icon" aria-label="Cerrar panel" className="text-muted-foreground" />}>
+                  <CloseIcon className="size-5" />
+                </DrawerClose>
               </div>
             </DrawerHeader>
 
-            <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-6">
-
-              {/* Propietario */}
+            <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-5">
               {client && (
-                <div className="flex items-center gap-3 p-3 bg-muted/30 rounded-xl border">
-                  <div className="h-9 w-9 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-                    <CircleUserIcon className="size-5 text-primary" />
+                <section className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs text-muted-foreground">Propietario</p>
+                    <p className="break-words text-sm font-medium">{client.name}</p>
+                    {client.phone && <p className="text-xs tabular-nums text-muted-foreground">{client.phone}</p>}
                   </div>
-                  <div>
-                    <p className="font-medium text-sm">{client.name}</p>
-                    {client.phone && <p className="text-xs text-muted-foreground">{client.phone}</p>}
-                    {client.email && <p className="text-xs text-muted-foreground">{client.email}</p>}
+                  <div className="flex gap-2">
+                    <ContactActions phone={client.phone} name={client.name} />
                   </div>
-                </div>
+                </section>
               )}
 
-              {vehicle.pin && (
-                <div className="space-y-1">
-                  <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">PIN</h3>
-                  <p className="select-all font-mono text-sm">{vehicle.pin}</p>
-                </div>
-              )}
-
-              {vehicle.notes && (
-                <div className="space-y-1">
-                  <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">Notas</h3>
-                  <p className="whitespace-pre-wrap text-sm">{vehicle.notes}</p>
-                </div>
-              )}
-
-              {/* Título + Stats + KM */}
-              <div className="space-y-3">
-                <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide flex items-center gap-2">
-                  <ClipboardListIcon className="size-4" />
-                  Historial del {config.assetLabel.toLowerCase()}
-                </h3>
-
-                {history !== undefined && (
-                  <p className="text-sm text-muted-foreground">
-                    <span className="font-semibold text-foreground tabular-nums">{visits.length}</span> {visits.length === 1 ? "visita" : "visitas"}
-                    {activeOrders.length > 0 && (
-                      <> · <span className="font-semibold text-foreground tabular-nums">{activeOrders.length}</span> en curso</>
-                    )}
-                    {" · "}
-                    total <span className="font-semibold text-foreground tabular-nums">{money.format(totalSpent)}</span>
-                  </p>
+              <dl className="grid grid-cols-2 gap-2">
+                {config.useMileage && (
+                  <>
+                    <Stat label="Kilometraje" value={vehicle.mileage !== undefined ? `${vehicle.mileage.toLocaleString("en-US")} km` : "—"} />
+                    <Stat label="Próximo servicio" tone={vehicle.nextMileage !== undefined ? "warning" : undefined} value={vehicle.nextMileage !== undefined ? `${vehicle.nextMileage.toLocaleString("en-US")} km` : "—"} />
+                  </>
                 )}
-                {config.useMileage && vehicle.mileage !== undefined && (
-                  <div className="flex items-center justify-between p-3 bg-muted/40 rounded-xl border">
-                    <div className="flex items-center gap-2">
-                      <GaugeIcon className="size-4 text-muted-foreground" />
-                      <div>
-                        <p className="text-xs text-muted-foreground">Kilometraje actual</p>
-                        <p className="text-sm font-semibold tabular-nums">{vehicle.mileage.toLocaleString("en-US")} km</p>
-                      </div>
-                    </div>
-                    {vehicle.nextMileage !== undefined && (
-                      <div className="text-right">
-                        <p className="text-xs text-warning-foreground">Próximo servicio</p>
-                        <p className="text-sm font-semibold tabular-nums text-warning-foreground">
-                          {vehicle.nextMileage.toLocaleString("en-US")} km
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* Órdenes */}
-              <div className="space-y-3">
-                <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
-                  Órdenes de trabajo
-                </h3>
-
                 {history === undefined ? (
-                  <div className="space-y-2">
-                    {[1, 2, 3].map((i) => (
-                      <Skeleton key={i} className="h-16 w-full rounded-xl" />
-                    ))}
-                  </div>
-                ) : history.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center py-10 border border-dashed rounded-xl bg-muted/20 text-center">
-                    <config.AssetIcon className="size-10 text-muted-foreground/30 mb-3" />
-                    <p className="text-sm text-muted-foreground font-medium">Sin órdenes en Autobox</p>
-                    <p className="text-xs text-muted-foreground mt-1">Las órdenes de trabajo aparecerán aquí</p>
-                  </div>
+                  <>
+                    <Skeleton className="h-14 rounded-xl" />
+                    <Skeleton className="h-14 rounded-xl" />
+                  </>
                 ) : (
-                  <ul className="divide-y divide-border/60">
-                    {history.map((order) => (
-                      <OrderRow key={order._id} order={order} onNavigate={handleNavigate} />
-                    ))}
-                  </ul>
+                  <>
+                    <Stat label={lastVisit ? `Visitas · última ${format(lastVisit, "d MMM yyyy", { locale: es })}` : "Visitas"} value={visits.length} />
+                    {balanceDue > 0
+                      ? <Stat label={`Por cobrar · de ${money.format(totalSpent)}`} tone="warning" value={money.format(balanceDue)} />
+                      : <Stat label="Total facturado en órdenes" value={money.format(totalSpent)} />}
+                  </>
                 )}
-              </div>
+              </dl>
+
+              {(vehicle.notes || vehicle.pin) && (
+                <dl className="space-y-2 rounded-xl border px-3 py-2 text-sm">
+                  {vehicle.notes && (
+                    <div>
+                      <dt className="text-xs text-muted-foreground">Notas</dt>
+                      <dd className="whitespace-pre-wrap break-words">{vehicle.notes}</dd>
+                    </div>
+                  )}
+                  {vehicle.pin && (
+                    <div>
+                      <dt className="text-xs text-muted-foreground">PIN</dt>
+                      <dd className="select-all font-mono">{vehicle.pin}</dd>
+                    </div>
+                  )}
+                </dl>
+              )}
+
+              {history === undefined ? (
+                <div className="space-y-2">
+                  {[1, 2, 3].map((i) => (
+                    <Skeleton key={i} className="h-20 w-full rounded-xl" />
+                  ))}
+                </div>
+              ) : history.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-10 border border-dashed rounded-xl bg-muted/20 text-center">
+                  <config.AssetIcon className="size-10 text-muted-foreground/30 mb-3" />
+                  <p className="text-sm text-muted-foreground font-medium">Sin órdenes en Autobox</p>
+                  <p className="text-xs text-muted-foreground mt-1">Las órdenes de trabajo aparecerán aquí</p>
+                </div>
+              ) : (
+                <>
+                  {[
+                    { title: "En el taller ahora", list: activeOrders },
+                    { title: `Historial · ${pastOrders.length}`, list: pastOrders },
+                  ].map(({ title, list }) =>
+                    list.length === 0 ? null : (
+                      <section key={title.split(" ·")[0]} className="space-y-2">
+                        <h3 className="text-sm font-semibold">{title}</h3>
+                        <ul className="space-y-2">
+                          {list.map((order) => (
+                            <OrderRow key={order._id} order={order} onNavigate={handleNavigate} />
+                          ))}
+                        </ul>
+                      </section>
+                    ),
+                  )}
+                </>
+              )}
 
               <LegacyOrdersSection vehicleId={vehicle._id} />
-
             </div>
 
             {actions && (

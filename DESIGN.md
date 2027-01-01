@@ -143,6 +143,11 @@ de la barra lateral. No pongas botones «Volver» entre las acciones de la derec
 Cada dato aparece una sola vez: si el título o el monto ya lo dicen, no se repite en una etiqueta ni en otra fila.
 Orden: qué fue y cuándo → monto → quién → cómo se pagó → comprobante → enlace al documento, con su nombre («Ver orden»).
 
+Ficha de un registro con historial (vehículo): contacto a un toque, datos en cuadrícula, lo que está en curso aparte y arriba, y
+cada fila abre su documento; el detalle se despliega con un control propio debajo. Referencia: `vehiculos/vehicle-details-sheet.tsx`.
+Si además hay datos e historia larga (producto), la acción va junto a su dato (ajustar, junto al stock) y el resto en pestañas.
+Referencia: `inventario/inventory-details.tsx`.
+
 ## Listas en pantallas chicas
 
 Un solo desplazamiento vertical: el de la página. La lista no lleva altura fija ni scroll propio (solo desde `xl`), y lo

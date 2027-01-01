@@ -2,6 +2,7 @@
  * Lo que el asistente puede consultar. Cada función parte del taller de la conexión y devuelve campos elegidos
  * uno a uno: lo que no se escribe aquí no sale (ni PIN de vehículos, ni datos de nómina).
  */
+import { purchaseMovementLabel } from "./lib/stockMovement";
 import { listSymptoms } from "./lib/symptoms";
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -504,6 +505,12 @@ export const stock = internalQuery({
       const item = id ? await ctx.db.get(id) : null;
       if (!item || item.orgId !== w.orgId) throw notFound("un producto");
       const movements = await ctx.db.query("inventory_movements").withIndex("by_inventory", (q) => q.eq("inventoryId", item._id)).order("desc").take(500);
+      const purchaseNames = new Map<string, string>();
+      for (const m of movements) {
+        if (m.source !== "compra" || !m.sourceId || purchaseNames.has(m.sourceId)) continue;
+        const purchaseId = ctx.db.normalizeId("purchases", m.sourceId);
+        purchaseNames.set(m.sourceId, purchaseMovementLabel(purchaseId ? await ctx.db.get(purchaseId) : null));
+      }
       return {
         ...productRow(item),
         descripcion: clip(item.description),
@@ -512,7 +519,7 @@ export const stock = internalQuery({
         proveedores: (await Promise.all((item.supplierIds ?? []).map(async (s) => (await read.person(s))?.name))).filter(Boolean),
         lotes: await lotsOf(item._id),
         movimientos: paged(
-          movements.map((m) => ({ fecha: day(m.createdAt), cambio: m.delta, quedaron: m.quantityAfter, origen: m.source, documento: m.sourceLabel, nota: m.note })),
+          movements.map((m) => ({ fecha: day(m.createdAt), cambio: m.delta, quedaron: m.quantityAfter, origen: m.source, documento: purchaseNames.get(m.sourceId ?? "") ?? m.sourceLabel, nota: m.note })),
           args.page,
         ),
       };

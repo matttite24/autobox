@@ -1,5 +1,5 @@
 import { indexPerson } from "./lib/peopleIndex";
-import { docLabel } from "./lib/stockMovement";
+import { docLabel, purchaseMovementLabel } from "./lib/stockMovement";
 import { normalizeUnit } from "./lib/units";
 import { query, mutation, internalMutation, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { v, ConvexError, type ObjectType } from "convex/values";
@@ -252,7 +252,10 @@ export const movements = query({
       rows.map(async (row) => {
         const table = row.source in tables ? tables[row.source as keyof typeof tables] : null;
         const id = table && row.sourceId ? ctx.db.normalizeId(table, row.sourceId) : null;
-        return { ...row, linked: id !== null && (await ctx.db.get(id)) !== null };
+        const source = id ? await ctx.db.get(id) : null;
+        // El nombre de la compra se lee al momento: los movimientos antiguos guardaron un código interno
+        const sourceLabel = row.source === "compra" ? purchaseMovementLabel(source as Doc<"purchases"> | null) : row.sourceLabel;
+        return { ...row, sourceLabel, linked: source !== null };
       }),
     );
   },
