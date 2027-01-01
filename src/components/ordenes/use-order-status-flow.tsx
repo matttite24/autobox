@@ -116,7 +116,7 @@ export function useOrderStatusFlow({
             <AlertDialogTitle>{confirm === "close" ? "¿Cerrar orden?" : "¿Confirmar entrega?"}</AlertDialogTitle>
             <AlertDialogDescription>
               {confirm === "close"
-                ? "La orden ya está entregada. Esta acción la deja como cerrada para que solo se vea en el historial."
+                ? "La orden ya está entregada. Esta acción la deja como cerrada para que solo se vea en Órdenes."
                 : balance > 0
                   ? `Queda saldo pendiente. Cóbralo ahora, o entrega el ${assetLabel.toLowerCase()} y cierra la orden a crédito.`
                   : `Se marcará que el ${assetLabel.toLowerCase()} se entregó al cliente.`}

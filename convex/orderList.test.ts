@@ -52,3 +52,20 @@ test("una cotización se edita y solo pasa a orden con vehículo", async () => {
   expect([order?.kind, order?.vehicleId, order?.symptoms]).toEqual(["orden", ids.vehicleId, "- Frenos"]);
   expect(order?.statusChangedAt).toBeGreaterThan(0);
 });
+
+test("facturadas y sin facturar reparten las órdenes completadas", async () => {
+  const { t, ids, as } = await setup();
+  await t.run(async (ctx) => {
+    const states = [undefined, "enviada", "enviando", "error"] as const;
+    for (const [index, facturacionStatus] of states.entries()) {
+      await ctx.db.insert("work_orders", {
+        orgId: ids.orgId, clientId: ids.clientId, vehicleId: ids.vehicleId, number: index + 1, facturacionStatus,
+        status: "Completada", statusChangedAt: index + 1, createdAt: 1, updatedAt: 1,
+      });
+    }
+  });
+  const numbers = async (status: "Facturada" | "SinFacturar") =>
+    (await as.query(api.work_orders.history, { orgId: ids.orgId, view: "historial", status, search: "", page: 1, size: 20 })).rows.map((o) => o.number);
+  expect(await numbers("Facturada")).toEqual([3, 2]);
+  expect(await numbers("SinFacturar")).toEqual([4, 1]);
+});

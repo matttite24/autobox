@@ -204,7 +204,7 @@ function OrdenesPage() {
           <p className="text-sm text-muted-foreground">
             El tablero solo muestra órdenes activas.{" "}
             <Link className="font-medium text-foreground underline underline-offset-4" href={`/ordenes/historial?q=${encodeURIComponent(debouncedSearchTerm.trim())}`}>
-              Buscar en el historial
+              Buscar en las cerradas
             </Link>
           </p>
         )}

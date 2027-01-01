@@ -23,7 +23,6 @@ export type HeaderSearch = {
 function HeaderSearchField({ value, onChange, placeholder = "Buscar...", fixed = false }: HeaderSearch & { fixed?: boolean }) {
   const [open, setOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const { isMobile } = useSidebar();
   const expanded = fixed || open || value.length > 0;
 
   // «/» enfoca la búsqueda desde cualquier lugar de la pantalla (si no se está escribiendo en otro campo)
@@ -79,12 +78,16 @@ function HeaderSearchField({ value, onChange, placeholder = "Buscar...", fixed =
   }
 
   return (
-    <div role="search" data-tour="buscar" className="relative flex w-44 min-w-0 items-center sm:w-80 lg:w-[26rem] motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-2 motion-safe:duration-150">
+    <div role="search" data-tour="buscar" className={cn(
+      "relative flex w-44 min-w-0 items-center sm:w-80 lg:w-[26rem]",
+      // Solo se anima al desplegarlo: el fijo se vuelve a montar en cada pantalla y parecería que salta
+      !fixed && "motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-2 motion-safe:duration-150",
+    )}>
       <SearchIcon className="pointer-events-none absolute left-3 size-4 text-muted-foreground" aria-hidden="true" />
       <input
         ref={inputRef}
-        // En el teléfono, el buscador fijo no debe abrir el teclado al entrar a la pantalla
-        autoFocus={!fixed || !isMobile}
+        // El fijo no roba el foco al entrar a la pantalla (se llega con «/» o ⌘K); solo al desplegarlo
+        autoFocus={!fixed}
         type="search"
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -139,6 +142,7 @@ export function AppHeader({
   hideTitle,
   back,
   mobileTitle,
+  tabs,
   filters,
   filtersActive,
   onClearFilters,
@@ -157,6 +161,8 @@ export function AppHeader({
   hideTitle?: boolean;
   back?: HeaderBack;
   mobileTitle?: string;
+  /** Secciones de la pantalla: al inicio de la franja y, en el teléfono, en su propia fila (no dentro de «Filtros»). */
+  tabs?: ReactNode;
   filters?: ReactNode;
   /** Hay filtros o búsqueda aplicados (muestra «Limpiar filtros»). */
   filtersActive?: boolean;
@@ -195,8 +201,9 @@ export function AppHeader({
           </>,
           slot,
         )}
-      {(hasFilters || view) && (
-        <header className={cn("sticky top-0 z-10 flex shrink-0 items-center gap-3 border-b bg-background px-4 py-3 sm:px-6", className)}>
+      {(hasFilters || view || tabs) && (
+        <header className={cn("sticky top-0 z-10 flex shrink-0 items-center gap-3 border-b bg-background px-4 py-3 sm:px-6", tabs && "max-md:flex-wrap", className)}>
+          {tabs && <div className="shrink-0 max-md:w-full">{tabs}</div>}
           <div data-tour="filtros" className="flex min-w-0 flex-1 items-center gap-3 overflow-x-auto max-md:[scrollbar-width:none]">
             {/* Se decide con CSS: así el primer pintado ya es el definitivo en teléfono y en escritorio */}
             {hasFilters && <div className={cn("min-w-0 items-center gap-3", inlineFilters ? "flex flex-1" : "hidden md:flex")}>{filters}</div>}

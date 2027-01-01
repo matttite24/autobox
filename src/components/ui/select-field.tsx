@@ -9,6 +9,7 @@ export function SelectField<T extends string | number>({
   options,
   onChange,
   className,
+  size,
 }: {
   id?: string;
   /** Nombre accesible cuando no hay un <Label htmlFor> asociado. */
@@ -18,10 +19,12 @@ export function SelectField<T extends string | number>({
   options: { value: T; label: string; name?: string; detail?: string }[];
   onChange: (value: T) => void;
   className?: string;
+  /** `sm` en las franjas de filtros, a la altura de sus botones. */
+  size?: "sm";
 }) {
   return (
     <Select items={options} value={value} onValueChange={(next) => next !== null && onChange(next as T)}>
-      <SelectTrigger id={id} aria-label={label} className={className}>
+      <SelectTrigger id={id} size={size} aria-label={label} className={className}>
         <SelectValue />
       </SelectTrigger>
       <SelectPopup alignItemWithTrigger={false}>

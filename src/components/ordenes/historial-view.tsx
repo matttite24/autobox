@@ -1,37 +1,39 @@
 "use client";
 
-import { useContext } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { FiltersInSheet } from "@/components/list-toolbar";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { ClipboardListIcon, FilePenIcon, HistoryIcon } from "@/components/icons";
+import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs";
 import { LegacyOrderList } from "@/components/ordenes/legacy-order-list";
-import { OrderHistoryList } from "@/components/ordenes/order-history-list";
+import { OrderHistoryList, type HistoryView } from "@/components/ordenes/order-history-list";
 
-type Origin = "actuales" | "historicas";
+type Section = "ordenes" | "cotizaciones" | "historicas";
 
-/** Elige entre dos listas distintas, no filtra: por eso es un interruptor y no más chips junto a los de estado. */
-function OriginSwitch({ value, onChange }: { value: Origin; onChange: (value: Origin) => void }) {
-  const inSheet = useContext(FiltersInSheet);
+const SECTIONS = [
+  { value: "ordenes", label: "Órdenes", icon: ClipboardListIcon, href: "/ordenes/historial" },
+  { value: "cotizaciones", label: "Cotizaciones", icon: FilePenIcon, href: "/ordenes/cotizaciones" },
+  { value: "historicas", label: "Históricas", icon: HistoryIcon, href: "/ordenes/historial?origen=historicas" },
+] as const;
+
+/** Elige entre tres listas distintas, no filtra: por eso es un control aparte, a la vista también en el teléfono. */
+function SectionTabs({ value }: { value: Section }) {
+  const router = useRouter();
   return (
-    <div className="flex shrink-0 flex-col gap-2">
-      {inSheet && <span className="text-sm font-medium">Origen</span>}
-      <ToggleGroup variant="outline" size="sm" value={[value]} onValueChange={(next) => next[0] && onChange(next[0] as Origin)} aria-label="Origen de las órdenes">
-        <ToggleGroupItem value="actuales">Actuales</ToggleGroupItem>
-        <ToggleGroupItem value="historicas">Históricas</ToggleGroupItem>
-      </ToggleGroup>
-    </div>
+    <Tabs value={value} onValueChange={(next) => router.replace(SECTIONS.find((section) => section.value === next)!.href, { scroll: false })}>
+      <TabsList aria-label="Lista de órdenes" className="rounded-full max-md:w-full *:data-[slot=tab-indicator]:rounded-full">
+        {SECTIONS.map((section) => (
+          <TabsTab key={section.value} value={section.value} className="h-8 rounded-full px-3 sm:h-7">
+            <section.icon className="max-sm:hidden" aria-hidden="true" />
+            {section.label}
+          </TabsTab>
+        ))}
+      </TabsList>
+    </Tabs>
   );
 }
 
-/** El historial lee las órdenes actuales o las del sistema anterior, con la misma vista. */
-export function HistorialView() {
-  const router = useRouter();
-  const origin: Origin = useSearchParams().get("origen") === "historicas" ? "historicas" : "actuales";
-  const chips = (
-    <OriginSwitch
-      value={origin}
-      onChange={(next) => router.replace(next === "historicas" ? "/ordenes/historial?origen=historicas" : "/ordenes/historial", { scroll: false })}
-    />
-  );
-  return origin === "historicas" ? <LegacyOrderList origin={chips} /> : <OrderHistoryList view="historial" originFilter={chips} />;
+/** La pantalla «Órdenes»: las cerradas, las cotizaciones y las del sistema anterior, con la misma vista. */
+export function HistorialView({ view = "historial" }: { view?: HistoryView }) {
+  const legacy = useSearchParams().get("origen") === "historicas";
+  if (view === "cotizaciones") return <OrderHistoryList view="cotizaciones" tabs={<SectionTabs value="cotizaciones" />} />;
+  return legacy ? <LegacyOrderList tabs={<SectionTabs value="historicas" />} /> : <OrderHistoryList view="historial" tabs={<SectionTabs value="ordenes" />} />;
 }

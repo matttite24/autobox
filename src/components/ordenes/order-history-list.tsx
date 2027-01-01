@@ -12,14 +12,14 @@ import { OrderDetailsDrawer } from "@/components/ordenes/order-details-drawer";
 import { CotizacionDetailsDrawer } from "@/components/ordenes/cotizacion-details-drawer";
 import { type Doc, type Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
-import { CalendarIcon, CloseIcon, FilePenIcon, PlusIcon, ClipboardListIcon, CheckCircleIcon, ReceiptIcon, CreditCardIcon } from "@/components/icons";
+import { CalendarIcon, CloseIcon, FilePenIcon, PlusIcon, ClipboardListIcon } from "@/components/icons";
 import { useAssetConfig } from "@/hooks/use-asset-config";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import PresetCalendar from "@/components/p-calendar-21";
 import { DateRange } from "react-day-picker";
-import { FilterChips, type ChipOption } from "@/components/list-toolbar";
+import { SelectField } from "@/components/ui/select-field";
 import { ContactActions, MobileCard, MobileList } from "@/components/mobile-list";
 import { ORDER_STATUS_LABELS } from "@/components/ordenes/order-status-badge";
 import { CreditLabel } from "./credit-label";
@@ -66,20 +66,21 @@ function StatusLabel({ status, label }: { status: string; label?: string }) {
   );
 }
 
-type StatusFilter = "Todas" | "Completada" | "SinFacturar" | "Credito" | "Cancelada";
+type StatusFilter = "Todas" | "Completada" | "Facturada" | "SinFacturar" | "Credito" | "Cancelada";
 
-const STATUS_OPTIONS: ChipOption<StatusFilter>[] = [
-  { value: "Todas", label: "Todas", icon: ClipboardListIcon },
-  { value: "Completada", label: "Completadas", icon: CheckCircleIcon, iconClass: "text-success-foreground" },
-  { value: "SinFacturar", label: "Sin facturar", icon: ReceiptIcon },
-  { value: "Credito", label: "A crédito", icon: CreditCardIcon, iconClass: "text-warning-foreground" },
-  { value: "Cancelada", label: "Canceladas", icon: CloseIcon, iconClass: "text-destructive-foreground" },
+const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
+  { value: "Todas", label: "Todos los estados" },
+  { value: "Completada", label: "Completadas" },
+  { value: "Facturada", label: "Facturadas" },
+  { value: "SinFacturar", label: "Sin facturar" },
+  { value: "Credito", label: "A crédito" },
+  { value: "Cancelada", label: "Canceladas" },
 ];
 
 export type HistoryView = "historial" | "cotizaciones";
 
 /** Lista del historial: órdenes cerradas o anuladas, o cotizaciones, según la vista. */
-export function OrderHistoryList({ view, originFilter }: { view: HistoryView; originFilter?: React.ReactNode }) {
+export function OrderHistoryList({ view, tabs }: { view: HistoryView; tabs?: React.ReactNode }) {
   const { orgId } = useOrg();
   const assetConfig = useAssetConfig();
   const searchParams = useSearchParams();
@@ -156,15 +157,18 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
     <div className="flex flex-col h-full w-full min-w-0 overflow-hidden">
       <AppHeader
         tour={view === "historial" ? HISTORY_TOUR : QUOTES_TOUR}
-        title={view === "historial" ? "Historial de Órdenes" : "Cotizaciones"}
-        mobileTitle={view === "historial" ? "Historial" : "Cotizaciones"}
+        title="Órdenes"
+        tabs={tabs}
         search={{ value: search, onChange: setSearch, placeholder: activeTab === "cotizaciones" ? "Buscar cotizaciones..." : "Buscar órdenes..." }}
         filtersActive={filtering}
         onClearFilters={clearFilters}
         filters={
           <>
-            {originFilter}
-            {activeTab === "historial" && <FilterChips label="Estado de la orden" caption="Estado:" value={statusFilter} onChange={setStatusFilter} options={STATUS_OPTIONS} />}
+            {activeTab === "historial" && (
+              <div className="w-44 shrink-0 max-md:w-full">
+                <SelectField size="sm" className="rounded-full before:rounded-full" label="Estado de la orden" value={statusFilter} onChange={setStatusFilter} options={STATUS_OPTIONS} />
+              </div>
+            )}
             <div className="flex shrink-0 items-center gap-1">
               <Popover>
                 <PopoverTrigger
@@ -219,7 +223,7 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
             loading={rows === undefined}
             empty={rows?.length === 0 ? (
               <>
-                <p>{filtering ? "Sin coincidencias con los filtros actuales." : activeTab === "cotizaciones" ? "No hay cotizaciones." : "No hay órdenes en el historial."}</p>
+                <p>{filtering ? "Sin coincidencias con los filtros actuales." : activeTab === "cotizaciones" ? "No hay cotizaciones." : "No hay órdenes cerradas."}</p>
                 {filtering && <Button variant="outline" size="sm" onClick={clearFilters}>Limpiar filtros</Button>}
               </>
             ) : undefined}
@@ -304,7 +308,7 @@ export function OrderHistoryList({ view, originFilter }: { view: HistoryView; or
                         ) : (
                           <>
                             <ClipboardListIcon className="size-8 text-muted-foreground" />
-                            <p>No hay órdenes en el historial.</p>
+                            <p>No hay órdenes cerradas.</p>
                           </>
                         )}
                       </div>

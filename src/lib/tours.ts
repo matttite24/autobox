@@ -9,7 +9,7 @@ export const BOARD_TOUR: TourStep[] = [
   { target: "columnas", title: "Fases del trabajo", text: "Cada orden avanza por Recepción, En reparación, Terminado y Entregado." },
   { target: "tarjeta", title: "Tarjeta", text: "Selecciónala para ver el detalle, agregar repuestos y cobrar." },
   { target: "ordenar", title: "Ordenar", text: "Cambia el orden de las tarjetas: por antigüedad, entrega o monto." },
-  { target: "buscar", title: "Buscar", text: "Busca por cliente, placa o número. Las órdenes cerradas están en Historial." },
+  { target: "buscar", title: "Buscar", text: "Busca por cliente, placa o número. Las órdenes cerradas están en Órdenes." },
 ];
 
 export const ORDER_TOUR: TourStep[] = [
@@ -128,13 +128,13 @@ export const SERVICES_TOUR: TourStep[] = [
 ];
 
 export const HISTORY_TOUR: TourStep[] = [
-  { target: "filtros", title: "Filtros", text: "Por origen, estado y fechas." },
+  { target: "filtros", title: "Filtros", text: "Por estado y fechas. Arriba se cambia entre órdenes, cotizaciones e históricas." },
   { target: "lista", title: "Órdenes", text: "Selecciona una para ver su detalle." },
   { target: "buscar", title: "Buscar", text: "Busca por número, placa o cliente." },
 ];
 
 export const QUOTES_TOUR: TourStep[] = [
-  { target: "filtros", title: "Filtros", text: "Por fechas." },
+  { target: "filtros", title: "Filtros", text: "Por fechas. Arriba se cambia entre órdenes, cotizaciones e históricas." },
   { target: "lista", title: "Cotizaciones", text: "Selecciona una para editarla, imprimirla o convertirla en orden de trabajo." },
   { target: "buscar", title: "Buscar", text: "Busca por cliente o placa." },
 ];

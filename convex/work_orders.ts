@@ -177,7 +177,7 @@ export const history = query({
   args: {
     orgId: v.id("organizations"),
     view: v.union(v.literal("historial"), v.literal("cotizaciones")),
-    status: v.union(v.literal("Todas"), v.literal("Completada"), v.literal("SinFacturar"), v.literal("Credito"), v.literal("Cancelada")),
+    status: v.union(v.literal("Todas"), v.literal("Completada"), v.literal("Facturada"), v.literal("SinFacturar"), v.literal("Credito"), v.literal("Cancelada")),
     search: v.string(),
     from: v.optional(v.number()),
     to: v.optional(v.number()),
@@ -221,8 +221,10 @@ export const history = query({
     let orders = lists.flat();
     if (args.view === "historial") {
       orders = orders.filter((order) => order.kind !== "cotizacion" && (order.status === "Completada" || order.status === "Cancelada"));
-      if (args.status === "SinFacturar") {
-        orders = orders.filter((order) => order.facturacionStatus !== "enviada" && order.facturacionStatus !== "enviando");
+      if (args.status === "Facturada" || args.status === "SinFacturar") {
+        // Una factura en camino cuenta como facturada: ya no se puede volver a emitir
+        const wantInvoiced = args.status === "Facturada";
+        orders = orders.filter((order) => (order.facturacionStatus === "enviada" || order.facturacionStatus === "enviando") === wantInvoiced);
       }
     }
     const { from, to } = args;

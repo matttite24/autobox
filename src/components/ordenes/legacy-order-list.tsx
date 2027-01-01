@@ -37,7 +37,7 @@ const STATES: { value: State; label: string }[] = [
 ];
 
 /** Órdenes del sistema anterior, con la misma vista del historial. */
-export function LegacyOrderList({ origin }: { origin: ReactNode }) {
+export function LegacyOrderList({ tabs }: { tabs: ReactNode }) {
   const { orgId } = useOrg();
   const assetConfig = useAssetConfig();
   const [search, setSearch] = useState("");
@@ -107,19 +107,18 @@ export function LegacyOrderList({ origin }: { origin: ReactNode }) {
   return (
     <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
       <AppHeader tour={HISTORY_TOUR}
-        title="Historial de Órdenes"
-        mobileTitle="Historial"
+        title="Órdenes"
+        tabs={tabs}
         search={{ value: search, onChange: setSearch, placeholder: "Número, placa, cliente o repuesto..." }}
         filtersActive={filtering}
         onClearFilters={clear}
         filters={
           <>
-            {origin}
             <div className="w-36 shrink-0 max-md:w-full">
-              <SelectField label="Estado de la orden" value={state} options={STATES} onChange={setState} />
+              <SelectField size="sm" className="rounded-full before:rounded-full" label="Estado de la orden" value={state} options={STATES} onChange={setState} />
             </div>
             <div className="w-44 shrink-0 max-md:w-full">
-              <SelectField label="Año" value={year} options={[{ value: 0, label: "Todos los años" }, ...years.map((y) => ({ value: y, label: String(y) }))]} onChange={chooseYear} />
+              <SelectField size="sm" className="rounded-full before:rounded-full" label="Año" value={year} options={[{ value: 0, label: "Todos los años" }, ...years.map((y) => ({ value: y, label: String(y) }))]} onChange={chooseYear} />
             </div>
             <div className="flex shrink-0 items-center gap-1">
               <Popover>

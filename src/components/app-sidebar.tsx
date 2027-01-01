@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
@@ -12,9 +12,6 @@ import {
   SidebarGroupContent,
   SidebarMenu,
   SidebarMenuItem,
-  SidebarMenuSub,
-  SidebarMenuSubItem,
-  SidebarMenuSubButton,
   useSidebar,
 } from "@/components/ui/sidebar";
 import {
@@ -23,14 +20,8 @@ import {
   TooltipPopup,
   TooltipProvider,
 } from "@/components/ui/tooltip";
-import {
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuPopup,
-  DropdownMenuItem,
-} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { BriefcaseIcon, CalendarIcon, ChevronDownIcon, CircleUserIcon, ClockIcon, HomeIcon, KanbanIcon, MonitorIcon, MoonIcon, PackageIcon, ReceiptIcon, SettingsIcon, ShoppingCartPlusIcon, SunIcon, UsersIcon, WalletIcon, type IconComponent, BankIcon, BanknoteDownIcon, UserCoinIcon } from "@/components/icons";
+import { BriefcaseIcon, CalendarIcon, CircleUserIcon, ClipboardListIcon, HomeIcon, KanbanIcon, MonitorIcon, MoonIcon, PackageIcon, ReceiptIcon, SettingsIcon, ShoppingCartPlusIcon, SunIcon, UsersIcon, WalletIcon, type IconComponent, BankIcon, BanknoteDownIcon, UserCoinIcon } from "@/components/icons";
 import Link from "next/link";
 import { NEW_SHORTCUT_EVENT } from "@/lib/shortcuts";
 import { useOrg } from "@/components/providers/org-provider";
@@ -41,6 +32,7 @@ import { useAssetConfig } from "@/hooks/use-asset-config";
 const NAV_ICONS: Record<string, IconComponent> = {
   "/inicio": HomeIcon,
   "/ordenes": KanbanIcon,
+  "/ordenes/historial": ClipboardListIcon,
   "/citas": CalendarIcon,
   "/servicios": BriefcaseIcon,
   "/ventas": ReceiptIcon,
@@ -54,11 +46,6 @@ const NAV_ICONS: Record<string, IconComponent> = {
   "/ajustes": SettingsIcon,
 };
 
-
-const HISTORIAL_SUB = [
-  { title: "Órdenes",      url: "/ordenes/historial" },
-  { title: "Cotizaciones", url: "/ordenes/cotizaciones" },
-];
 
 /**
  * Misma geometría con el sidebar expandido o colapsado: el icono siempre está a 12px del borde del botón.
@@ -98,10 +85,6 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
 
   const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
-
-  const isHistorialActive = HISTORIAL_SUB.some((s) => pathname === s.url);
-  const [historialOpen, setHistorialOpen] = useState(isHistorialActive);
-  const [historialMenu, setHistorialMenu] = useState(false);
 
   useEffect(() => { setMounted(true); }, []);
 
@@ -177,105 +160,6 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
     );
   };
 
-  /**
-   * Ítem con subitems. Es el MISMO botón expandido o colapsado (así sus estilos se animan con el resto del
-   * sidebar); colapsado, el clic abre un menú flotante y expandido, despliega los subitems debajo.
-   */
-  const renderSubmenuItem = ({
-    label,
-    active,
-    open,
-    onToggle,
-    icon,
-    items,
-  }: {
-    label: string;
-    active: boolean;
-    open: boolean;
-    onToggle: () => void;
-    icon: React.ReactNode;
-    items: { key: string; url: string; title: string; active: boolean; badge: React.ReactNode }[];
-  }) => (
-    <SidebarMenuItem>
-      <DropdownMenu
-        open={isCollapsed && historialMenu}
-        onOpenChange={(next) => isCollapsed && setHistorialMenu(next)}
-      >
-        <Tooltip>
-          <TooltipTrigger
-            render={
-            <DropdownMenuTrigger
-              render={
-                <button
-                  type="button"
-                  className={cn(getButtonClass(active), "relative")}
-                  aria-label={isCollapsed ? label : undefined}
-                  aria-expanded={isCollapsed ? historialMenu : open}
-                  onClick={() => {
-                    if (!isCollapsed) onToggle();
-                  }}
-                >
-                  {icon}
-                  <span className="max-w-40 overflow-hidden whitespace-nowrap transition-[max-width,opacity] duration-200 ease-out group-data-[collapsible=icon]:duration-100 group-data-[collapsible=icon]:max-w-0 group-data-[collapsible=icon]:opacity-0">
-                    {label}
-                  </span>
-                  <ChevronDownIcon
-                    size={16}
-                    // Fuera del flujo (absolute): así no desplaza al icono cuando el botón se centra al colapsar
-                    className={cn(
-                      "absolute right-3 top-1/2 size-4 -translate-y-1/2 transition-all duration-200 ease-linear",
-                      open && "rotate-180",
-                      "group-data-[collapsible=icon]:opacity-0",
-                    )}
-                  />
-                </button>
-              }
-            />
-            }
-          />
-          <TooltipPopup align="center" side="right" sideOffset={8} hidden={!isCollapsed || historialMenu}>
-            {label}
-          </TooltipPopup>
-        </Tooltip>
-        <DropdownMenuPopup align="start" side="right" sideOffset={14} className="min-w-48 py-1.5">
-          <div className="px-3 py-1.5 text-xs font-semibold text-muted-foreground">{label}</div>
-          {items.map((item) => (
-            <DropdownMenuItem
-              key={item.key}
-              render={<Link href={item.url} prefetch aria-current={item.active ? "page" : undefined} />}
-              className={cn(item.active && "bg-accent text-accent-foreground")}
-            >
-              <span className="flex-1">{item.title}</span>
-              {item.badge}
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenuPopup>
-      </DropdownMenu>
-
-      {/* Siempre montado: abre, cierra y se pliega al colapsar con la misma animación que el menú */}
-      <div
-        inert={!open || isCollapsed}
-        className={cn(
-          "grid w-0 min-w-full transition-[grid-template-rows,opacity] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none",
-          open && !isCollapsed ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
-        )}
-      >
-        <div className="min-h-0 overflow-hidden">
-        <SidebarMenuSub className="group-data-[collapsible=icon]:flex">
-          {items.map((item) => (
-            <SidebarMenuSubItem key={item.key}>
-              <SidebarMenuSubButton render={<Link href={item.url} prefetch aria-current={item.active ? "page" : undefined} />} isActive={item.active}>
-                <span>{item.title}</span>
-                {item.badge && <span className="ml-auto">{item.badge}</span>}
-              </SidebarMenuSubButton>
-            </SidebarMenuSubItem>
-          ))}
-        </SidebarMenuSub>
-        </div>
-      </div>
-    </SidebarMenuItem>
-  );
-
   /** Enlace simple del menú: ícono animado si existe, o el ícono de activo configurable con su movimiento ligero. */
   const renderLink = (url: string, title: string, active: boolean, iconClass?: string) => {
     const Icon = NAV_ICONS[url];
@@ -324,14 +208,7 @@ function AppSidebarContent({ pathname }: { pathname: string }) {
               {renderSection("Taller")}
               {renderLink("/inicio", "Inicio", pathname === "/inicio")}
               {renderLink("/ordenes", "Tablero", pathname === "/ordenes")}
-              {renderSubmenuItem({
-                label: "Historial",
-                active: isHistorialActive,
-                open: historialOpen,
-                onToggle: () => setHistorialOpen((o) => !o),
-                icon: <ClockIcon size={18} fill={isHistorialActive ? "filled" : "outlined"} className="m-px shrink-0" />,
-                items: HISTORIAL_SUB.map((sub) => ({ key: sub.title, url: sub.url, title: sub.title, active: pathname === sub.url, badge: null })),
-              })}
+              {renderLink("/ordenes/historial", "Órdenes", pathname === "/ordenes/historial" || pathname === "/ordenes/cotizaciones")}
               {renderLink("/ventas", "Ventas", pathname === "/ventas")}
               {renderLink("/citas", "Citas", pathname === "/citas")}
 

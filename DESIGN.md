@@ -26,6 +26,8 @@ pantallas citadas como referencia.
 - El botón principal lleva `PlusIcon` y en el teléfono se queda solo con el icono (`aria-label` obligatorio).
 - Pantallas de detalle: página propia (no modal) con «Volver» (`ChevronLeftIcon`, `variant="ghost"`).
   Contenido centrado con `mx-auto max-w-6xl`. Referencia: `caja/cierres/[id]`, `compras/[id]`.
+- Listas hermanas en una sola entrada del menú (Órdenes: cerradas, cotizaciones, históricas): control segmentado en
+  `AppHeader tabs={…}`, visible también en el teléfono. Referencia: `ordenes/historial-view.tsx`.
 - Módulos con secciones (Caja, Bancos): `ModuleTabs` bajo el encabezado; la acción principal de la pantalla va
   como `children`, al final de esa fila, no en la barra superior.
 
@@ -85,6 +87,8 @@ y `DrawerFooter` con «Cancelar» (`outline`) y la acción. Referencia: `gastos/
   la etiqueta del dato con `@2xl:hidden`). Referencia: `compras/purchase-lines-table.tsx`.
 - `Skeleton` es un `div`: no puede ir dentro de un `<p>`.
 - Lo que solo aparece al pasar el ratón también debe verse en pantallas táctiles (`pointer-coarse:opacity-100`).
+- Franja de filtros: si hay más de cuatro o cinco piezas (interruptor, estado, fecha), el estado va en un desplegable
+  (`SelectField size="sm"`), todo a la misma altura y con las puntas redondas (`rounded-full`) como los chips, no en una fila de chips. Referencia: `ordenes/order-history-list.tsx`.
 - Filtro activo: tiene que notarse. Chips con relleno sólido; en tarjetas seleccionables, relleno y check.
 - Rango de fechas: junto al texto del rango, botón «Filtrar fechas».
 
