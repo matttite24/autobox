@@ -2,6 +2,7 @@
 
 import { bankOption, OptionText } from "@/components/finanzas/bank-option";
 import { useState } from "react";
+import Image from "next/image";
 import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache";
 import { api } from "@convex/_generated/api";
@@ -298,7 +299,10 @@ export function OrderPaymentsPanel({ entityId, entityType = "order", payments, s
   );
 
   const empty = (text: string) => (
-    <div className="rounded-lg border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">{text}</div>
+    <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
+      <Image src="/Dummies/Money%20With%20Wings.avif" alt="" width={96} height={96} unoptimized />
+      <p>{text}</p>
+    </div>
   );
 
   if (readOnly) return paymentList.length > 0 ? history : empty("No se registraron pagos.");

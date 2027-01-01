@@ -77,6 +77,7 @@ y `DrawerFooter` con «Cancelar» (`outline`) y la acción. Referencia: `gastos/
 - Sin scroll horizontal: los textos largos (cliente, vehículo, estado) pasan a otra línea (`whitespace-normal break-words leading-snug`,
   porque `TableCell` no parte texto). Si aún no caben, las columnas secundarias se ocultan según el ancho del contenido
   (`@container`, no `md:`: el menú lateral resta espacio). Referencia: `ordenes/order-history-list.tsx`.
+- Estado vacío con ilustración (orden sin ítems, cobros sin pagos, sin cambio de aceite programado; 96 px): dibujo de `public/Dummies/` centrado sobre la frase, `alt=""`.
 - Estado vacío: una frase que diga qué hacer. Cargando: `Skeleton`, no «Cargando…» suelto en páginas.
 - Mientras carga nunca se afirma nada: ni `$0.00`, ni «0 resultados», ni «no hay…», ni «caja cerrada». `undefined` (cargando) y vacío
   son casos distintos: importes y contadores con `Skeleton`; a `PaginationBar` se le pasa `total={result?.total}`, sin `?? 0`.

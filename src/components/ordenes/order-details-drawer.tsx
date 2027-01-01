@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { docTaxRate } from "@convex/lib/taxes";
 import { useOrg } from "@/components/providers/org-provider";
 import { TourButton } from "@/components/help/tour-button";
@@ -502,9 +503,10 @@ export function OrderDetailsDrawer({
                 />
               )
             ) : items.length === 0 ? (
-              <p className="text-sm text-muted-foreground text-center py-8 border border-dashed rounded-lg bg-muted/20">
-                No hay repuestos ni mano de obra agregados a esta orden.
-              </p>
+              <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed bg-muted/20 px-4 py-8 text-center">
+                <Image src="/Dummies/Car%20Breakdown.avif" alt="" width={96} height={96} unoptimized />
+                <p className="text-sm text-muted-foreground">No hay repuestos ni mano de obra agregados a esta orden.</p>
+              </div>
             ) : (
               <div className="space-y-6">
                 {itemGroups.map(({ key, title, list }) =>

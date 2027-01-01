@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Image from "next/image";
 import { useMutation } from "convex/react";
 import { api } from "@convex/_generated/api";
 import { Id } from "@convex/_generated/dataModel";
@@ -145,8 +146,9 @@ export function OrderMileagePanel({ orderId, currentMileage, nextMileage, disabl
             )}
           </div>
         ) : (
-          <div className="rounded-lg border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
-            No hay un cambio de aceite programado.
+          <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
+            <Image src="/Dummies/Oil%20Change.avif" alt="" width={96} height={96} unoptimized />
+            <p>No hay un cambio de aceite programado.</p>
           </div>
         )}
       </div>
